@@ -66,6 +66,7 @@
           <button data-tab="journal">Jurnal</button>
           <button data-tab="tb">Neraca Saldo</button>
           <button data-tab="ledger">Buku Besar</button>
+          <button data-tab="cash">Kas & Bank</button>
         </div>
 
         <section id="tab-coa" class="card">
@@ -113,6 +114,61 @@
             <tfoot><tr><th colspan="2">Total</th><th class="num" id="tbDebit"></th><th class="num" id="tbCredit"></th><th></th></tr></tfoot>
           </table>
           <p id="tbMsg" class="msg"></p>
+        </section>
+
+        <section id="tab-cash" class="card hidden">
+          <h3 style="font-size:14px;color:var(--mut)">Akun Kas & Bank</h3>
+          <table>
+            <thead><tr><th>Nama</th><th>Jenis</th><th>Nomor</th><th>Akun</th><th class="num">Saldo</th><th>Status</th></tr></thead>
+            <tbody id="bankBody"></tbody>
+          </table>
+          <div class="row" style="margin-top:12px">
+            <label>Nama<input id="bankName" placeholder="Bank BCA" /></label>
+            <label>Akun<select id="bankGl"></select></label>
+            <label>Jenis<select id="bankKind"><option>CASH</option><option>BANK</option></select></label>
+            <label>Nomor<input id="bankNumber" placeholder="opsional" /></label>
+            <button id="bankAdd">Tambah Akun</button>
+          </div>
+          <p id="bankMsg" class="msg"></p>
+
+          <h3 style="font-size:14px;color:var(--mut)">Transaksi</h3>
+          <div class="row" style="margin-bottom:12px">
+            <label>Jenis<select id="cashType"><option>RECEIPT</option><option>PAYMENT</option><option>TRANSFER</option></select></label>
+            <label>Kas/Bank<select id="cashBank"></select></label>
+            <label>Ke Kas/Bank<select id="cashToBank"></select></label>
+            <label>Tanggal<input id="cashDate" type="date" /></label>
+            <label>Jumlah<input id="cashAmount" type="number" step="0.01" /></label>
+            <label>Akun Lawan<select id="cashContra"></select></label>
+            <label>Memo<input id="cashMemo" placeholder="Memo" /></label>
+            <label>Ref<input id="cashRef" placeholder="Ref" /></label>
+            <button id="cashPost">Posting</button>
+          </div>
+          <p id="cashMsg" class="msg"></p>
+
+          <div class="row" style="margin-bottom:8px">
+            <label>Filter Akun<select id="cashFilterBank"><option value="">Semua</option></select></label>
+            <label>Filter Jenis<select id="cashFilterType"><option value="">Semua</option><option>RECEIPT</option><option>PAYMENT</option><option>TRANSFER</option></select></label>
+            <label>Dari<input id="cashFrom" type="date" /></label>
+            <label>Sampai<input id="cashTo" type="date" /></label>
+            <button id="cashFilterRun" class="ghost">Tampilkan</button>
+          </div>
+          <table>
+            <thead><tr><th>Tanggal</th><th>Jenis</th><th>Kas/Bank</th><th>Lawan</th><th class="num">Jumlah</th><th>Memo</th><th>Status</th><th></th></tr></thead>
+            <tbody id="cashBody"></tbody>
+          </table>
+
+          <h3 style="font-size:14px;color:var(--mut)">Rekonsiliasi Bank</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Kas/Bank<select id="recBank"></select></label>
+            <label>Tanggal Statement<input id="recDate" type="date" /></label>
+            <label>Saldo Statement<input id="recBalance" type="number" step="0.01" /></label>
+            <button id="recRun">Rekonsiliasi</button>
+          </div>
+          <p id="recMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Tanggal</th><th>Akun</th><th class="num">Saldo Buku</th><th class="num">Saldo Statement</th><th class="num">Selisih</th></tr></thead>
+            <tbody id="recBody"></tbody>
+          </table>
         </section>
 
         <section id="tab-ledger" class="card hidden">
@@ -191,9 +247,10 @@
 
       document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => {
         document.querySelectorAll("[data-tab]").forEach((x) => x.classList.toggle("active", x === b));
-        ["coa", "journal", "tb", "ledger"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
+        ["coa", "journal", "tb", "ledger", "cash"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
         if (b.dataset.tab === "tb") loadTrialBalance();
         if (b.dataset.tab === "ledger") loadLedgerAccounts();
+        if (b.dataset.tab === "cash") loadCashTab();
       });
 
       async function loadAccounts() {
@@ -332,7 +389,100 @@
         } catch (e) { setMsg("tbMsg", e.message, "err"); }
       }
 
-      $("jDate").value = new Date().toISOString().slice(0, 10);
+      const cashState = { banks: [] };
+      const bankOptions = (sel, includeEmpty) => (includeEmpty ? `<option value="">— pilih —</option>` : "") + cashState.banks.map((b) => `<option value="${b.id}" ${b.id === sel ? "selected" : ""}>${b.name}</option>`).join("");
+
+      async function loadCashTab() {
+        if (!state.accounts.length) await loadAccounts();
+        await loadBankAccounts();
+        await loadCashTransactions();
+        await loadReconciliations();
+      }
+
+      async function loadBankAccounts() {
+        try {
+          const res = await api("/bank-accounts");
+          cashState.banks = res.data || [];
+          $("bankBody").innerHTML = cashState.banks.map((b) => `<tr>
+            <td>${b.name}</td><td>${b.kind}</td><td>${b.account_number || "-"}</td><td>${b.code}</td>
+            <td class="num">${money(b.balance)}</td><td>${b.is_active === false ? "Nonaktif" : "Aktif"}</td></tr>`).join("");
+          $("bankGl").innerHTML = accountOptions("");
+          $("cashBank").innerHTML = bankOptions("", true);
+          $("cashToBank").innerHTML = bankOptions("", true);
+          $("cashContra").innerHTML = accountOptions("");
+          $("cashFilterBank").innerHTML = `<option value="">Semua</option>` + cashState.banks.map((b) => `<option value="${b.id}">${b.name}</option>`).join("");
+          $("recBank").innerHTML = bankOptions("", true);
+        } catch (e) { setMsg("bankMsg", e.message, "err"); }
+      }
+
+      $("bankAdd").onclick = async () => {
+        try {
+          await api("/bank-accounts", { method: "POST", body: JSON.stringify({ name: $("bankName").value, accountId: $("bankGl").value, kind: $("bankKind").value, accountNumber: $("bankNumber").value || undefined }) });
+          setMsg("bankMsg", "Akun kas/bank ditambahkan", "ok");
+          $("bankName").value = ""; $("bankNumber").value = "";
+          await loadBankAccounts();
+        } catch (e) { setMsg("bankMsg", e.message, "err"); }
+      };
+
+      $("cashPost").onclick = async () => {
+        const type = $("cashType").value;
+        try {
+          if (type === "TRANSFER") {
+            await api("/cash-transfers", { method: "POST", body: JSON.stringify({ fromBankAccountId: $("cashBank").value, toBankAccountId: $("cashToBank").value, date: $("cashDate").value, amount: $("cashAmount").value, memo: $("cashMemo").value }) });
+          } else {
+            const body = { bankAccountId: $("cashBank").value, date: $("cashDate").value, amount: $("cashAmount").value, contraAccountId: $("cashContra").value || undefined, memo: $("cashMemo").value, ref: $("cashRef").value || undefined };
+            await api(type === "RECEIPT" ? "/cash-receipts" : "/cash-payments", { method: "POST", body: JSON.stringify(body) });
+          }
+          setMsg("cashMsg", "Transaksi terposting", "ok");
+          $("cashAmount").value = ""; $("cashMemo").value = ""; $("cashRef").value = "";
+          await loadBankAccounts();
+          await loadCashTransactions();
+        } catch (e) { setMsg("cashMsg", e.message, "err"); }
+      };
+
+      async function loadCashTransactions() {
+        const q = new URLSearchParams();
+        if ($("cashFilterBank").value) q.set("bankAccountId", $("cashFilterBank").value);
+        if ($("cashFilterType").value) q.set("type", $("cashFilterType").value);
+        if ($("cashFrom").value) q.set("from", $("cashFrom").value);
+        if ($("cashTo").value) q.set("to", $("cashTo").value);
+        try {
+          const res = await api("/cash-transactions?" + q.toString());
+          const rows = res.data || [];
+          $("cashBody").innerHTML = rows.map((t) => {
+            const contra = t.type === "TRANSFER" ? (t.to_bank_account_name || "-") : (t.contra_code ? `${t.contra_code} ${t.contra_name}` : "-");
+            return `<tr><td>${String(t.date).slice(0, 10)}</td><td>${t.type}</td><td>${t.bank_account_name}</td><td>${contra}</td>
+              <td class="num">${money(t.amount)}</td><td>${t.memo || ""}</td><td>${t.status}${t.reconciled_at ? " · rekon" : ""}</td>
+              <td>${t.status === "POSTED" ? `<button class="ghost" data-void="${t.id}">Void</button>` : ""}</td></tr>`;
+          }).join("");
+          $("cashBody").querySelectorAll("[data-void]").forEach((b) => b.onclick = async () => {
+            try { await api("/cash-transactions/" + b.dataset.void + "/void", { method: "POST" }); await loadBankAccounts(); await loadCashTransactions(); }
+            catch (e) { setMsg("cashMsg", e.message, "err"); }
+          });
+        } catch (e) { setMsg("cashMsg", e.message, "err"); }
+      }
+      $("cashFilterRun").onclick = loadCashTransactions;
+
+      $("recRun").onclick = async () => {
+        try {
+          const r = await api("/bank-reconciliations", { method: "POST", body: JSON.stringify({ bankAccountId: $("recBank").value, statementDate: $("recDate").value, statementBalance: $("recBalance").value }) });
+          setMsg("recMsg", `Selisih: ${money(r.difference)}`, Number(r.difference) === 0 ? "ok" : "err");
+          await loadCashTransactions();
+          await loadReconciliations();
+        } catch (e) { setMsg("recMsg", e.message, "err"); }
+      };
+
+      async function loadReconciliations() {
+        const q = $("recBank").value ? "?bankAccountId=" + $("recBank").value : "";
+        try {
+          const res = await api("/bank-reconciliations" + q);
+          $("recBody").innerHTML = (res.data || []).map((r) => `<tr><td>${String(r.statement_date).slice(0, 10)}</td><td>${r.bank_account_name}</td>
+            <td class="num">${money(r.book_balance)}</td><td class="num">${money(r.statement_balance)}</td><td class="num">${money(r.difference)}</td></tr>`).join("");
+        } catch (e) { setMsg("recMsg", e.message, "err"); }
+      }
+
+      $("cashDate").value = new Date().toISOString().slice(0, 10);
+      $("recDate").value = new Date().toISOString().slice(0, 10);
       if (state.token) showApp(null);
     </script>
   </body>

@@ -208,3 +208,23 @@ export async function seedDefaultCoa(db: Queryable, companyId: string): Promise<
     );
   }
 }
+
+export const DEFAULT_BANK_ACCOUNTS: { name: string; kind: "CASH" | "BANK"; code: string }[] = [
+  { name: "Kas", kind: "CASH", code: "1100" },
+  { name: "Bank", kind: "BANK", code: "1110" },
+];
+
+export async function seedDefaultBankAccounts(db: Queryable, companyId: string): Promise<void> {
+  for (const b of DEFAULT_BANK_ACCOUNTS) {
+    const acc = await db.query<{ id: string }>(
+      `SELECT id FROM accounts WHERE company_id = $1 AND code = $2`,
+      [companyId, b.code],
+    );
+    if (!acc.rows.length) continue;
+    await db.query(
+      `INSERT INTO bank_accounts (id, company_id, name, account_id, kind)
+       VALUES ($1,$2,$3,$4,$5) ON CONFLICT (company_id, name) DO NOTHING`,
+      [randomUUID(), companyId, b.name, acc.rows[0].id, b.kind],
+    );
+  }
+}

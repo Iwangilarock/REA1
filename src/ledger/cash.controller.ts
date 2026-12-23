@@ -1,0 +1,139 @@
+import { Body, Controller, Get, Param, Patch, Post, Query, Req } from "@nestjs/common";
+import type { Request } from "express";
+import { getDb } from "../db.js";
+import { authenticate, requireWrite } from "../auth/auth.service.js";
+import { header } from "../auth/auth.controller.js";
+import {
+  createBankAccount,
+  createPayment,
+  createReceipt,
+  createTransfer,
+  listBankAccounts,
+  listReconciliations,
+  listTransactions,
+  reconcile,
+  updateBankAccount,
+  voidTransaction,
+} from "./cash.service.js";
+
+async function ctxOf(req: Request) {
+  const db = await getDb();
+  const ctx = await authenticate(db, req.headers.authorization, header(req, "x-company-id"));
+  return { db, ctx };
+}
+
+@Controller("api/v1")
+export class CashController {
+  @Get("bank-accounts")
+  async listBankAccounts(@Req() req: Request) {
+    const { db, ctx } = await ctxOf(req);
+    return listBankAccounts(db, ctx.companyId);
+  }
+
+  @Post("bank-accounts")
+  async createBankAccount(
+    @Req() req: Request,
+    @Body() body: { name: string; accountId: string; kind: "CASH" | "BANK"; accountNumber?: string },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return createBankAccount(db, ctx, body);
+  }
+
+  @Patch("bank-accounts/:id")
+  async updateBankAccount(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() body: { name?: string; accountNumber?: string | null; isActive?: boolean },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return updateBankAccount(db, ctx, id, body);
+  }
+
+  @Post("cash-receipts")
+  async createReceipt(
+    @Req() req: Request,
+    @Body()
+    body: {
+      bankAccountId: string;
+      date: string;
+      amount: string;
+      contraAccountId?: string;
+      contraAccountCode?: string;
+      memo?: string;
+      ref?: string;
+    },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return createReceipt(db, ctx, body);
+  }
+
+  @Post("cash-payments")
+  async createPayment(
+    @Req() req: Request,
+    @Body()
+    body: {
+      bankAccountId: string;
+      date: string;
+      amount: string;
+      contraAccountId?: string;
+      contraAccountCode?: string;
+      memo?: string;
+      ref?: string;
+    },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return createPayment(db, ctx, body);
+  }
+
+  @Post("cash-transfers")
+  async createTransfer(
+    @Req() req: Request,
+    @Body()
+    body: { fromBankAccountId: string; toBankAccountId: string; date: string; amount: string; memo?: string },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return createTransfer(db, ctx, body);
+  }
+
+  @Get("cash-transactions")
+  async listTransactions(
+    @Req() req: Request,
+    @Query("bankAccountId") bankAccountId?: string,
+    @Query("type") type?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("page") page?: string,
+    @Query("limit") limit?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return listTransactions(db, ctx.companyId, { bankAccountId, type, from, to, page, limit });
+  }
+
+  @Post("cash-transactions/:id/void")
+  async voidTransaction(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return voidTransaction(db, ctx, id);
+  }
+
+  @Post("bank-reconciliations")
+  async reconcile(
+    @Req() req: Request,
+    @Body() body: { bankAccountId: string; statementDate: string; statementBalance: string },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return reconcile(db, ctx, body);
+  }
+
+  @Get("bank-reconciliations")
+  async listReconciliations(@Req() req: Request, @Query("bankAccountId") bankAccountId?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return listReconciliations(db, ctx.companyId, bankAccountId);
+  }
+}
