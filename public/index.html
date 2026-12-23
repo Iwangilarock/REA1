@@ -68,6 +68,7 @@
           <button data-tab="ledger">Buku Besar</button>
           <button data-tab="cash">Kas & Bank</button>
           <button data-tab="pembelian">Pembelian</button>
+          <button data-tab="penjualan">Penjualan</button>
         </div>
 
         <section id="tab-coa" class="card">
@@ -271,6 +272,91 @@
             <tbody id="purchaseDocsBody"></tbody>
           </table>
         </section>
+
+        <section id="tab-penjualan" class="card hidden">
+          <h3 style="font-size:14px;color:var(--mut)">Sales Order</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Tanggal<input id="soDate" type="date" /></label>
+            <label>Pelanggan<input id="soCustomer" placeholder="Nama pelanggan" /></label>
+            <label>Memo<input id="soMemo" placeholder="Memo" /></label>
+          </div>
+          <table class="lines">
+            <thead><tr><th>Deskripsi</th><th class="num">Qty</th><th class="num">Harga</th><th></th></tr></thead>
+            <tbody id="soLines"></tbody>
+          </table>
+          <div class="row" style="margin-top:8px">
+            <button id="soLineAdd" class="ghost">+ Baris</button>
+            <button id="soCreate">Buat SO</button>
+          </div>
+          <p id="soMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Nomor</th><th>Tanggal</th><th>Pelanggan</th><th class="num">Total</th><th>Status</th><th></th></tr></thead>
+            <tbody id="soBody"></tbody>
+          </table>
+
+          <h3 style="font-size:14px;color:var(--mut)">Pengiriman (DO)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>SO<select id="doSo"></select></label>
+            <label>Tanggal<input id="doDate" type="date" /></label>
+            <label>Memo<input id="doMemo" placeholder="Memo" /></label>
+            <button id="doLoad" class="ghost">Muat Baris SO</button>
+          </div>
+          <table class="lines">
+            <thead><tr><th>Deskripsi</th><th class="num">Dipesan</th><th class="num">Sisa</th><th class="num">Qty Kirim</th></tr></thead>
+            <tbody id="doLines"></tbody>
+          </table>
+          <div class="row" style="margin-top:8px">
+            <button id="doCreate">Posting Pengiriman</button>
+          </div>
+          <p id="doMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Nomor</th><th>Tanggal</th><th>SO</th><th class="num">Total</th><th>Status</th><th></th></tr></thead>
+            <tbody id="doBody"></tbody>
+          </table>
+
+          <h3 style="font-size:14px;color:var(--mut)">Faktur (SI)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Tanggal<input id="siDate" type="date" /></label>
+            <label>Pelanggan<input id="siCustomer" placeholder="Nama pelanggan" /></label>
+            <label>SO (opsional)<select id="siSo"></select></label>
+            <label>PPN<input id="siTax" type="number" step="0.01" value="0" /></label>
+            <label>Memo<input id="siMemo" placeholder="Memo" /></label>
+          </div>
+          <table class="lines">
+            <thead><tr><th>Deskripsi</th><th class="num">Qty</th><th class="num">Harga</th><th></th></tr></thead>
+            <tbody id="siLines"></tbody>
+          </table>
+          <div class="row" style="margin-top:8px">
+            <button id="siLineAdd" class="ghost">+ Baris</button>
+            <button id="siCreate">Posting Faktur</button>
+          </div>
+          <p id="siMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Nomor</th><th>Tanggal</th><th>Pelanggan</th><th class="num">Total</th><th class="num">PPN</th><th class="num">Sisa Piutang</th><th>Status</th><th></th></tr></thead>
+            <tbody id="siBody"></tbody>
+          </table>
+
+          <h3 style="font-size:14px;color:var(--mut)">Penerimaan Pembayaran (SPY)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Faktur<select id="srInvoice"></select></label>
+            <label>Kas/Bank<select id="srBank"></select></label>
+            <label>Tanggal<input id="srDate" type="date" /></label>
+            <label>Jumlah<input id="srAmount" type="number" step="0.01" /></label>
+            <label>Memo<input id="srMemo" placeholder="Memo" /></label>
+            <button id="srCreate">Terima</button>
+          </div>
+          <p id="srMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Nomor</th><th>Tanggal</th><th>Faktur</th><th>Kas/Bank</th><th class="num">Jumlah</th><th>Status</th><th></th></tr></thead>
+            <tbody id="srBody"></tbody>
+          </table>
+
+          <h3 style="font-size:14px;color:var(--mut)">Semua Dokumen</h3>
+          <table>
+            <thead><tr><th>Jenis</th><th>Nomor</th><th>Tanggal</th><th>Keterangan</th><th class="num">Total</th><th>Status</th></tr></thead>
+            <tbody id="salesDocsBody"></tbody>
+          </table>
+        </section>
       </section>
     </main>
 
@@ -333,11 +419,12 @@
 
       document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => {
         document.querySelectorAll("[data-tab]").forEach((x) => x.classList.toggle("active", x === b));
-        ["coa", "journal", "tb", "ledger", "cash", "pembelian"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
+        ["coa", "journal", "tb", "ledger", "cash", "pembelian", "penjualan"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
         if (b.dataset.tab === "tb") loadTrialBalance();
         if (b.dataset.tab === "ledger") loadLedgerAccounts();
         if (b.dataset.tab === "cash") loadCashTab();
         if (b.dataset.tab === "pembelian") loadPurchasingTab();
+        if (b.dataset.tab === "penjualan") loadSalesTab();
       });
 
       async function loadAccounts() {
@@ -791,6 +878,213 @@
           rows.push({ kind: "PPY", number: p.number, date: String(p.date).slice(0, 10), desc: p.invoice_number ? "PI " + p.invoice_number : "", total: p.amount, status: p.status });
         }
         $("purchaseDocsBody").innerHTML = rows.map((r) => `<tr>
+          <td>${r.kind}</td><td>${r.number}</td><td>${r.date}</td><td>${r.desc || ""}</td>
+          <td class="num">${money(r.total)}</td><td>${r.status}</td></tr>`).join("");
+      }
+
+      const salesState = { sos: [], deliveries: [], invoices: [], receipts: [], banks: [] };
+
+      $("soLineAdd").onclick = () => purchaseLineRow("soLines");
+      $("siLineAdd").onclick = () => purchaseLineRow("siLines");
+
+      async function loadBanksForSales() {
+        const res = await api("/bank-accounts");
+        salesState.banks = res.data || [];
+        $("srBank").innerHTML = bankOptions("", true);
+      }
+
+      async function loadSalesTab() {
+        if (!state.accounts.length) await loadAccounts();
+        try {
+          await loadBanksForSales();
+          await loadSalesOrders();
+          await loadDeliveries();
+          await loadSalesInvoices();
+          await loadSalesReceipts();
+          renderSalesDocs();
+        } catch (e) { setMsg("soMsg", e.message, "err"); }
+        if ($("soLines").children.length === 0) purchaseLineRow("soLines");
+        if ($("siLines").children.length === 0) purchaseLineRow("siLines");
+        if (!$("soDate").value) $("soDate").value = todayStr();
+        if (!$("doDate").value) $("doDate").value = todayStr();
+        if (!$("siDate").value) $("siDate").value = todayStr();
+        if (!$("srDate").value) $("srDate").value = todayStr();
+      }
+
+      async function loadSalesOrders() {
+        const res = await api("/sales-orders");
+        salesState.sos = res.data || [];
+        $("soBody").innerHTML = salesState.sos.map((p) => `<tr>
+          <td>${p.number}</td><td>${String(p.date).slice(0, 10)}</td><td>${p.customer_name}</td>
+          <td class="num">${money(p.total)}</td><td>${p.status}</td>
+          <td>
+            ${p.status === "DRAFT" ? `<button class="ghost" data-confirm="${p.id}">Konfirmasi</button>` : ""}
+            ${p.status !== "VOID" ? `<button class="ghost" data-void="${p.id}">Void</button>` : ""}
+          </td></tr>`).join("");
+        $("soBody").querySelectorAll("[data-confirm]").forEach((b) => b.onclick = async () => {
+          try {
+            await api("/sales-orders/" + b.dataset.confirm + "/confirm", { method: "POST" });
+            setMsg("soMsg", "SO dikonfirmasi", "ok");
+            await loadSalesOrders();
+          } catch (e) { setMsg("soMsg", e.message, "err"); }
+        });
+        $("soBody").querySelectorAll("[data-void]").forEach((b) => b.onclick = async () => {
+          try {
+            await api("/sales-orders/" + b.dataset.void + "/void", { method: "POST" });
+            setMsg("soMsg", "SO dibatalkan", "ok");
+            await loadSalesOrders();
+          } catch (e) { setMsg("soMsg", e.message, "err"); }
+        });
+        const confirmed = salesState.sos.filter((p) => p.status === "CONFIRMED");
+        $("doSo").innerHTML = `<option value="">— pilih SO —</option>` + confirmed.map((p) => `<option value="${p.id}">${p.number} · ${p.customer_name}</option>`).join("");
+        const active = salesState.sos.filter((p) => p.status !== "VOID");
+        $("siSo").innerHTML = `<option value="">— tanpa SO —</option>` + active.map((p) => `<option value="${p.id}">${p.number} · ${p.customer_name}</option>`).join("");
+      }
+
+      $("soCreate").onclick = async () => {
+        try {
+          const lines = readLines("soLines").filter((l) => l.description || Number(l.qty));
+          const res = await api("/sales-orders", {
+            method: "POST",
+            body: JSON.stringify({ date: $("soDate").value, customerName: $("soCustomer").value, memo: $("soMemo").value, lines }),
+          });
+          setMsg("soMsg", `SO ${res.number} dibuat`, "ok");
+          $("soLines").innerHTML = ""; purchaseLineRow("soLines");
+          $("soCustomer").value = ""; $("soMemo").value = "";
+          await loadSalesOrders(); renderSalesDocs();
+        } catch (e) { setMsg("soMsg", e.message, "err"); }
+      };
+
+      $("doLoad").onclick = async () => {
+        const soId = $("doSo").value;
+        if (!soId) { setMsg("doMsg", "Pilih SO dulu", "err"); return; }
+        try {
+          const so = await api("/sales-orders/" + soId);
+          $("doLines").innerHTML = so.lines.map((l) => `<tr data-so-line="${l.id}">
+            <td>${l.description}</td><td class="num">${money(l.qty)}</td><td class="num">${money(l.remaining_qty)}</td>
+            <td><input class="num" type="number" step="0.0001" value="${Number(l.remaining_qty) > 0 ? l.remaining_qty : 0}" /></td></tr>`).join("");
+          setMsg("doMsg", `${so.number} siap dikirim`, "ok");
+        } catch (e) { setMsg("doMsg", e.message, "err"); }
+      };
+
+      $("doCreate").onclick = async () => {
+        try {
+          const lines = [...$("doLines").querySelectorAll("tr")].map((tr) => ({
+            soLineId: tr.dataset.soLine,
+            qty: tr.querySelector("input").value,
+          })).filter((l) => Number(l.qty) > 0);
+          const res = await api("/deliveries", {
+            method: "POST",
+            body: JSON.stringify({ soId: $("doSo").value, date: $("doDate").value, memo: $("doMemo").value, lines }),
+          });
+          setMsg("doMsg", `Pengiriman ${res.number} diposting`, "ok");
+          $("doLines").innerHTML = ""; $("doMemo").value = "";
+          await loadDeliveries(); await loadSalesOrders(); await loadSalesInvoices(); renderSalesDocs();
+        } catch (e) { setMsg("doMsg", e.message, "err"); }
+      };
+
+      async function loadDeliveries() {
+        const res = await api("/deliveries");
+        salesState.deliveries = res.data || [];
+        $("doBody").innerHTML = salesState.deliveries.map((r) => `<tr>
+          <td>${r.number}</td><td>${String(r.date).slice(0, 10)}</td><td>${r.so_number || "-"}</td>
+          <td class="num">${money(r.total)}</td><td>${r.status}</td>
+          <td>${r.status === "POSTED" ? `<button class="ghost" data-void="${r.id}">Void</button>` : ""}</td></tr>`).join("");
+        $("doBody").querySelectorAll("[data-void]").forEach((b) => b.onclick = async () => {
+          try {
+            await api("/deliveries/" + b.dataset.void + "/void", { method: "POST" });
+            setMsg("doMsg", "Pengiriman dibatalkan", "ok");
+            await loadDeliveries(); await loadSalesOrders(); renderSalesDocs();
+          } catch (e) { setMsg("doMsg", e.message, "err"); }
+        });
+      }
+
+      $("siCreate").onclick = async () => {
+        try {
+          const body = {
+            date: $("siDate").value,
+            customerName: $("siCustomer").value,
+            soId: $("siSo").value || undefined,
+            taxAmount: $("siTax").value || "0",
+            memo: $("siMemo").value,
+            lines: readLines("siLines").filter((l) => l.description || Number(l.qty)),
+          };
+          const res = await api("/sales-invoices", { method: "POST", body: JSON.stringify(body) });
+          setMsg("siMsg", `Faktur ${res.number} diposting`, "ok");
+          $("siLines").innerHTML = ""; purchaseLineRow("siLines");
+          $("siCustomer").value = ""; $("siTax").value = "0"; $("siMemo").value = "";
+          await loadSalesInvoices(); renderSalesDocs();
+        } catch (e) { setMsg("siMsg", e.message, "err"); }
+      };
+
+      async function loadSalesInvoices() {
+        const res = await api("/sales-invoices");
+        salesState.invoices = res.data || [];
+        $("siBody").innerHTML = salesState.invoices.map((p) => `<tr>
+          <td>${p.number}</td><td>${String(p.date).slice(0, 10)}</td><td>${p.customer_name}</td>
+          <td class="num">${money(p.total)}</td><td class="num">${money(p.tax_amount)}</td>
+          <td class="num">${money(p.remaining)}</td><td>${p.status}</td>
+          <td>${p.status !== "VOID" ? `<button class="ghost" data-void="${p.id}">Void</button>` : ""}</td></tr>`).join("");
+        $("siBody").querySelectorAll("[data-void]").forEach((b) => b.onclick = async () => {
+          try {
+            await api("/sales-invoices/" + b.dataset.void + "/void", { method: "POST" });
+            setMsg("siMsg", "Faktur dibatalkan", "ok");
+            await loadSalesInvoices(); renderSalesDocs();
+          } catch (e) { setMsg("siMsg", e.message, "err"); }
+        });
+        const receivable = salesState.invoices.filter((p) => p.status !== "VOID" && Number(p.remaining) > 0);
+        $("srInvoice").innerHTML = `<option value="">— pilih faktur —</option>` + receivable.map((p) => `<option value="${p.id}">${p.number} · sisa ${money(p.remaining)}</option>`).join("");
+      }
+
+      $("srCreate").onclick = async () => {
+        try {
+          const res = await api("/sales-receipts", {
+            method: "POST",
+            body: JSON.stringify({
+              invoiceId: $("srInvoice").value,
+              bankAccountId: $("srBank").value,
+              date: $("srDate").value,
+              amount: $("srAmount").value,
+              memo: $("srMemo").value,
+            }),
+          });
+          setMsg("srMsg", `Penerimaan ${res.number} diposting`, "ok");
+          $("srAmount").value = ""; $("srMemo").value = "";
+          await loadSalesInvoices(); await loadSalesReceipts(); await loadBanksForSales(); renderSalesDocs();
+        } catch (e) { setMsg("srMsg", e.message, "err"); }
+      };
+
+      async function loadSalesReceipts() {
+        const res = await api("/sales-receipts");
+        salesState.receipts = res.data || [];
+        $("srBody").innerHTML = salesState.receipts.map((p) => `<tr>
+          <td>${p.number}</td><td>${String(p.date).slice(0, 10)}</td><td>${p.invoice_number || "-"}</td>
+          <td>${p.bank_account_name || "-"}</td><td class="num">${money(p.amount)}</td><td>${p.status}</td>
+          <td>${p.status === "POSTED" ? `<button class="ghost" data-void="${p.id}">Void</button>` : ""}</td></tr>`).join("");
+        $("srBody").querySelectorAll("[data-void]").forEach((b) => b.onclick = async () => {
+          try {
+            await api("/sales-receipts/" + b.dataset.void + "/void", { method: "POST" });
+            setMsg("srMsg", "Penerimaan dibatalkan", "ok");
+            await loadSalesInvoices(); await loadSalesReceipts(); renderSalesDocs();
+          } catch (e) { setMsg("srMsg", e.message, "err"); }
+        });
+      }
+
+      function renderSalesDocs() {
+        const rows = [];
+        for (const p of salesState.sos) {
+          rows.push({ kind: "SO", number: p.number, date: String(p.date).slice(0, 10), desc: p.customer_name, total: p.total, status: p.status });
+        }
+        for (const r of salesState.deliveries) {
+          rows.push({ kind: "DO", number: r.number, date: String(r.date).slice(0, 10), desc: r.so_number ? "SO " + r.so_number : "", total: r.total, status: r.status });
+        }
+        for (const p of salesState.invoices) {
+          rows.push({ kind: "SI", number: p.number, date: String(p.date).slice(0, 10), desc: p.customer_name, total: p.total_receivable, status: p.status });
+        }
+        for (const p of salesState.receipts) {
+          rows.push({ kind: "SPY", number: p.number, date: String(p.date).slice(0, 10), desc: p.invoice_number ? "SI " + p.invoice_number : "", total: p.amount, status: p.status });
+        }
+        $("salesDocsBody").innerHTML = rows.map((r) => `<tr>
           <td>${r.kind}</td><td>${r.number}</td><td>${r.date}</td><td>${r.desc || ""}</td>
           <td class="num">${money(r.total)}</td><td>${r.status}</td></tr>`).join("");
       }

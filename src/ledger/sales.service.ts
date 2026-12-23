@@ -1,0 +1,804 @@
+import { randomUUID } from "node:crypto";
+import type { Queryable } from "../db.js";
+import { audit, dec, fmt, LedgerError, nextNumber, postJournal } from "../ledger.js";
+
+const SCALE = 10000n;
+
+function mulAmount(qty: bigint, unitPrice: bigint): bigint {
+  const p = qty * unitPrice;
+  return p >= 0n ? p / SCALE : -((-p) / SCALE);
+}
+
+function positive(v: unknown, label: string): bigint {
+  if (v === undefined || v === null || v === "") throw new LedgerError(`${label} required`, 400);
+  const n = dec(v as string | number);
+  if (n <= 0n) throw new LedgerError(`${label} must be greater than 0`, 400);
+  return n;
+}
+
+async function accountIdByCode(db: Queryable, companyId: string, code: string): Promise<string> {
+  const r = await db.query<{ id: string }>(
+    `SELECT id FROM accounts WHERE company_id = $1 AND code = $2`,
+    [companyId, code],
+  );
+  if (!r.rows.length) throw new LedgerError(`Account code not found: ${code}`, 404);
+  return r.rows[0].id;
+}
+
+async function reverseJournalLines(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  journalId: string,
+  memo: string,
+): Promise<string> {
+  const lines = await db.query<{ account_id: string; debit: string; credit: string }>(
+    `SELECT account_id, debit, credit FROM journal_lines WHERE journal_id = $1`,
+    [journalId],
+  );
+  const rev = await postJournal(db, {
+    companyId: ctx.companyId,
+    date: new Date().toISOString().slice(0, 10),
+    memo,
+    source: "JV",
+    userId: ctx.userId,
+    lines: lines.rows.map((l) => ({ accountId: l.account_id, debit: l.credit, credit: l.debit })),
+  });
+  return rev.number;
+}
+
+export interface SalesLineInput {
+  description: string;
+  qty: string | number;
+  unitPrice: string | number;
+}
+
+function normalizeLines(lines: SalesLineInput[] | undefined): { description: string; qty: bigint; unitPrice: bigint; amount: bigint }[] {
+  if (!Array.isArray(lines) || lines.length === 0) throw new LedgerError("lines required", 400);
+  return lines.map((l, i) => {
+    if (!l) throw new LedgerError(`line ${i + 1} invalid`, 400);
+    const qty = positive(l.qty, "qty");
+    const unitPrice = positive(l.unitPrice, "unitPrice");
+    const amount = mulAmount(qty, unitPrice);
+    return { description: String(l.description ?? ""), qty, unitPrice, amount };
+  });
+}
+
+// ------------------------------------------------------------------ SO
+
+async function getSoRow(db: Queryable, companyId: string, id: string) {
+  const r = await db.query<{
+    id: string; number: string; date: string; customer_name: string; status: string; memo: string; total: string; created_at: string;
+  }>(
+    `SELECT id, number, date, customer_name, status, memo, total, created_at
+       FROM sales_orders WHERE id = $1 AND company_id = $2`,
+    [id, companyId],
+  );
+  const so = r.rows[0];
+  if (!so) throw new LedgerError("Sales order not found", 404);
+  return so;
+}
+
+async function getSoLines(db: Queryable, companyId: string, soId: string) {
+  const r = await db.query<{
+    id: string; so_id: string; description: string; qty: string; unit_price: string; amount: string;
+  }>(
+    `SELECT id, so_id, description, qty, unit_price, amount
+       FROM sales_order_lines WHERE so_id = $1 AND company_id = $2 ORDER BY id`,
+    [soId, companyId],
+  );
+  return r.rows;
+}
+
+export async function createSalesOrder(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  body: { date: string; customerName: string; memo?: string; lines: SalesLineInput[] },
+) {
+  if (!body?.date || !body?.customerName) throw new LedgerError("date and customerName required", 400);
+  const lines = normalizeLines(body.lines);
+  const total = lines.reduce((acc, l) => acc + l.amount, 0n);
+  const number = await nextNumber(db, ctx.companyId, "SO", "sales_orders");
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO sales_orders (id, company_id, number, date, customer_name, status, memo, total)
+     VALUES ($1,$2,$3,$4,$5,'DRAFT',$6,$7)`,
+    [id, ctx.companyId, number, body.date, body.customerName, body.memo ?? "", fmt(total)],
+  );
+  for (const l of lines) {
+    await db.query(
+      `INSERT INTO sales_order_lines (id, company_id, so_id, description, qty, unit_price, amount)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount)],
+    );
+  }
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "CREATE",
+    entity: "sales_order",
+    entityId: id,
+    detail: { number, total: fmt(total) },
+  });
+  return {
+    id,
+    number,
+    status: "DRAFT",
+    customerName: body.customerName,
+    date: body.date,
+    memo: body.memo ?? "",
+    total: fmt(total),
+  };
+}
+
+export async function listSalesOrders(db: Queryable, companyId: string) {
+  const r = await db.query(
+    `SELECT id, number, date, customer_name, status, memo, total, created_at
+       FROM sales_orders WHERE company_id = $1
+      ORDER BY date DESC, number DESC`,
+    [companyId],
+  );
+  return { data: r.rows };
+}
+
+async function deliveredQtyForSoLine(db: Queryable, companyId: string, soLineId: string): Promise<bigint> {
+  const r = await db.query<{ qty: string }>(
+    `SELECT COALESCE(SUM(dl.qty),0) AS qty
+       FROM delivery_lines dl
+       JOIN deliveries d ON d.id = dl.delivery_id
+      WHERE dl.company_id = $1 AND dl.so_line_id = $2 AND d.status = 'POSTED'`,
+    [companyId, soLineId],
+  );
+  return dec(r.rows[0]?.qty ?? "0");
+}
+
+async function deliveredValueForSo(db: Queryable, companyId: string, soId: string): Promise<bigint> {
+  const r = await db.query<{ total: string }>(
+    `SELECT COALESCE(SUM(total),0) AS total
+       FROM deliveries
+      WHERE company_id = $1 AND so_id = $2 AND status = 'POSTED'`,
+    [companyId, soId],
+  );
+  return dec(r.rows[0]?.total ?? "0");
+}
+
+export async function getSalesOrder(db: Queryable, companyId: string, id: string) {
+  const so = await getSoRow(db, companyId, id);
+  const rawLines = await getSoLines(db, companyId, id);
+  const lines = [];
+  for (const l of rawLines) {
+    const delivered = await deliveredQtyForSoLine(db, companyId, l.id);
+    lines.push({
+      ...l,
+      delivered_qty: fmt(delivered),
+      remaining_qty: fmt(dec(l.qty) - delivered),
+    });
+  }
+  const deliveries = await db.query(
+    `SELECT id, number, date, status, total FROM deliveries
+      WHERE company_id = $1 AND so_id = $2 ORDER BY date, number`,
+    [companyId, id],
+  );
+  return { ...so, lines, deliveries: deliveries.rows };
+}
+
+export async function updateSalesOrder(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+  body: { date?: string; customerName?: string; memo?: string; lines?: SalesLineInput[] },
+) {
+  const so = await getSoRow(db, ctx.companyId, id);
+  if (so.status !== "DRAFT") throw new LedgerError("Only DRAFT sales order can be updated", 400);
+  const date = body.date ?? so.date;
+  const customerName = body.customerName ?? so.customer_name;
+  const memo = body.memo ?? so.memo;
+  let total = dec(so.total);
+  if (body.lines !== undefined) {
+    const lines = normalizeLines(body.lines);
+    total = lines.reduce((acc, l) => acc + l.amount, 0n);
+    await db.query(`DELETE FROM sales_order_lines WHERE so_id = $1 AND company_id = $2`, [id, ctx.companyId]);
+    for (const l of lines) {
+      await db.query(
+        `INSERT INTO sales_order_lines (id, company_id, so_id, description, qty, unit_price, amount)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount)],
+      );
+    }
+  }
+  await db.query(
+    `UPDATE sales_orders SET date = $1, customer_name = $2, memo = $3, total = $4
+      WHERE id = $5 AND company_id = $6`,
+    [date, customerName, memo, fmt(total), id, ctx.companyId],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "UPDATE",
+    entity: "sales_order",
+    entityId: id,
+    detail: { number: so.number },
+  });
+  return getSalesOrder(db, ctx.companyId, id);
+}
+
+export async function confirmSalesOrder(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+) {
+  const so = await getSoRow(db, ctx.companyId, id);
+  if (so.status !== "DRAFT") throw new LedgerError("Sales order is not DRAFT", 400);
+  await db.query(
+    `UPDATE sales_orders SET status = 'CONFIRMED' WHERE id = $1 AND company_id = $2`,
+    [id, ctx.companyId],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "CONFIRM",
+    entity: "sales_order",
+    entityId: id,
+    detail: { number: so.number },
+  });
+  return { id, number: so.number, status: "CONFIRMED" };
+}
+
+export async function voidSalesOrder(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+) {
+  const so = await getSoRow(db, ctx.companyId, id);
+  if (so.status === "VOID") throw new LedgerError("Sales order already void", 400);
+  await db.query(
+    `UPDATE sales_orders SET status = 'VOID' WHERE id = $1 AND company_id = $2`,
+    [id, ctx.companyId],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "VOID",
+    entity: "sales_order",
+    entityId: id,
+    detail: { number: so.number },
+  });
+  return { id, number: so.number, status: "VOID" };
+}
+
+// ------------------------------------------------------------- Delivery (DO)
+
+export async function createDelivery(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  body: {
+    soId: string;
+    date: string;
+    memo?: string;
+    lines: { soLineId: string; qty: string | number }[];
+  },
+) {
+  if (!body?.soId || !body?.date) throw new LedgerError("soId and date required", 400);
+  if (!Array.isArray(body.lines) || body.lines.length === 0) throw new LedgerError("lines required", 400);
+  const so = await getSoRow(db, ctx.companyId, body.soId);
+  if (so.status !== "CONFIRMED") throw new LedgerError("Sales order must be CONFIRMED", 400);
+
+  const prepared: {
+    soLineId: string; description: string; qty: bigint; unitPrice: bigint; amount: bigint;
+  }[] = [];
+
+  for (const l of body.lines) {
+    if (!l?.soLineId) throw new LedgerError("soLineId required per line", 400);
+    const pl = await db.query<{
+      id: string; description: string; qty: string; unit_price: string;
+    }>(
+      `SELECT id, description, qty, unit_price FROM sales_order_lines
+        WHERE id = $1 AND so_id = $2 AND company_id = $3`,
+      [l.soLineId, body.soId, ctx.companyId],
+    );
+    const soLine = pl.rows[0];
+    if (!soLine) throw new LedgerError("Sales order line not found", 404);
+    const qty = positive(l.qty, "qty");
+    const ordered = dec(soLine.qty);
+    const already = await deliveredQtyForSoLine(db, ctx.companyId, soLine.id);
+    const remaining = ordered - already;
+    if (qty > remaining) {
+      throw new LedgerError("Delivery quantity exceeds remaining SO quantity", 400);
+    }
+    const unitPrice = dec(soLine.unit_price);
+    prepared.push({
+      soLineId: soLine.id,
+      description: soLine.description,
+      qty,
+      unitPrice,
+      amount: mulAmount(qty, unitPrice),
+    });
+  }
+
+  const total = prepared.reduce((acc, l) => acc + l.amount, 0n);
+  if (total <= 0n) throw new LedgerError("Delivery total must be greater than 0", 400);
+
+  const number = await nextNumber(db, ctx.companyId, "DO", "deliveries");
+  const accruedAccount = await accountIdByCode(db, ctx.companyId, "1190");
+  const revenueAccount = await accountIdByCode(db, ctx.companyId, "4100");
+
+  // TODO(F5): add HPP/COGS entry (Dr 5100 / Cr 1300) once persediaan & average cost exist.
+  const journal = await postJournal(db, {
+    companyId: ctx.companyId,
+    date: body.date,
+    memo: body.memo ?? `Pengiriman penjualan ${number}`,
+    source: "DO",
+    userId: ctx.userId,
+    lines: [
+      { accountId: accruedAccount, debit: fmt(total) },
+      { accountId: revenueAccount, credit: fmt(total) },
+    ],
+  });
+
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO deliveries (id, company_id, number, date, so_id, status, journal_id, memo, total)
+     VALUES ($1,$2,$3,$4,$5,'POSTED',$6,$7,$8)`,
+    [id, ctx.companyId, number, body.date, body.soId, journal.id, body.memo ?? "", fmt(total)],
+  );
+  for (const l of prepared) {
+    await db.query(
+      `INSERT INTO delivery_lines
+         (id, company_id, delivery_id, so_line_id, description, qty, unit_price, amount)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [
+        randomUUID(), ctx.companyId, id, l.soLineId, l.description,
+        fmt(l.qty), fmt(l.unitPrice), fmt(l.amount),
+      ],
+    );
+  }
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "POST",
+    entity: "delivery",
+    entityId: id,
+    detail: { number, journal: journal.number, total: fmt(total) },
+  });
+  return {
+    id,
+    number,
+    soId: body.soId,
+    date: body.date,
+    status: "POSTED",
+    total: fmt(total),
+    journalId: journal.id,
+    journalNumber: journal.number,
+  };
+}
+
+export async function listDeliveries(db: Queryable, companyId: string) {
+  const r = await db.query(
+    `SELECT d.id, d.number, d.date, d.so_id, so.number AS so_number,
+            d.status, d.journal_id, d.memo, d.total, d.created_at
+       FROM deliveries d
+       LEFT JOIN sales_orders so ON so.id = d.so_id
+      WHERE d.company_id = $1
+      ORDER BY d.date DESC, d.number DESC`,
+    [companyId],
+  );
+  return { data: r.rows };
+}
+
+export async function getDelivery(db: Queryable, companyId: string, id: string) {
+  const r = await db.query<{
+    id: string; number: string; date: string; so_id: string; status: string;
+    journal_id: string; memo: string; total: string; created_at: string;
+  }>(
+    `SELECT id, number, date, so_id, status, journal_id, memo, total, created_at
+       FROM deliveries WHERE id = $1 AND company_id = $2`,
+    [id, companyId],
+  );
+  const d = r.rows[0];
+  if (!d) throw new LedgerError("Delivery not found", 404);
+  const lines = await db.query(
+    `SELECT id, so_line_id, description, qty, unit_price, amount
+       FROM delivery_lines WHERE delivery_id = $1 AND company_id = $2 ORDER BY id`,
+    [id, companyId],
+  );
+  return { ...d, lines: lines.rows };
+}
+
+export async function voidDelivery(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+) {
+  const r = await db.query<{ id: string; number: string; journal_id: string; status: string }>(
+    `SELECT id, number, journal_id, status FROM deliveries WHERE id = $1 AND company_id = $2`,
+    [id, ctx.companyId],
+  );
+  const d = r.rows[0];
+  if (!d) throw new LedgerError("Delivery not found", 404);
+  if (d.status === "VOID") throw new LedgerError("Delivery already void", 400);
+
+  const revNumber = await reverseJournalLines(db, ctx, d.journal_id, `Reversal of delivery ${d.number}`);
+  await db.query(
+    `UPDATE deliveries SET status = 'VOID' WHERE id = $1 AND company_id = $2`,
+    [id, ctx.companyId],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "VOID",
+    entity: "delivery",
+    entityId: id,
+    detail: { number: d.number, reversal: revNumber },
+  });
+  return { id, number: d.number, status: "VOID", reversalNumber: revNumber };
+}
+
+// -------------------------------------------------------- Sales invoice (SI)
+
+async function receivedAmountForInvoice(db: Queryable, companyId: string, invoiceId: string): Promise<bigint> {
+  const r = await db.query<{ amount: string }>(
+    `SELECT COALESCE(SUM(amount),0) AS amount
+       FROM sales_receipts
+      WHERE company_id = $1 AND invoice_id = $2 AND status = 'POSTED'`,
+    [companyId, invoiceId],
+  );
+  return dec(r.rows[0]?.amount ?? "0");
+}
+
+async function getInvoiceRow(db: Queryable, companyId: string, id: string) {
+  const r = await db.query<{
+    id: string; number: string; date: string; customer_name: string; so_id: string | null;
+    status: string; tax_amount: string; total: string; journal_id: string; memo: string; created_at: string;
+  }>(
+    `SELECT id, number, date, customer_name, so_id, status, tax_amount, total, journal_id, memo, created_at
+       FROM sales_invoices WHERE id = $1 AND company_id = $2`,
+    [id, companyId],
+  );
+  const inv = r.rows[0];
+  if (!inv) throw new LedgerError("Sales invoice not found", 404);
+  return inv;
+}
+
+export async function createSalesInvoice(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  body: {
+    date: string;
+    customerName: string;
+    soId?: string;
+    taxAmount?: string | number;
+    memo?: string;
+    lines: SalesLineInput[];
+  },
+) {
+  if (!body?.date || !body?.customerName) throw new LedgerError("date and customerName required", 400);
+  const lines = normalizeLines(body.lines);
+  const total = lines.reduce((acc, l) => acc + l.amount, 0n);
+  let tax = 0n;
+  if (body.taxAmount !== undefined && body.taxAmount !== null && body.taxAmount !== "") {
+    tax = dec(body.taxAmount);
+    if (tax < 0n) throw new LedgerError("taxAmount cannot be negative", 400);
+  }
+  if (total + tax <= 0n) throw new LedgerError("Invoice total must be greater than 0", 400);
+
+  const revenueAccount = await accountIdByCode(db, ctx.companyId, "4100");
+  const accruedAccount = await accountIdByCode(db, ctx.companyId, "1190");
+  const vatAccount = await accountIdByCode(db, ctx.companyId, "2110");
+  const arAccount = await accountIdByCode(db, ctx.companyId, "1200");
+
+  let creditAccount = revenueAccount;
+  if (body.soId) {
+    const so = await getSoRow(db, ctx.companyId, body.soId);
+    if (so.status === "VOID") throw new LedgerError("Sales order is VOID", 400);
+    const deliveredValue = await deliveredValueForSo(db, ctx.companyId, body.soId);
+    if (deliveredValue <= 0n) {
+      throw new LedgerError("No deliveries for this sales order", 400);
+    }
+    if (total > deliveredValue) {
+      throw new LedgerError("Invoice total exceeds delivered goods value", 400);
+    }
+    creditAccount = accruedAccount;
+  }
+
+  const journalLines: { accountId: string; debit?: string; credit?: string }[] = [
+    { accountId: arAccount, debit: fmt(total + tax) },
+    { accountId: creditAccount, credit: fmt(total) },
+  ];
+  if (tax > 0n) journalLines.push({ accountId: vatAccount, credit: fmt(tax) });
+
+  const number = await nextNumber(db, ctx.companyId, "SI", "sales_invoices");
+  const journal = await postJournal(db, {
+    companyId: ctx.companyId,
+    date: body.date,
+    memo: body.memo ?? `Faktur penjualan ${number}`,
+    source: "SI",
+    userId: ctx.userId,
+    lines: journalLines,
+  });
+
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO sales_invoices
+       (id, company_id, number, date, customer_name, so_id, status, tax_amount, total, journal_id, memo)
+     VALUES ($1,$2,$3,$4,$5,$6,'POSTED',$7,$8,$9,$10)`,
+    [
+      id, ctx.companyId, number, body.date, body.customerName,
+      body.soId ?? null, fmt(tax), fmt(total), journal.id, body.memo ?? "",
+    ],
+  );
+  for (const l of lines) {
+    await db.query(
+      `INSERT INTO sales_invoice_lines
+         (id, company_id, invoice_id, description, qty, unit_price, amount)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount)],
+    );
+  }
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "POST",
+    entity: "sales_invoice",
+    entityId: id,
+    detail: { number, journal: journal.number, total: fmt(total), tax: fmt(tax) },
+  });
+  return {
+    id,
+    number,
+    customerName: body.customerName,
+    date: body.date,
+    soId: body.soId ?? null,
+    status: "POSTED",
+    taxAmount: fmt(tax),
+    total: fmt(total),
+    totalReceivable: fmt(total + tax),
+    journalId: journal.id,
+    journalNumber: journal.number,
+  };
+}
+
+export async function listSalesInvoices(db: Queryable, companyId: string) {
+  const r = await db.query<{
+    id: string; number: string; date: string; customer_name: string; so_id: string | null;
+    status: string; tax_amount: string; total: string; journal_id: string; memo: string; created_at: string;
+  }>(
+    `SELECT id, number, date, customer_name, so_id, status, tax_amount, total, journal_id, memo, created_at
+       FROM sales_invoices WHERE company_id = $1
+      ORDER BY date DESC, number DESC`,
+    [companyId],
+  );
+  const data = [];
+  for (const inv of r.rows) {
+    const total = dec(inv.total);
+    const tax = dec(inv.tax_amount);
+    const receivable = total + tax;
+    const paid = await receivedAmountForInvoice(db, companyId, inv.id);
+    data.push({
+      ...inv,
+      total_receivable: fmt(receivable),
+      paid_amount: fmt(paid),
+      remaining: fmt(receivable - paid),
+    });
+  }
+  return { data };
+}
+
+export async function getSalesInvoice(db: Queryable, companyId: string, id: string) {
+  const inv = await getInvoiceRow(db, companyId, id);
+  const lines = await db.query(
+    `SELECT id, description, qty, unit_price, amount
+       FROM sales_invoice_lines WHERE invoice_id = $1 AND company_id = $2 ORDER BY id`,
+    [id, companyId],
+  );
+  const receipts = await db.query(
+    `SELECT id, number, date, amount, status FROM sales_receipts
+      WHERE company_id = $1 AND invoice_id = $2 ORDER BY date, number`,
+    [companyId, id],
+  );
+  const total = dec(inv.total);
+  const tax = dec(inv.tax_amount);
+  const receivable = total + tax;
+  const paid = await receivedAmountForInvoice(db, companyId, id);
+  return {
+    ...inv,
+    lines: lines.rows,
+    receipts: receipts.rows,
+    total_receivable: fmt(receivable),
+    paid_amount: fmt(paid),
+    remaining: fmt(receivable - paid),
+  };
+}
+
+export async function voidSalesInvoice(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+) {
+  const inv = await getInvoiceRow(db, ctx.companyId, id);
+  if (inv.status === "VOID") throw new LedgerError("Sales invoice already void", 400);
+  const paid = await receivedAmountForInvoice(db, ctx.companyId, id);
+  if (paid > 0n) throw new LedgerError("Void receipts first", 400);
+
+  const revNumber = await reverseJournalLines(db, ctx, inv.journal_id, `Reversal of sales invoice ${inv.number}`);
+  await db.query(
+    `UPDATE sales_invoices SET status = 'VOID' WHERE id = $1 AND company_id = $2`,
+    [id, ctx.companyId],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "VOID",
+    entity: "sales_invoice",
+    entityId: id,
+    detail: { number: inv.number, reversal: revNumber },
+  });
+  return { id, number: inv.number, status: "VOID", reversalNumber: revNumber };
+}
+
+// ---------------------------------------------------------- Sales receipt (SPY)
+
+export async function createSalesReceipt(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  body: { invoiceId: string; bankAccountId: string; date: string; amount: string | number; memo?: string },
+) {
+  if (!body?.invoiceId || !body?.bankAccountId || !body?.date) {
+    throw new LedgerError("invoiceId, bankAccountId and date required", 400);
+  }
+  const inv = await getInvoiceRow(db, ctx.companyId, body.invoiceId);
+  if (inv.status === "VOID") throw new LedgerError("Sales invoice is VOID", 400);
+
+  const receivable = dec(inv.total) + dec(inv.tax_amount);
+  const paid = await receivedAmountForInvoice(db, ctx.companyId, body.invoiceId);
+  const remaining = receivable - paid;
+  const amount = positive(body.amount, "amount");
+  if (amount > remaining) throw new LedgerError("Receipt amount exceeds remaining invoice balance", 400);
+
+  const bank = await db.query<{ id: string; account_id: string }>(
+    `SELECT id, account_id FROM bank_accounts WHERE id = $1 AND company_id = $2`,
+    [body.bankAccountId, ctx.companyId],
+  );
+  const bankRow = bank.rows[0];
+  if (!bankRow) throw new LedgerError("Bank account not found", 404);
+
+  const arAccount = await accountIdByCode(db, ctx.companyId, "1200");
+  const number = await nextNumber(db, ctx.companyId, "SPY", "sales_receipts");
+  const journal = await postJournal(db, {
+    companyId: ctx.companyId,
+    date: body.date,
+    memo: body.memo ?? `Penerimaan pembayaran faktur ${number}`,
+    source: "SPY",
+    userId: ctx.userId,
+    lines: [
+      { accountId: bankRow.account_id, debit: fmt(amount) },
+      { accountId: arAccount, credit: fmt(amount) },
+    ],
+  });
+
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO sales_receipts
+       (id, company_id, number, date, invoice_id, bank_account_id, amount, journal_id, status, memo)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'POSTED',$9)`,
+    [
+      id, ctx.companyId, number, body.date, body.invoiceId,
+      bankRow.id, fmt(amount), journal.id, body.memo ?? "",
+    ],
+  );
+
+  const newPaid = paid + amount;
+  let invoiceStatus = inv.status;
+  if (newPaid >= receivable) {
+    await db.query(
+      `UPDATE sales_invoices SET status = 'PAID' WHERE id = $1 AND company_id = $2`,
+      [body.invoiceId, ctx.companyId],
+    );
+    invoiceStatus = "PAID";
+  }
+
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "POST",
+    entity: "sales_receipt",
+    entityId: id,
+    detail: { number, journal: journal.number, amount: fmt(amount), invoiceStatus },
+  });
+  return {
+    id,
+    number,
+    invoiceId: body.invoiceId,
+    bankAccountId: bankRow.id,
+    date: body.date,
+    amount: fmt(amount),
+    status: "POSTED",
+    invoiceStatus,
+    journalId: journal.id,
+    journalNumber: journal.number,
+  };
+}
+
+export async function listSalesReceipts(db: Queryable, companyId: string) {
+  const r = await db.query(
+    `SELECT sr.id, sr.number, sr.date, sr.invoice_id, si.number AS invoice_number,
+            sr.bank_account_id, ba.name AS bank_account_name,
+            sr.amount, sr.journal_id, sr.status, sr.memo, sr.created_at
+       FROM sales_receipts sr
+       LEFT JOIN sales_invoices si ON si.id = sr.invoice_id
+       LEFT JOIN bank_accounts ba ON ba.id = sr.bank_account_id
+      WHERE sr.company_id = $1
+      ORDER BY sr.date DESC, sr.number DESC`,
+    [companyId],
+  );
+  return { data: r.rows };
+}
+
+export async function getSalesReceipt(db: Queryable, companyId: string, id: string) {
+  const r = await db.query(
+    `SELECT sr.id, sr.number, sr.date, sr.invoice_id, si.number AS invoice_number,
+            sr.bank_account_id, ba.name AS bank_account_name,
+            sr.amount, sr.journal_id, sr.status, sr.memo, sr.created_at
+       FROM sales_receipts sr
+       LEFT JOIN sales_invoices si ON si.id = sr.invoice_id
+       LEFT JOIN bank_accounts ba ON ba.id = sr.bank_account_id
+      WHERE sr.id = $1 AND sr.company_id = $2`,
+    [id, companyId],
+  );
+  const row = r.rows[0];
+  if (!row) throw new LedgerError("Sales receipt not found", 404);
+  return row;
+}
+
+export async function voidSalesReceipt(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+) {
+  const r = await db.query<{
+    id: string; number: string; invoice_id: string; journal_id: string; status: string;
+  }>(
+    `SELECT id, number, invoice_id, journal_id, status
+       FROM sales_receipts WHERE id = $1 AND company_id = $2`,
+    [id, ctx.companyId],
+  );
+  const pay = r.rows[0];
+  if (!pay) throw new LedgerError("Sales receipt not found", 404);
+  if (pay.status === "VOID") throw new LedgerError("Sales receipt already void", 400);
+
+  const revNumber = await reverseJournalLines(db, ctx, pay.journal_id, `Reversal of sales receipt ${pay.number}`);
+  await db.query(
+    `UPDATE sales_receipts SET status = 'VOID' WHERE id = $1 AND company_id = $2`,
+    [id, ctx.companyId],
+  );
+
+  const inv = await getInvoiceRow(db, ctx.companyId, pay.invoice_id);
+  let invoiceStatus = inv.status;
+  if (inv.status !== "VOID") {
+    const receivable = dec(inv.total) + dec(inv.tax_amount);
+    const paid = await receivedAmountForInvoice(db, ctx.companyId, pay.invoice_id);
+    const next = paid >= receivable ? "PAID" : "POSTED";
+    if (next !== inv.status) {
+      await db.query(
+        `UPDATE sales_invoices SET status = $1 WHERE id = $2 AND company_id = $3`,
+        [next, pay.invoice_id, ctx.companyId],
+      );
+    }
+    invoiceStatus = next;
+  }
+
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "VOID",
+    entity: "sales_receipt",
+    entityId: id,
+    detail: { number: pay.number, reversal: revNumber, invoiceStatus },
+  });
+  return {
+    id,
+    number: pay.number,
+    status: "VOID",
+    invoiceId: pay.invoice_id,
+    invoiceStatus,
+    reversalNumber: revNumber,
+  };
+}

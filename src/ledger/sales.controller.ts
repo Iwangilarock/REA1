@@ -1,0 +1,179 @@
+import { Body, Controller, Get, Param, Patch, Post, Req } from "@nestjs/common";
+import type { Request } from "express";
+import { getDb } from "../db.js";
+import { authenticate, requireWrite } from "../auth/auth.service.js";
+import { header } from "../auth/auth.controller.js";
+import {
+  confirmSalesOrder,
+  createDelivery,
+  createSalesInvoice,
+  createSalesOrder,
+  createSalesReceipt,
+  getDelivery,
+  getSalesInvoice,
+  getSalesOrder,
+  getSalesReceipt,
+  listDeliveries,
+  listSalesInvoices,
+  listSalesOrders,
+  listSalesReceipts,
+  updateSalesOrder,
+  voidDelivery,
+  voidSalesInvoice,
+  voidSalesOrder,
+  voidSalesReceipt,
+  type SalesLineInput,
+} from "./sales.service.js";
+
+async function ctxOf(req: Request) {
+  const db = await getDb();
+  const ctx = await authenticate(db, req.headers.authorization, header(req, "x-company-id"));
+  return { db, ctx };
+}
+
+@Controller("api/v1")
+export class SalesController {
+  @Post("sales-orders")
+  async createSo(
+    @Req() req: Request,
+    @Body() body: { date: string; customerName: string; memo?: string; lines: SalesLineInput[] },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return createSalesOrder(db, ctx, body);
+  }
+
+  @Get("sales-orders")
+  async listSos(@Req() req: Request) {
+    const { db, ctx } = await ctxOf(req);
+    return listSalesOrders(db, ctx.companyId);
+  }
+
+  @Get("sales-orders/:id")
+  async getSo(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    return getSalesOrder(db, ctx.companyId, id);
+  }
+
+  @Patch("sales-orders/:id")
+  async updateSo(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() body: { date?: string; customerName?: string; memo?: string; lines?: SalesLineInput[] },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return updateSalesOrder(db, ctx, id, body);
+  }
+
+  @Post("sales-orders/:id/confirm")
+  async confirmSo(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return confirmSalesOrder(db, ctx, id);
+  }
+
+  @Post("sales-orders/:id/void")
+  async voidSo(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return voidSalesOrder(db, ctx, id);
+  }
+
+  @Post("deliveries")
+  async createDo(
+    @Req() req: Request,
+    @Body()
+    body: { soId: string; date: string; memo?: string; lines: { soLineId: string; qty: string | number }[] },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return createDelivery(db, ctx, body);
+  }
+
+  @Get("deliveries")
+  async listDos(@Req() req: Request) {
+    const { db, ctx } = await ctxOf(req);
+    return listDeliveries(db, ctx.companyId);
+  }
+
+  @Get("deliveries/:id")
+  async getDo(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    return getDelivery(db, ctx.companyId, id);
+  }
+
+  @Post("deliveries/:id/void")
+  async voidDo(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return voidDelivery(db, ctx, id);
+  }
+
+  @Post("sales-invoices")
+  async createSi(
+    @Req() req: Request,
+    @Body()
+    body: {
+      date: string;
+      customerName: string;
+      soId?: string;
+      taxAmount?: string | number;
+      memo?: string;
+      lines: SalesLineInput[];
+    },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return createSalesInvoice(db, ctx, body);
+  }
+
+  @Get("sales-invoices")
+  async listSis(@Req() req: Request) {
+    const { db, ctx } = await ctxOf(req);
+    return listSalesInvoices(db, ctx.companyId);
+  }
+
+  @Get("sales-invoices/:id")
+  async getSi(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    return getSalesInvoice(db, ctx.companyId, id);
+  }
+
+  @Post("sales-invoices/:id/void")
+  async voidSi(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return voidSalesInvoice(db, ctx, id);
+  }
+
+  @Post("sales-receipts")
+  async createSr(
+    @Req() req: Request,
+    @Body()
+    body: { invoiceId: string; bankAccountId: string; date: string; amount: string | number; memo?: string },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return createSalesReceipt(db, ctx, body);
+  }
+
+  @Get("sales-receipts")
+  async listSrs(@Req() req: Request) {
+    const { db, ctx } = await ctxOf(req);
+    return listSalesReceipts(db, ctx.companyId);
+  }
+
+  @Get("sales-receipts/:id")
+  async getSr(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    return getSalesReceipt(db, ctx.companyId, id);
+  }
+
+  @Post("sales-receipts/:id/void")
+  async voidSr(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return voidSalesReceipt(db, ctx, id);
+  }
+}

@@ -2,8 +2,9 @@ import { Module } from "@nestjs/common";
 import { LedgerController } from "./ledger.controller.js";
 import { CashController } from "./cash.controller.js";
 import { PurchasingController } from "./purchasing.controller.js";
+import { SalesController } from "./sales.controller.js";
 
 @Module({
-  controllers: [LedgerController, CashController, PurchasingController],
+  controllers: [LedgerController, CashController, PurchasingController, SalesController],
 })
 export class LedgerModule {}
