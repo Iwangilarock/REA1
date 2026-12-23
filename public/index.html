@@ -65,6 +65,7 @@
           <button data-tab="coa" class="active">COA</button>
           <button data-tab="journal">Jurnal</button>
           <button data-tab="tb">Neraca Saldo</button>
+          <button data-tab="ledger">Buku Besar</button>
         </div>
 
         <section id="tab-coa" class="card">
@@ -77,7 +78,7 @@
             <button id="accAdd">Tambah Akun</button>
           </div>
           <table>
-            <thead><tr><th>Kode</th><th>Nama</th><th>Tipe</th><th>Saldo Normal</th></tr></thead>
+            <thead><tr><th>Kode</th><th>Nama</th><th>Tipe</th><th>Saldo Normal</th><th>Status</th><th></th></tr></thead>
             <tbody id="coaBody"></tbody>
           </table>
           <p id="coaMsg" class="msg"></p>
@@ -102,6 +103,7 @@
             <thead><tr><th>Nomor</th><th>Tanggal</th><th>Memo</th><th>Status</th><th></th></tr></thead>
             <tbody id="jBody"></tbody>
           </table>
+          <div id="jDetail" class="hidden" style="margin-top:12px"></div>
         </section>
 
         <section id="tab-tb" class="card hidden">
@@ -111,6 +113,21 @@
             <tfoot><tr><th colspan="2">Total</th><th class="num" id="tbDebit"></th><th class="num" id="tbCredit"></th><th></th></tr></tfoot>
           </table>
           <p id="tbMsg" class="msg"></p>
+        </section>
+
+        <section id="tab-ledger" class="card hidden">
+          <div class="row" style="margin-bottom:12px">
+            <label>Akun<select id="ledgerAcc"></select></label>
+            <label>Dari<input id="ledgerFrom" type="date" /></label>
+            <label>Sampai<input id="ledgerTo" type="date" /></label>
+            <button id="ledgerRun">Tampilkan</button>
+          </div>
+          <p id="ledgerMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Tanggal</th><th>Nomor</th><th>Memo</th><th class="num">Debit</th><th class="num">Kredit</th><th class="num">Saldo</th></tr></thead>
+            <tbody id="ledgerBody"></tbody>
+            <tfoot><tr><th colspan="5">Saldo Awal / Akhir</th><th class="num" id="ledgerFoot"></th></tr></tfoot>
+          </table>
         </section>
       </section>
     </main>
@@ -174,14 +191,46 @@
 
       document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => {
         document.querySelectorAll("[data-tab]").forEach((x) => x.classList.toggle("active", x === b));
-        ["coa", "journal", "tb"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
+        ["coa", "journal", "tb", "ledger"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
         if (b.dataset.tab === "tb") loadTrialBalance();
+        if (b.dataset.tab === "ledger") loadLedgerAccounts();
       });
 
       async function loadAccounts() {
-        state.accounts = await api("/accounts");
-        $("coaBody").innerHTML = state.accounts.map((a) => `<tr><td>${a.code}</td><td>${a.name}</td><td>${a.type}</td><td>${a.normal}</td></tr>`).join("");
+        const res = await api("/accounts");
+        state.accounts = res.data || res;
+        $("coaBody").innerHTML = state.accounts.map((a) => `<tr>
+          <td>${a.code}</td>
+          <td>${a.name}</td>
+          <td>${a.type}</td>
+          <td>${a.normal || a.normalBalance}</td>
+          <td>${a.is_active === false ? "Nonaktif" : "Aktif"}</td>
+          <td>
+            <button class="ghost" data-edit="${a.id}">Ubah</button>
+            ${a.is_active === false ? "" : `<button class="ghost" data-deact="${a.id}">Nonaktifkan</button>`}
+          </td></tr>`).join("");
+        $("coaBody").querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => editAccount(b.dataset.edit));
+        $("coaBody").querySelectorAll("[data-deact]").forEach((b) => b.onclick = () => deactivateAccount(b.dataset.deact));
         renderLineRows();
+      }
+
+      async function editAccount(id) {
+        const a = state.accounts.find((x) => x.id === id);
+        const name = prompt("Nama akun", a.name);
+        if (name === null) return;
+        try {
+          await api("/accounts/" + id, { method: "PATCH", body: JSON.stringify({ name }) });
+          setMsg("coaMsg", "Akun diubah", "ok");
+          await loadAccounts();
+        } catch (e) { setMsg("coaMsg", e.message, "err"); }
+      }
+
+      async function deactivateAccount(id) {
+        try {
+          await api("/accounts/" + id, { method: "PATCH", body: JSON.stringify({ isActive: false }) });
+          setMsg("coaMsg", "Akun dinonaktifkan", "ok");
+          await loadAccounts();
+        } catch (e) { setMsg("coaMsg", e.message, "err"); }
       }
 
       $("accAdd").onclick = async () => {
@@ -227,14 +276,51 @@
       };
 
       async function loadJournals() {
-        const rows = await api("/journals");
+        const res = await api("/journals");
+        const rows = res.data || res;
         $("jBody").innerHTML = rows.map((j) => `<tr><td>${j.number}</td><td>${String(j.date).slice(0, 10)}</td><td>${j.memo}</td><td>${j.status}</td>
-          <td>${j.status === "POSTED" ? `<button class="ghost" data-rev="${j.id}">Batalkan</button>` : ""}</td></tr>`).join("");
+          <td><button class="ghost" data-det="${j.id}">Detail</button>
+          ${j.status === "POSTED" ? `<button class="ghost" data-rev="${j.id}">Batalkan</button>` : ""}</td></tr>`).join("");
+        $("jBody").querySelectorAll("[data-det]").forEach((b) => b.onclick = () => showJournalDetail(b.dataset.det));
         $("jBody").querySelectorAll("[data-rev]").forEach((b) => b.onclick = async () => {
           try { await api("/journals/" + b.dataset.rev + "/reverse", { method: "POST" }); await loadJournals(); }
           catch (e) { setMsg("jMsg", e.message, "err"); }
         });
       }
+
+      async function showJournalDetail(id) {
+        try {
+          const j = await api("/journals/" + id);
+          const lines = j.lines.map((l) => `<tr><td>${l.code} ${l.name}</td><td class="num">${money(l.debit)}</td><td class="num">${money(l.credit)}</td></tr>`).join("");
+          $("jDetail").innerHTML = `<h3 style="font-size:14px;color:var(--mut)">${j.number} · ${String(j.date).slice(0, 10)} · ${j.status}</h3>
+            <table><thead><tr><th>Akun</th><th class="num">Debit</th><th class="num">Kredit</th></tr></thead>
+            <tbody>${lines}</tbody>
+            <tfoot><tr><th>Total</th><th class="num">${money(j.totalDebit)}</th><th class="num">${money(j.totalCredit)}</th></tr></tfoot></table>`;
+          $("jDetail").classList.remove("hidden");
+        } catch (e) { setMsg("jMsg", e.message, "err"); }
+      }
+
+      async function loadLedgerAccounts() {
+        if (!state.accounts.length) { await loadAccounts(); }
+        const sel = $("ledgerAcc");
+        const cur = sel.value;
+        sel.innerHTML = `<option value="">— pilih —</option>` + state.accounts.map((a) => `<option value="${a.id}">${a.code} ${a.name}</option>`).join("");
+        if (cur) sel.value = cur;
+      }
+
+      $("ledgerRun").onclick = async () => {
+        const acc = $("ledgerAcc").value;
+        if (!acc) { setMsg("ledgerMsg", "Pilih akun dulu", "err"); return; }
+        const q = new URLSearchParams({ accountId: acc });
+        if ($("ledgerFrom").value) q.set("from", $("ledgerFrom").value);
+        if ($("ledgerTo").value) q.set("to", $("ledgerTo").value);
+        try {
+          const rep = await api("/reports/ledger?" + q.toString());
+          $("ledgerBody").innerHTML = rep.lines.map((l) => `<tr><td>${l.date}</td><td>${l.number}</td><td>${l.memo}</td><td class="num">${money(l.debit)}</td><td class="num">${money(l.credit)}</td><td class="num">${money(l.balance)}</td></tr>`).join("");
+          $("ledgerFoot").textContent = `${money(rep.openingBalance)} → ${money(rep.closingBalance)}`;
+          setMsg("ledgerMsg", rep.account.code + " " + rep.account.name, "ok");
+        } catch (e) { setMsg("ledgerMsg", e.message, "err"); }
+      };
 
       async function loadTrialBalance() {
         try {

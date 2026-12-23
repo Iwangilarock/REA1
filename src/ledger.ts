@@ -178,3 +178,33 @@ export async function audit(
     ],
   );
 }
+
+export const DEFAULT_COA: { code: string; name: string; type: AccountType }[] = [
+  { code: "1100", name: "Kas", type: "ASSET" },
+  { code: "1110", name: "Bank", type: "ASSET" },
+  { code: "1200", name: "Piutang Usaha", type: "ASSET" },
+  { code: "1300", name: "Persediaan", type: "ASSET" },
+  { code: "1500", name: "Aset Tetap", type: "ASSET" },
+  { code: "1510", name: "Akumulasi Penyusutan", type: "ASSET" },
+  { code: "2100", name: "Utang Usaha", type: "LIABILITY" },
+  { code: "2200", name: "Utang Pajak", type: "LIABILITY" },
+  { code: "3100", name: "Modal", type: "EQUITY" },
+  { code: "3200", name: "Laba Ditahan", type: "EQUITY" },
+  { code: "4100", name: "Pendapatan Penjualan", type: "REVENUE" },
+  { code: "4200", name: "Pendapatan Lain", type: "REVENUE" },
+  { code: "5100", name: "Harga Pokok Penjualan", type: "EXPENSE" },
+  { code: "6100", name: "Beban Gaji", type: "EXPENSE" },
+  { code: "6200", name: "Beban Sewa", type: "EXPENSE" },
+  { code: "6300", name: "Beban Penyusutan", type: "EXPENSE" },
+  { code: "6900", name: "Beban Lain", type: "EXPENSE" },
+];
+
+export async function seedDefaultCoa(db: Queryable, companyId: string): Promise<void> {
+  for (const a of DEFAULT_COA) {
+    await db.query(
+      `INSERT INTO accounts (id, company_id, code, name, type, normal)
+       VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (company_id, code) DO NOTHING`,
+      [randomUUID(), companyId, a.code, a.name, a.type, NORMAL[a.type]],
+    );
+  }
+}

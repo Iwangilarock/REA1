@@ -1,7 +1,7 @@
 import { randomUUID, scrypt as scryptCb, createHash, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import type { Queryable } from "../db.js";
-import { LedgerError } from "../ledger.js";
+import { LedgerError, seedDefaultCoa } from "../ledger.js";
 
 const scrypt = promisify(scryptCb) as (
   password: string,
@@ -60,6 +60,7 @@ export async function register(
     companyId,
     userId,
   ]);
+  await seedDefaultCoa(db, companyId);
 
   const token = randomUUID().replace(/-/g, "") + randomUUID().replace(/-/g, "");
   await db.query(`INSERT INTO sessions (id, user_id, token_hash) VALUES ($1,$2,$3)`, [

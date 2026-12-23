@@ -78,8 +78,8 @@ describe("ledger e2e", () => {
     const reg = await call("/api/v1/auth/register", { body: { email, password: "secret123", companyName: "Ledger Co" } });
     token = reg.body.token;
     companyId = reg.body.company.id;
-    cash = await account("1100", "Kas", "ASSET");
-    revenue = await account("4100", "Pendapatan", "REVENUE");
+    cash = await account("9100", "Kas Uji", "ASSET");
+    revenue = await account("9200", "Pendapatan Uji", "REVENUE");
   });
 
   it("rejects unbalanced journal with 400", async () => {
