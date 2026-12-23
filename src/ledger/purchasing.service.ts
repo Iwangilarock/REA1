@@ -1,0 +1,803 @@
+import { randomUUID } from "node:crypto";
+import type { Queryable } from "../db.js";
+import { audit, dec, fmt, LedgerError, nextNumber, postJournal } from "../ledger.js";
+
+const SCALE = 10000n;
+
+function mulAmount(qty: bigint, unitPrice: bigint): bigint {
+  const p = qty * unitPrice;
+  return p >= 0n ? p / SCALE : -((-p) / SCALE);
+}
+
+function positive(v: unknown, label: string): bigint {
+  if (v === undefined || v === null || v === "") throw new LedgerError(`${label} required`, 400);
+  const n = dec(v as string | number);
+  if (n <= 0n) throw new LedgerError(`${label} must be greater than 0`, 400);
+  return n;
+}
+
+async function accountIdByCode(db: Queryable, companyId: string, code: string): Promise<string> {
+  const r = await db.query<{ id: string }>(
+    `SELECT id FROM accounts WHERE company_id = $1 AND code = $2`,
+    [companyId, code],
+  );
+  if (!r.rows.length) throw new LedgerError(`Account code not found: ${code}`, 404);
+  return r.rows[0].id;
+}
+
+async function reverseJournalLines(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  journalId: string,
+  memo: string,
+): Promise<string> {
+  const lines = await db.query<{ account_id: string; debit: string; credit: string }>(
+    `SELECT account_id, debit, credit FROM journal_lines WHERE journal_id = $1`,
+    [journalId],
+  );
+  const rev = await postJournal(db, {
+    companyId: ctx.companyId,
+    date: new Date().toISOString().slice(0, 10),
+    memo,
+    source: "JV",
+    userId: ctx.userId,
+    lines: lines.rows.map((l) => ({ accountId: l.account_id, debit: l.credit, credit: l.debit })),
+  });
+  return rev.number;
+}
+
+export interface PurchaseLineInput {
+  description: string;
+  qty: string | number;
+  unitPrice: string | number;
+}
+
+function normalizeLines(lines: PurchaseLineInput[] | undefined): { description: string; qty: bigint; unitPrice: bigint; amount: bigint }[] {
+  if (!Array.isArray(lines) || lines.length === 0) throw new LedgerError("lines required", 400);
+  return lines.map((l, i) => {
+    if (!l) throw new LedgerError(`line ${i + 1} invalid`, 400);
+    const qty = positive(l.qty, "qty");
+    const unitPrice = positive(l.unitPrice, "unitPrice");
+    const amount = mulAmount(qty, unitPrice);
+    return { description: String(l.description ?? ""), qty, unitPrice, amount };
+  });
+}
+
+// ------------------------------------------------------------------ PO
+
+async function getPoRow(db: Queryable, companyId: string, id: string) {
+  const r = await db.query<{
+    id: string; number: string; date: string; supplier_name: string; status: string; memo: string; total: string; created_at: string;
+  }>(
+    `SELECT id, number, date, supplier_name, status, memo, total, created_at
+       FROM purchase_orders WHERE id = $1 AND company_id = $2`,
+    [id, companyId],
+  );
+  const po = r.rows[0];
+  if (!po) throw new LedgerError("Purchase order not found", 404);
+  return po;
+}
+
+async function getPoLines(db: Queryable, companyId: string, poId: string) {
+  const r = await db.query<{
+    id: string; po_id: string; description: string; qty: string; unit_price: string; amount: string;
+  }>(
+    `SELECT id, po_id, description, qty, unit_price, amount
+       FROM purchase_order_lines WHERE po_id = $1 AND company_id = $2 ORDER BY id`,
+    [poId, companyId],
+  );
+  return r.rows;
+}
+
+export async function createPurchaseOrder(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  body: { date: string; supplierName: string; memo?: string; lines: PurchaseLineInput[] },
+) {
+  if (!body?.date || !body?.supplierName) throw new LedgerError("date and supplierName required", 400);
+  const lines = normalizeLines(body.lines);
+  const total = lines.reduce((acc, l) => acc + l.amount, 0n);
+  const number = await nextNumber(db, ctx.companyId, "PO", "purchase_orders");
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO purchase_orders (id, company_id, number, date, supplier_name, status, memo, total)
+     VALUES ($1,$2,$3,$4,$5,'DRAFT',$6,$7)`,
+    [id, ctx.companyId, number, body.date, body.supplierName, body.memo ?? "", fmt(total)],
+  );
+  for (const l of lines) {
+    await db.query(
+      `INSERT INTO purchase_order_lines (id, company_id, po_id, description, qty, unit_price, amount)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount)],
+    );
+  }
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "CREATE",
+    entity: "purchase_order",
+    entityId: id,
+    detail: { number, total: fmt(total) },
+  });
+  return {
+    id,
+    number,
+    status: "DRAFT",
+    supplierName: body.supplierName,
+    date: body.date,
+    memo: body.memo ?? "",
+    total: fmt(total),
+  };
+}
+
+export async function listPurchaseOrders(db: Queryable, companyId: string) {
+  const r = await db.query(
+    `SELECT id, number, date, supplier_name, status, memo, total, created_at
+       FROM purchase_orders WHERE company_id = $1
+      ORDER BY date DESC, number DESC`,
+    [companyId],
+  );
+  return { data: r.rows };
+}
+
+export async function getPurchaseOrder(db: Queryable, companyId: string, id: string) {
+  const po = await getPoRow(db, companyId, id);
+  const rawLines = await getPoLines(db, companyId, id);
+  const lines = [];
+  for (const l of rawLines) {
+    const received = await receivedQtyForPoLine(db, companyId, l.id);
+    lines.push({
+      ...l,
+      received_qty: fmt(received),
+      remaining_qty: fmt(dec(l.qty) - received),
+    });
+  }
+  const receipts = await db.query(
+    `SELECT id, number, date, status, total FROM goods_receipts
+      WHERE company_id = $1 AND po_id = $2 ORDER BY date, number`,
+    [companyId, id],
+  );
+  return { ...po, lines, receipts: receipts.rows };
+}
+
+export async function updatePurchaseOrder(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+  body: { date?: string; supplierName?: string; memo?: string; lines?: PurchaseLineInput[] },
+) {
+  const po = await getPoRow(db, ctx.companyId, id);
+  if (po.status !== "DRAFT") throw new LedgerError("Only DRAFT purchase order can be updated", 400);
+  const date = body.date ?? po.date;
+  const supplierName = body.supplierName ?? po.supplier_name;
+  const memo = body.memo ?? po.memo;
+  let total = dec(po.total);
+  if (body.lines !== undefined) {
+    const lines = normalizeLines(body.lines);
+    total = lines.reduce((acc, l) => acc + l.amount, 0n);
+    await db.query(`DELETE FROM purchase_order_lines WHERE po_id = $1 AND company_id = $2`, [id, ctx.companyId]);
+    for (const l of lines) {
+      await db.query(
+        `INSERT INTO purchase_order_lines (id, company_id, po_id, description, qty, unit_price, amount)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount)],
+      );
+    }
+  }
+  await db.query(
+    `UPDATE purchase_orders SET date = $1, supplier_name = $2, memo = $3, total = $4
+      WHERE id = $5 AND company_id = $6`,
+    [date, supplierName, memo, fmt(total), id, ctx.companyId],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "UPDATE",
+    entity: "purchase_order",
+    entityId: id,
+    detail: { number: po.number },
+  });
+  return getPurchaseOrder(db, ctx.companyId, id);
+}
+
+export async function confirmPurchaseOrder(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+) {
+  const po = await getPoRow(db, ctx.companyId, id);
+  if (po.status !== "DRAFT") throw new LedgerError("Purchase order is not DRAFT", 400);
+  await db.query(
+    `UPDATE purchase_orders SET status = 'CONFIRMED' WHERE id = $1 AND company_id = $2`,
+    [id, ctx.companyId],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "CONFIRM",
+    entity: "purchase_order",
+    entityId: id,
+    detail: { number: po.number },
+  });
+  return { id, number: po.number, status: "CONFIRMED" };
+}
+
+export async function voidPurchaseOrder(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+) {
+  const po = await getPoRow(db, ctx.companyId, id);
+  if (po.status === "VOID") throw new LedgerError("Purchase order already void", 400);
+  await db.query(
+    `UPDATE purchase_orders SET status = 'VOID' WHERE id = $1 AND company_id = $2`,
+    [id, ctx.companyId],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "VOID",
+    entity: "purchase_order",
+    entityId: id,
+    detail: { number: po.number },
+  });
+  return { id, number: po.number, status: "VOID" };
+}
+
+// ------------------------------------------------------------- Goods receipt
+
+async function receivedQtyForPoLine(db: Queryable, companyId: string, poLineId: string): Promise<bigint> {
+  const r = await db.query<{ qty: string }>(
+    `SELECT COALESCE(SUM(grl.qty),0) AS qty
+       FROM goods_receipt_lines grl
+       JOIN goods_receipts gr ON gr.id = grl.receipt_id
+      WHERE grl.company_id = $1 AND grl.po_line_id = $2 AND gr.status = 'POSTED'`,
+    [companyId, poLineId],
+  );
+  return dec(r.rows[0]?.qty ?? "0");
+}
+
+async function receivedValueForPo(db: Queryable, companyId: string, poId: string): Promise<bigint> {
+  const r = await db.query<{ total: string }>(
+    `SELECT COALESCE(SUM(total),0) AS total
+       FROM goods_receipts
+      WHERE company_id = $1 AND po_id = $2 AND status = 'POSTED'`,
+    [companyId, poId],
+  );
+  return dec(r.rows[0]?.total ?? "0");
+}
+
+export async function createGoodsReceipt(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  body: {
+    poId: string;
+    date: string;
+    memo?: string;
+    lines: { poLineId: string; qty: string | number }[];
+  },
+) {
+  if (!body?.poId || !body?.date) throw new LedgerError("poId and date required", 400);
+  if (!Array.isArray(body.lines) || body.lines.length === 0) throw new LedgerError("lines required", 400);
+  const po = await getPoRow(db, ctx.companyId, body.poId);
+  if (po.status !== "CONFIRMED") throw new LedgerError("Purchase order must be CONFIRMED", 400);
+
+  const prepared: {
+    poLineId: string; description: string; qty: bigint; unitPrice: bigint; amount: bigint;
+  }[] = [];
+
+  for (const l of body.lines) {
+    if (!l?.poLineId) throw new LedgerError("poLineId required per line", 400);
+    const pl = await db.query<{
+      id: string; description: string; qty: string; unit_price: string;
+    }>(
+      `SELECT id, description, qty, unit_price FROM purchase_order_lines
+        WHERE id = $1 AND po_id = $2 AND company_id = $3`,
+      [l.poLineId, body.poId, ctx.companyId],
+    );
+    const poLine = pl.rows[0];
+    if (!poLine) throw new LedgerError("Purchase order line not found", 404);
+    const qty = positive(l.qty, "qty");
+    const ordered = dec(poLine.qty);
+    const already = await receivedQtyForPoLine(db, ctx.companyId, poLine.id);
+    const remaining = ordered - already;
+    if (qty > remaining) {
+      throw new LedgerError("Receipt quantity exceeds remaining PO quantity", 400);
+    }
+    const unitPrice = dec(poLine.unit_price);
+    prepared.push({
+      poLineId: poLine.id,
+      description: poLine.description,
+      qty,
+      unitPrice,
+      amount: mulAmount(qty, unitPrice),
+    });
+  }
+
+  const total = prepared.reduce((acc, l) => acc + l.amount, 0n);
+  if (total <= 0n) throw new LedgerError("Receipt total must be greater than 0", 400);
+
+  const number = await nextNumber(db, ctx.companyId, "GR", "goods_receipts");
+  const invAccount = await accountIdByCode(db, ctx.companyId, "1300");
+  const accruedAccount = await accountIdByCode(db, ctx.companyId, "2150");
+
+  const journal = await postJournal(db, {
+    companyId: ctx.companyId,
+    date: body.date,
+    memo: body.memo ?? `Penerimaan barang ${number}`,
+    source: "GR",
+    userId: ctx.userId,
+    lines: [
+      { accountId: invAccount, debit: fmt(total) },
+      { accountId: accruedAccount, credit: fmt(total) },
+    ],
+  });
+
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO goods_receipts (id, company_id, number, date, po_id, status, journal_id, memo, total)
+     VALUES ($1,$2,$3,$4,$5,'POSTED',$6,$7,$8)`,
+    [id, ctx.companyId, number, body.date, body.poId, journal.id, body.memo ?? "", fmt(total)],
+  );
+  for (const l of prepared) {
+    await db.query(
+      `INSERT INTO goods_receipt_lines
+         (id, company_id, receipt_id, po_line_id, description, qty, unit_price, amount)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [
+        randomUUID(), ctx.companyId, id, l.poLineId, l.description,
+        fmt(l.qty), fmt(l.unitPrice), fmt(l.amount),
+      ],
+    );
+  }
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "POST",
+    entity: "goods_receipt",
+    entityId: id,
+    detail: { number, journal: journal.number, total: fmt(total) },
+  });
+  return {
+    id,
+    number,
+    poId: body.poId,
+    date: body.date,
+    status: "POSTED",
+    total: fmt(total),
+    journalId: journal.id,
+    journalNumber: journal.number,
+  };
+}
+
+export async function listGoodsReceipts(db: Queryable, companyId: string) {
+  const r = await db.query(
+    `SELECT gr.id, gr.number, gr.date, gr.po_id, po.number AS po_number,
+            gr.status, gr.journal_id, gr.memo, gr.total, gr.created_at
+       FROM goods_receipts gr
+       LEFT JOIN purchase_orders po ON po.id = gr.po_id
+      WHERE gr.company_id = $1
+      ORDER BY gr.date DESC, gr.number DESC`,
+    [companyId],
+  );
+  return { data: r.rows };
+}
+
+export async function getGoodsReceipt(db: Queryable, companyId: string, id: string) {
+  const r = await db.query<{
+    id: string; number: string; date: string; po_id: string; status: string;
+    journal_id: string; memo: string; total: string; created_at: string;
+  }>(
+    `SELECT id, number, date, po_id, status, journal_id, memo, total, created_at
+       FROM goods_receipts WHERE id = $1 AND company_id = $2`,
+    [id, companyId],
+  );
+  const gr = r.rows[0];
+  if (!gr) throw new LedgerError("Goods receipt not found", 404);
+  const lines = await db.query(
+    `SELECT id, po_line_id, description, qty, unit_price, amount
+       FROM goods_receipt_lines WHERE receipt_id = $1 AND company_id = $2 ORDER BY id`,
+    [id, companyId],
+  );
+  return { ...gr, lines: lines.rows };
+}
+
+export async function voidGoodsReceipt(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+) {
+  const r = await db.query<{ id: string; number: string; journal_id: string; status: string }>(
+    `SELECT id, number, journal_id, status FROM goods_receipts WHERE id = $1 AND company_id = $2`,
+    [id, ctx.companyId],
+  );
+  const gr = r.rows[0];
+  if (!gr) throw new LedgerError("Goods receipt not found", 404);
+  if (gr.status === "VOID") throw new LedgerError("Goods receipt already void", 400);
+
+  const revNumber = await reverseJournalLines(db, ctx, gr.journal_id, `Reversal of goods receipt ${gr.number}`);
+  await db.query(
+    `UPDATE goods_receipts SET status = 'VOID' WHERE id = $1 AND company_id = $2`,
+    [id, ctx.companyId],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "VOID",
+    entity: "goods_receipt",
+    entityId: id,
+    detail: { number: gr.number, reversal: revNumber },
+  });
+  return { id, number: gr.number, status: "VOID", reversalNumber: revNumber };
+}
+
+// ---------------------------------------------------------- Purchase invoice
+
+async function paidAmountForInvoice(db: Queryable, companyId: string, invoiceId: string): Promise<bigint> {
+  const r = await db.query<{ amount: string }>(
+    `SELECT COALESCE(SUM(amount),0) AS amount
+       FROM purchase_payments
+      WHERE company_id = $1 AND invoice_id = $2 AND status = 'POSTED'`,
+    [companyId, invoiceId],
+  );
+  return dec(r.rows[0]?.amount ?? "0");
+}
+
+async function getInvoiceRow(db: Queryable, companyId: string, id: string) {
+  const r = await db.query<{
+    id: string; number: string; date: string; supplier_name: string; po_id: string | null;
+    status: string; tax_amount: string; total: string; journal_id: string; memo: string; created_at: string;
+  }>(
+    `SELECT id, number, date, supplier_name, po_id, status, tax_amount, total, journal_id, memo, created_at
+       FROM purchase_invoices WHERE id = $1 AND company_id = $2`,
+    [id, companyId],
+  );
+  const inv = r.rows[0];
+  if (!inv) throw new LedgerError("Purchase invoice not found", 404);
+  return inv;
+}
+
+export async function createPurchaseInvoice(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  body: {
+    date: string;
+    supplierName: string;
+    poId?: string;
+    taxAmount?: string | number;
+    memo?: string;
+    lines: PurchaseLineInput[];
+  },
+) {
+  if (!body?.date || !body?.supplierName) throw new LedgerError("date and supplierName required", 400);
+  const lines = normalizeLines(body.lines);
+  const total = lines.reduce((acc, l) => acc + l.amount, 0n);
+  let tax = 0n;
+  if (body.taxAmount !== undefined && body.taxAmount !== null && body.taxAmount !== "") {
+    tax = dec(body.taxAmount);
+    if (tax < 0n) throw new LedgerError("taxAmount cannot be negative", 400);
+  }
+  if (total + tax <= 0n) throw new LedgerError("Invoice total must be greater than 0", 400);
+
+  const accruedAccount = await accountIdByCode(db, ctx.companyId, "2150");
+  const inventoryAccount = await accountIdByCode(db, ctx.companyId, "1300");
+  const vatAccount = await accountIdByCode(db, ctx.companyId, "1150");
+  const apAccount = await accountIdByCode(db, ctx.companyId, "2100");
+
+  let debitAccount = inventoryAccount;
+  if (body.poId) {
+    const po = await getPoRow(db, ctx.companyId, body.poId);
+    void po;
+    const receivedValue = await receivedValueForPo(db, ctx.companyId, body.poId);
+    if (receivedValue <= 0n) {
+      throw new LedgerError("No goods received for this purchase order", 400);
+    }
+    if (total > receivedValue) {
+      throw new LedgerError("Invoice total exceeds received goods value", 400);
+    }
+    debitAccount = accruedAccount;
+  }
+
+  const journalLines: { accountId: string; debit?: string; credit?: string }[] = [
+    { accountId: debitAccount, debit: fmt(total) },
+  ];
+  if (tax > 0n) journalLines.push({ accountId: vatAccount, debit: fmt(tax) });
+  journalLines.push({ accountId: apAccount, credit: fmt(total + tax) });
+
+  const number = await nextNumber(db, ctx.companyId, "PI", "purchase_invoices");
+  const journal = await postJournal(db, {
+    companyId: ctx.companyId,
+    date: body.date,
+    memo: body.memo ?? `Tagihan pembelian ${number}`,
+    source: "PI",
+    userId: ctx.userId,
+    lines: journalLines,
+  });
+
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO purchase_invoices
+       (id, company_id, number, date, supplier_name, po_id, status, tax_amount, total, journal_id, memo)
+     VALUES ($1,$2,$3,$4,$5,$6,'POSTED',$7,$8,$9,$10)`,
+    [
+      id, ctx.companyId, number, body.date, body.supplierName,
+      body.poId ?? null, fmt(tax), fmt(total), journal.id, body.memo ?? "",
+    ],
+  );
+  for (const l of lines) {
+    await db.query(
+      `INSERT INTO purchase_invoice_lines
+         (id, company_id, invoice_id, description, qty, unit_price, amount)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount)],
+    );
+  }
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "POST",
+    entity: "purchase_invoice",
+    entityId: id,
+    detail: { number, journal: journal.number, total: fmt(total), tax: fmt(tax) },
+  });
+  return {
+    id,
+    number,
+    supplierName: body.supplierName,
+    date: body.date,
+    poId: body.poId ?? null,
+    status: "POSTED",
+    taxAmount: fmt(tax),
+    total: fmt(total),
+    totalPayable: fmt(total + tax),
+    journalId: journal.id,
+    journalNumber: journal.number,
+  };
+}
+
+export async function listPurchaseInvoices(db: Queryable, companyId: string) {
+  const r = await db.query<{
+    id: string; number: string; date: string; supplier_name: string; po_id: string | null;
+    status: string; tax_amount: string; total: string; journal_id: string; memo: string; created_at: string;
+  }>(
+    `SELECT id, number, date, supplier_name, po_id, status, tax_amount, total, journal_id, memo, created_at
+       FROM purchase_invoices WHERE company_id = $1
+      ORDER BY date DESC, number DESC`,
+    [companyId],
+  );
+  const data = [];
+  for (const inv of r.rows) {
+    const total = dec(inv.total);
+    const tax = dec(inv.tax_amount);
+    const payable = total + tax;
+    const paid = await paidAmountForInvoice(db, companyId, inv.id);
+    data.push({
+      ...inv,
+      total_payable: fmt(payable),
+      paid_amount: fmt(paid),
+      remaining: fmt(payable - paid),
+    });
+  }
+  return { data };
+}
+
+export async function getPurchaseInvoice(db: Queryable, companyId: string, id: string) {
+  const inv = await getInvoiceRow(db, companyId, id);
+  const lines = await db.query(
+    `SELECT id, description, qty, unit_price, amount
+       FROM purchase_invoice_lines WHERE invoice_id = $1 AND company_id = $2 ORDER BY id`,
+    [id, companyId],
+  );
+  const payments = await db.query(
+    `SELECT id, number, date, amount, status FROM purchase_payments
+      WHERE company_id = $1 AND invoice_id = $2 ORDER BY date, number`,
+    [companyId, id],
+  );
+  const total = dec(inv.total);
+  const tax = dec(inv.tax_amount);
+  const payable = total + tax;
+  const paid = await paidAmountForInvoice(db, companyId, id);
+  return {
+    ...inv,
+    lines: lines.rows,
+    payments: payments.rows,
+    total_payable: fmt(payable),
+    paid_amount: fmt(paid),
+    remaining: fmt(payable - paid),
+  };
+}
+
+export async function voidPurchaseInvoice(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+) {
+  const inv = await getInvoiceRow(db, ctx.companyId, id);
+  if (inv.status === "VOID") throw new LedgerError("Purchase invoice already void", 400);
+  const paid = await paidAmountForInvoice(db, ctx.companyId, id);
+  if (paid > 0n) throw new LedgerError("Void payments first", 400);
+
+  const revNumber = await reverseJournalLines(db, ctx, inv.journal_id, `Reversal of purchase invoice ${inv.number}`);
+  await db.query(
+    `UPDATE purchase_invoices SET status = 'VOID' WHERE id = $1 AND company_id = $2`,
+    [id, ctx.companyId],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "VOID",
+    entity: "purchase_invoice",
+    entityId: id,
+    detail: { number: inv.number, reversal: revNumber },
+  });
+  return { id, number: inv.number, status: "VOID", reversalNumber: revNumber };
+}
+
+// --------------------------------------------------------- Purchase payment
+
+export async function createPurchasePayment(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  body: { invoiceId: string; bankAccountId: string; date: string; amount: string | number; memo?: string },
+) {
+  if (!body?.invoiceId || !body?.bankAccountId || !body?.date) {
+    throw new LedgerError("invoiceId, bankAccountId and date required", 400);
+  }
+  const inv = await getInvoiceRow(db, ctx.companyId, body.invoiceId);
+  if (inv.status === "VOID") throw new LedgerError("Purchase invoice is VOID", 400);
+
+  const payable = dec(inv.total) + dec(inv.tax_amount);
+  const paid = await paidAmountForInvoice(db, ctx.companyId, body.invoiceId);
+  const remaining = payable - paid;
+  const amount = positive(body.amount, "amount");
+  if (amount > remaining) throw new LedgerError("Payment amount exceeds remaining invoice balance", 400);
+
+  const bank = await db.query<{ id: string; account_id: string }>(
+    `SELECT id, account_id FROM bank_accounts WHERE id = $1 AND company_id = $2`,
+    [body.bankAccountId, ctx.companyId],
+  );
+  const bankRow = bank.rows[0];
+  if (!bankRow) throw new LedgerError("Bank account not found", 404);
+
+  const apAccount = await accountIdByCode(db, ctx.companyId, "2100");
+  const number = await nextNumber(db, ctx.companyId, "PPY", "purchase_payments");
+  const journal = await postJournal(db, {
+    companyId: ctx.companyId,
+    date: body.date,
+    memo: body.memo ?? `Pembayaran tagihan ${number}`,
+    source: "PPY",
+    userId: ctx.userId,
+    lines: [
+      { accountId: apAccount, debit: fmt(amount) },
+      { accountId: bankRow.account_id, credit: fmt(amount) },
+    ],
+  });
+
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO purchase_payments
+       (id, company_id, number, date, invoice_id, bank_account_id, amount, journal_id, status, memo)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'POSTED',$9)`,
+    [
+      id, ctx.companyId, number, body.date, body.invoiceId,
+      bankRow.id, fmt(amount), journal.id, body.memo ?? "",
+    ],
+  );
+
+  const newPaid = paid + amount;
+  let invoiceStatus = inv.status;
+  if (newPaid >= payable) {
+    await db.query(
+      `UPDATE purchase_invoices SET status = 'PAID' WHERE id = $1 AND company_id = $2`,
+      [body.invoiceId, ctx.companyId],
+    );
+    invoiceStatus = "PAID";
+  }
+
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "POST",
+    entity: "purchase_payment",
+    entityId: id,
+    detail: { number, journal: journal.number, amount: fmt(amount), invoiceStatus },
+  });
+  return {
+    id,
+    number,
+    invoiceId: body.invoiceId,
+    bankAccountId: bankRow.id,
+    date: body.date,
+    amount: fmt(amount),
+    status: "POSTED",
+    invoiceStatus,
+    journalId: journal.id,
+    journalNumber: journal.number,
+  };
+}
+
+export async function listPurchasePayments(db: Queryable, companyId: string) {
+  const r = await db.query(
+    `SELECT pp.id, pp.number, pp.date, pp.invoice_id, pi.number AS invoice_number,
+            pp.bank_account_id, ba.name AS bank_account_name,
+            pp.amount, pp.journal_id, pp.status, pp.memo, pp.created_at
+       FROM purchase_payments pp
+       LEFT JOIN purchase_invoices pi ON pi.id = pp.invoice_id
+       LEFT JOIN bank_accounts ba ON ba.id = pp.bank_account_id
+      WHERE pp.company_id = $1
+      ORDER BY pp.date DESC, pp.number DESC`,
+    [companyId],
+  );
+  return { data: r.rows };
+}
+
+export async function getPurchasePayment(db: Queryable, companyId: string, id: string) {
+  const r = await db.query(
+    `SELECT pp.id, pp.number, pp.date, pp.invoice_id, pi.number AS invoice_number,
+            pp.bank_account_id, ba.name AS bank_account_name,
+            pp.amount, pp.journal_id, pp.status, pp.memo, pp.created_at
+       FROM purchase_payments pp
+       LEFT JOIN purchase_invoices pi ON pi.id = pp.invoice_id
+       LEFT JOIN bank_accounts ba ON ba.id = pp.bank_account_id
+      WHERE pp.id = $1 AND pp.company_id = $2`,
+    [id, companyId],
+  );
+  const row = r.rows[0];
+  if (!row) throw new LedgerError("Purchase payment not found", 404);
+  return row;
+}
+
+export async function voidPurchasePayment(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+) {
+  const r = await db.query<{
+    id: string; number: string; invoice_id: string; journal_id: string; status: string;
+  }>(
+    `SELECT id, number, invoice_id, journal_id, status
+       FROM purchase_payments WHERE id = $1 AND company_id = $2`,
+    [id, ctx.companyId],
+  );
+  const pay = r.rows[0];
+  if (!pay) throw new LedgerError("Purchase payment not found", 404);
+  if (pay.status === "VOID") throw new LedgerError("Purchase payment already void", 400);
+
+  const revNumber = await reverseJournalLines(db, ctx, pay.journal_id, `Reversal of purchase payment ${pay.number}`);
+  await db.query(
+    `UPDATE purchase_payments SET status = 'VOID' WHERE id = $1 AND company_id = $2`,
+    [id, ctx.companyId],
+  );
+
+  const inv = await getInvoiceRow(db, ctx.companyId, pay.invoice_id);
+  let invoiceStatus = inv.status;
+  if (inv.status !== "VOID") {
+    const payable = dec(inv.total) + dec(inv.tax_amount);
+    const paid = await paidAmountForInvoice(db, ctx.companyId, pay.invoice_id);
+    const next = paid >= payable ? "PAID" : "POSTED";
+    if (next !== inv.status) {
+      await db.query(
+        `UPDATE purchase_invoices SET status = $1 WHERE id = $2 AND company_id = $3`,
+        [next, pay.invoice_id, ctx.companyId],
+      );
+    }
+    invoiceStatus = next;
+  }
+
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "VOID",
+    entity: "purchase_payment",
+    entityId: id,
+    detail: { number: pay.number, reversal: revNumber, invoiceStatus },
+  });
+  return {
+    id,
+    number: pay.number,
+    status: "VOID",
+    invoiceId: pay.invoice_id,
+    invoiceStatus,
+    reversalNumber: revNumber,
+  };
+}

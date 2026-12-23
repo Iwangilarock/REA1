@@ -62,9 +62,14 @@ export interface PostJournalResult {
   number: string;
 }
 
-export async function nextNumber(db: Queryable, companyId: string, prefix: string): Promise<string> {
+export async function nextNumber(
+  db: Queryable,
+  companyId: string,
+  prefix: string,
+  table = "journals",
+): Promise<string> {
   const rows = await db.query<{ n: number }>(
-    `SELECT count(*)::int AS n FROM journals WHERE company_id = $1 AND number LIKE $2`,
+    `SELECT count(*)::int AS n FROM ${table} WHERE company_id = $1 AND number LIKE $2`,
     [companyId, `${prefix}-%`],
   );
   const n = (rows.rows[0]?.n ?? 0) + 1;
@@ -182,11 +187,13 @@ export async function audit(
 export const DEFAULT_COA: { code: string; name: string; type: AccountType }[] = [
   { code: "1100", name: "Kas", type: "ASSET" },
   { code: "1110", name: "Bank", type: "ASSET" },
+  { code: "1150", name: "PPN Masukan", type: "ASSET" },
   { code: "1200", name: "Piutang Usaha", type: "ASSET" },
   { code: "1300", name: "Persediaan", type: "ASSET" },
   { code: "1500", name: "Aset Tetap", type: "ASSET" },
   { code: "1510", name: "Akumulasi Penyusutan", type: "ASSET" },
   { code: "2100", name: "Utang Usaha", type: "LIABILITY" },
+  { code: "2150", name: "Utang Belum Ditagih", type: "LIABILITY" },
   { code: "2200", name: "Utang Pajak", type: "LIABILITY" },
   { code: "3100", name: "Modal", type: "EQUITY" },
   { code: "3200", name: "Laba Ditahan", type: "EQUITY" },

@@ -1,0 +1,179 @@
+import { Body, Controller, Get, Param, Patch, Post, Req } from "@nestjs/common";
+import type { Request } from "express";
+import { getDb } from "../db.js";
+import { authenticate, requireWrite } from "../auth/auth.service.js";
+import { header } from "../auth/auth.controller.js";
+import {
+  confirmPurchaseOrder,
+  createGoodsReceipt,
+  createPurchaseInvoice,
+  createPurchaseOrder,
+  createPurchasePayment,
+  getGoodsReceipt,
+  getPurchaseInvoice,
+  getPurchaseOrder,
+  getPurchasePayment,
+  listGoodsReceipts,
+  listPurchaseInvoices,
+  listPurchaseOrders,
+  listPurchasePayments,
+  updatePurchaseOrder,
+  voidGoodsReceipt,
+  voidPurchaseInvoice,
+  voidPurchaseOrder,
+  voidPurchasePayment,
+  type PurchaseLineInput,
+} from "./purchasing.service.js";
+
+async function ctxOf(req: Request) {
+  const db = await getDb();
+  const ctx = await authenticate(db, req.headers.authorization, header(req, "x-company-id"));
+  return { db, ctx };
+}
+
+@Controller("api/v1")
+export class PurchasingController {
+  @Post("purchase-orders")
+  async createPo(
+    @Req() req: Request,
+    @Body() body: { date: string; supplierName: string; memo?: string; lines: PurchaseLineInput[] },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return createPurchaseOrder(db, ctx, body);
+  }
+
+  @Get("purchase-orders")
+  async listPos(@Req() req: Request) {
+    const { db, ctx } = await ctxOf(req);
+    return listPurchaseOrders(db, ctx.companyId);
+  }
+
+  @Get("purchase-orders/:id")
+  async getPo(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    return getPurchaseOrder(db, ctx.companyId, id);
+  }
+
+  @Patch("purchase-orders/:id")
+  async updatePo(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() body: { date?: string; supplierName?: string; memo?: string; lines?: PurchaseLineInput[] },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return updatePurchaseOrder(db, ctx, id, body);
+  }
+
+  @Post("purchase-orders/:id/confirm")
+  async confirmPo(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return confirmPurchaseOrder(db, ctx, id);
+  }
+
+  @Post("purchase-orders/:id/void")
+  async voidPo(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return voidPurchaseOrder(db, ctx, id);
+  }
+
+  @Post("goods-receipts")
+  async createGr(
+    @Req() req: Request,
+    @Body()
+    body: { poId: string; date: string; memo?: string; lines: { poLineId: string; qty: string | number }[] },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return createGoodsReceipt(db, ctx, body);
+  }
+
+  @Get("goods-receipts")
+  async listGrs(@Req() req: Request) {
+    const { db, ctx } = await ctxOf(req);
+    return listGoodsReceipts(db, ctx.companyId);
+  }
+
+  @Get("goods-receipts/:id")
+  async getGr(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    return getGoodsReceipt(db, ctx.companyId, id);
+  }
+
+  @Post("goods-receipts/:id/void")
+  async voidGr(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return voidGoodsReceipt(db, ctx, id);
+  }
+
+  @Post("purchase-invoices")
+  async createPi(
+    @Req() req: Request,
+    @Body()
+    body: {
+      date: string;
+      supplierName: string;
+      poId?: string;
+      taxAmount?: string | number;
+      memo?: string;
+      lines: PurchaseLineInput[];
+    },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return createPurchaseInvoice(db, ctx, body);
+  }
+
+  @Get("purchase-invoices")
+  async listPis(@Req() req: Request) {
+    const { db, ctx } = await ctxOf(req);
+    return listPurchaseInvoices(db, ctx.companyId);
+  }
+
+  @Get("purchase-invoices/:id")
+  async getPi(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    return getPurchaseInvoice(db, ctx.companyId, id);
+  }
+
+  @Post("purchase-invoices/:id/void")
+  async voidPi(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return voidPurchaseInvoice(db, ctx, id);
+  }
+
+  @Post("purchase-payments")
+  async createPp(
+    @Req() req: Request,
+    @Body()
+    body: { invoiceId: string; bankAccountId: string; date: string; amount: string | number; memo?: string },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return createPurchasePayment(db, ctx, body);
+  }
+
+  @Get("purchase-payments")
+  async listPps(@Req() req: Request) {
+    const { db, ctx } = await ctxOf(req);
+    return listPurchasePayments(db, ctx.companyId);
+  }
+
+  @Get("purchase-payments/:id")
+  async getPp(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    return getPurchasePayment(db, ctx.companyId, id);
+  }
+
+  @Post("purchase-payments/:id/void")
+  async voidPp(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return voidPurchasePayment(db, ctx, id);
+  }
+}
