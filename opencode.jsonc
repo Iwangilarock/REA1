@@ -1,0 +1,19 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "appsheetrouter/stabil-flagship",
+  "small_model": "appsheetrouter/stabil-flagship",
+  "provider": {
+    "appsheetrouter": {
+      "npm": "@ai-sdk/openai-compatible",
+      "options": {
+        "baseURL": "https://api-appsheetrouter.qxifii.easypanel.host/v1",
+        "apiKey": "{env:APPSHEETROUTER_API_KEY}"
+      },
+      "models": {
+        "stabil-flagship": { "name": "stabil-flagship" },
+        "stabil-uncensored": { "name": "stabil-uncensored" },
+        "deepseek-v4.1-flash-1214": { "name": "deepseek-v4.1-flash-1214" }
+      }
+    }
+  }
+}
