@@ -1,0 +1,180 @@
+import { randomUUID } from "node:crypto";
+import type { Queryable } from "./db.js";
+
+export type AccountType = "ASSET" | "LIABILITY" | "EQUITY" | "REVENUE" | "EXPENSE";
+export type NormalBalance = "DEBIT" | "CREDIT";
+
+export const NORMAL: Record<AccountType, NormalBalance> = {
+  ASSET: "DEBIT",
+  EXPENSE: "DEBIT",
+  LIABILITY: "CREDIT",
+  EQUITY: "CREDIT",
+  REVENUE: "CREDIT",
+};
+
+export class LedgerError extends Error {
+  status: number;
+  constructor(message: string, status = 400) {
+    super(message);
+    this.name = "LedgerError";
+    this.status = status;
+  }
+}
+
+const SCALE = 10000n;
+
+export function dec(v: string | number | bigint): bigint {
+  const s = String(v).trim();
+  if (!/^-?\d+(\.\d+)?$/.test(s)) throw new LedgerError(`Invalid amount: ${s}`);
+  const neg = s.startsWith("-");
+  const [intPart, fracRaw = ""] = (neg ? s.slice(1) : s).split(".");
+  if (fracRaw.length > 4) throw new LedgerError(`Too many decimals: ${s}`);
+  const frac = (fracRaw + "0000").slice(0, 4);
+  const n = BigInt(intPart || "0") * SCALE + BigInt(frac);
+  return neg ? -n : n;
+}
+
+export function fmt(n: bigint): string {
+  const neg = n < 0n;
+  const a = neg ? -n : n;
+  const int = a / SCALE;
+  const frac = (a % SCALE).toString().padStart(4, "0");
+  return `${neg ? "-" : ""}${int}.${frac}`;
+}
+
+export interface JournalLineInput {
+  accountId: string;
+  debit?: string | number | bigint;
+  credit?: string | number | bigint;
+}
+
+export interface PostJournalInput {
+  companyId: string;
+  date: string;
+  memo?: string;
+  source?: string;
+  userId?: string | null;
+  lines: JournalLineInput[];
+}
+
+export interface PostJournalResult {
+  id: string;
+  number: string;
+}
+
+export async function nextNumber(db: Queryable, companyId: string, prefix: string): Promise<string> {
+  const rows = await db.query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM journals WHERE company_id = $1 AND number LIKE $2`,
+    [companyId, `${prefix}-%`],
+  );
+  const n = (rows.rows[0]?.n ?? 0) + 1;
+  return `${prefix}-${String(n).padStart(6, "0")}`;
+}
+
+export async function postJournal(db: Queryable, input: PostJournalInput): Promise<PostJournalResult> {
+  const lines = input.lines ?? [];
+  if (lines.length < 2) throw new LedgerError("Journal requires at least two lines");
+
+  let debit = 0n;
+  let credit = 0n;
+  const normalized = lines.map((l) => {
+    const d = dec(l.debit ?? "0");
+    const c = dec(l.credit ?? "0");
+    if (d < 0n || c < 0n) throw new LedgerError("Debit/credit must be non-negative");
+    if (d > 0n && c > 0n) throw new LedgerError("Line cannot have both debit and credit");
+    if (d === 0n && c === 0n) throw new LedgerError("Line must have debit or credit");
+    debit += d;
+    credit += c;
+    return { accountId: l.accountId, debit: d, credit: c };
+  });
+
+  if (debit !== credit) throw new LedgerError("Journal is not balanced", 400);
+
+  const number = await nextNumber(db, input.companyId, input.source?.toUpperCase() || "JV");
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO journals (id, company_id, number, date, memo, status, source, created_by)
+     VALUES ($1,$2,$3,$4,$5,'POSTED',$6,$7)`,
+    [id, input.companyId, number, input.date, input.memo ?? "", input.source ?? "manual", input.userId ?? null],
+  );
+  for (const l of normalized) {
+    await db.query(
+      `INSERT INTO journal_lines (id, journal_id, company_id, account_id, debit, credit)
+       VALUES ($1,$2,$3,$4,$5,$6)`,
+      [randomUUID(), id, input.companyId, l.accountId, fmt(l.debit), fmt(l.credit)],
+    );
+  }
+  return { id, number };
+}
+
+export async function reverseJournal(
+  db: Queryable,
+  companyId: string,
+  journalId: string,
+  opts: { userId?: string | null; date?: string; memo?: string } = {},
+): Promise<PostJournalResult> {
+  const j = await db.query<{ id: string; number: string; date: string; memo: string; status: string }>(
+    `SELECT id, number, date, memo, status FROM journals WHERE id = $1 AND company_id = $2`,
+    [journalId, companyId],
+  );
+  const journal = j.rows[0];
+  if (!journal) throw new LedgerError("Journal not found", 404);
+  if (journal.status === "VOID") throw new LedgerError("Journal already void");
+
+  const l = await db.query<{ account_id: string; debit: string; credit: string }>(
+    `SELECT account_id, debit, credit FROM journal_lines WHERE journal_id = $1`,
+    [journalId],
+  );
+  const lines: JournalLineInput[] = l.rows.map((r) => ({
+    accountId: r.account_id,
+    debit: r.credit,
+    credit: r.debit,
+  }));
+
+  const date = opts.date ?? journal.date;
+  const res = await postJournal(db, {
+    companyId,
+    date,
+    memo: opts.memo ?? `Reversal of ${journal.number}`,
+    source: "JV",
+    userId: opts.userId ?? null,
+    lines,
+  });
+
+  await db.query(`UPDATE journals SET status = 'VOID' WHERE id = $1 AND company_id = $2`, [journalId, companyId]);
+  await audit(db, {
+    companyId,
+    userId: opts.userId ?? null,
+    action: "VOID",
+    entity: "journal",
+    entityId: journalId,
+    detail: { reversedBy: res.number },
+  });
+  return res;
+}
+
+export async function audit(
+  db: Queryable,
+  input: {
+    companyId: string;
+    userId?: string | null;
+    action: string;
+    entity: string;
+    entityId?: string | null;
+    detail?: Record<string, unknown>;
+  },
+): Promise<void> {
+  await db.query(
+    `INSERT INTO audit_log (id, company_id, user_id, action, entity, entity_id, detail)
+     VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+    [
+      randomUUID(),
+      input.companyId,
+      input.userId ?? null,
+      input.action,
+      input.entity,
+      input.entityId ?? null,
+      JSON.stringify(input.detail ?? {}),
+    ],
+  );
+}

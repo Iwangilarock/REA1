@@ -1,0 +1,145 @@
+import { randomUUID, scrypt as scryptCb, createHash, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
+import type { Queryable } from "../db.js";
+import { LedgerError } from "../ledger.js";
+
+const scrypt = promisify(scryptCb) as (
+  password: string,
+  salt: Buffer,
+  keylen: number,
+) => Promise<Buffer>;
+
+export type Role = "OWNER" | "ADMIN" | "VIEWER";
+
+export function hashToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+async function hashPassword(password: string): Promise<string> {
+  const salt = randomUUID().replace(/-/g, "");
+  const derived = await scrypt(password, Buffer.from(salt), 64);
+  return `scrypt$${salt}$${derived.toString("hex")}`;
+}
+
+async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  const [scheme, salt, hex] = stored.split("$");
+  if (scheme !== "scrypt" || !salt || !hex) return false;
+  const derived = await scrypt(password, Buffer.from(salt), 64);
+  const expected = Buffer.from(hex, "hex");
+  return derived.length === expected.length && timingSafeEqual(derived, expected);
+}
+
+export interface AuthResult {
+  token: string;
+  user: { id: string; email: string };
+  company: { id: string; name: string };
+  role: Role;
+}
+
+export async function register(
+  db: Queryable,
+  input: { email: string; password: string; companyName: string },
+): Promise<AuthResult> {
+  const email = input.email.trim().toLowerCase();
+  if (!email || !input.password) throw new LedgerError("Email and password required", 400);
+  const exists = await db.query(`SELECT 1 FROM users WHERE email = $1`, [email]);
+  if (exists.rows.length) throw new LedgerError("Email already registered", 409);
+
+  const userId = randomUUID();
+  const companyId = randomUUID();
+  await db.query(`INSERT INTO users (id, email, password_hash) VALUES ($1,$2,$3)`, [
+    userId,
+    email,
+    await hashPassword(input.password),
+  ]);
+  await db.query(`INSERT INTO companies (id, name) VALUES ($1,$2)`, [
+    companyId,
+    input.companyName || "Company",
+  ]);
+  await db.query(`INSERT INTO memberships (company_id, user_id, role) VALUES ($1,$2,'OWNER')`, [
+    companyId,
+    userId,
+  ]);
+
+  const token = randomUUID().replace(/-/g, "") + randomUUID().replace(/-/g, "");
+  await db.query(`INSERT INTO sessions (id, user_id, token_hash) VALUES ($1,$2,$3)`, [
+    randomUUID(),
+    userId,
+    hashToken(token),
+  ]);
+
+  return { token, user: { id: userId, email }, company: { id: companyId, name: input.companyName }, role: "OWNER" };
+}
+
+export async function login(
+  db: Queryable,
+  input: { email: string; password: string; companyId?: string },
+): Promise<AuthResult> {
+  const email = input.email.trim().toLowerCase();
+  const rows = await db.query<{ id: string; email: string; password_hash: string }>(
+    `SELECT id, email, password_hash FROM users WHERE email = $1`,
+    [email],
+  );
+  const user = rows.rows[0];
+  if (!user || !(await verifyPassword(input.password, user.password_hash))) {
+    throw new LedgerError("Invalid credentials", 401);
+  }
+
+  const m = await db.query<{ company_id: string; name: string; role: Role }>(
+    `SELECT m.company_id, c.name, m.role
+       FROM memberships m JOIN companies c ON c.id = m.company_id
+      WHERE m.user_id = $1
+      ORDER BY m.created_at`,
+    [user.id],
+  );
+  const membership = input.companyId
+    ? m.rows.find((r) => r.company_id === input.companyId)
+    : m.rows[0];
+  if (!membership) throw new LedgerError("No company membership", 403);
+
+  const token = randomUUID().replace(/-/g, "") + randomUUID().replace(/-/g, "");
+  await db.query(`INSERT INTO sessions (id, user_id, token_hash) VALUES ($1,$2,$3)`, [
+    randomUUID(),
+    user.id,
+    hashToken(token),
+  ]);
+
+  return {
+    token,
+    user: { id: user.id, email: user.email },
+    company: { id: membership.company_id, name: membership.name },
+    role: membership.role,
+  };
+}
+
+export interface AuthContext {
+  userId: string;
+  email: string;
+  companyId: string;
+  role: Role;
+}
+
+export async function authenticate(db: Queryable, bearer: string | undefined, companyId?: string): Promise<AuthContext> {
+  if (!bearer) throw new LedgerError("Missing bearer token", 401);
+  const token = bearer.replace(/^Bearer\s+/i, "").trim();
+  const rows = await db.query<{ user_id: string; email: string }>(
+    `SELECT s.user_id, u.email FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1`,
+    [hashToken(token)],
+  );
+  const session = rows.rows[0];
+  if (!session) throw new LedgerError("Invalid token", 401);
+
+  if (!companyId) throw new LedgerError("Missing X-Company-Id header", 400);
+  const m = await db.query<{ role: Role }>(
+    `SELECT role FROM memberships WHERE company_id = $1 AND user_id = $2`,
+    [companyId, session.user_id],
+  );
+  const membership = m.rows[0];
+  if (!membership) throw new LedgerError("No access to company", 403);
+
+  return { userId: session.user_id, email: session.email, companyId, role: membership.role };
+}
+
+export function requireWrite(ctx: AuthContext): void {
+  if (ctx.role === "VIEWER") throw new LedgerError("Viewer cannot write", 403);
+}
