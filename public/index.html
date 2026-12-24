@@ -373,11 +373,13 @@
             <label>Nama<input id="itName" placeholder="Nama barang" /></label>
             <label>Satuan<input id="itUnit" value="PCS" /></label>
             <label>Harga Jual<input id="itPrice" type="number" step="0.01" value="0" /></label>
+            <label>Stok Min<input id="itMin" type="number" step="0.0001" value="0" /></label>
+            <label>Metode<select id="itMethod"><option value="AVG">Rata-rata</option><option value="FIFO">FIFO</option></select></label>
             <button id="itAdd">Tambah Barang</button>
           </div>
           <p id="itMsg" class="msg"></p>
           <table>
-            <thead><tr><th>Kode</th><th>Nama</th><th>Satuan</th><th class="num">Harga Jual</th><th>Status</th></tr></thead>
+            <thead><tr><th>Kode</th><th>Nama</th><th>Satuan</th><th class="num">Harga Jual</th><th class="num">Stok Min</th><th>Metode</th><th>Status</th><th></th></tr></thead>
             <tbody id="itBody"></tbody>
           </table>
 
@@ -420,6 +422,54 @@
             <thead><tr><th>Tanggal</th><th>Jenis</th><th>Barang</th><th>Gudang</th><th class="num">Qty</th><th class="num">Harga</th><th class="num">Jumlah</th><th>Memo</th></tr></thead>
             <tbody id="mvBody"></tbody>
           </table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Stok Minimum (Reorder)</h3>
+          <div class="row" style="margin-bottom:8px"><button id="minLoad" class="ghost">Tampilkan Stok Menipis</button></div>
+          <p id="minMsg" class="msg"></p>
+          <table><thead><tr><th>Kode</th><th>Barang</th><th>Satuan</th><th class="num">Stok</th><th class="num">Min</th><th class="num">Kurang</th></tr></thead><tbody id="minBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Transfer Gudang</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Tanggal<input id="trfDate" type="date" /></label>
+            <label>Barang<select id="trfItem"></select></label>
+            <label>Dari Gudang<select id="trfFrom"></select></label>
+            <label>Ke Gudang<select id="trfTo"></select></label>
+            <label>Qty<input id="trfQty" type="number" step="0.0001" value="1" /></label>
+            <label>Memo<input id="trfMemo" /></label>
+            <button id="trfSave">Transfer</button>
+          </div>
+          <p id="trfMsg" class="msg"></p>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>Barang</th><th>Dari</th><th>Ke</th><th class="num">Qty</th><th class="num">Nilai</th><th>Status</th><th></th></tr></thead><tbody id="trfBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Stok Opname 2 Tahap</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Tanggal<input id="opnDate" type="date" /></label>
+            <label>Gudang<select id="opnWh"></select></label>
+            <label>Memo<input id="opnMemo" /></label>
+            <button id="opnCreate">Buat Opname (DRAFT)</button>
+          </div>
+          <p id="opnMsg" class="msg"></p>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>Gudang</th><th>Status</th><th>Memo</th><th></th></tr></thead><tbody id="opnBody"></tbody></table>
+          <div id="opnDetail" class="hidden" style="margin-top:10px">
+            <p id="opnDetailTitle" style="font-weight:600"></p>
+            <div class="row" style="margin-bottom:8px">
+              <button id="opnSaveCount" class="ghost">Simpan Hitungan</button>
+              <button id="opnPost">Posting Opname</button>
+              <button id="opnVoid" class="ghost">Void Opname</button>
+              <button id="opnClose" class="ghost">Tutup</button>
+            </div>
+            <p id="opnDetailMsg" class="msg"></p>
+            <table><thead><tr><th>Kode</th><th>Barang</th><th class="num">Sistem</th><th class="num">Hitung Fisik</th><th class="num">Selisih</th><th class="num">Nilai</th></tr></thead><tbody id="opnLines"></tbody></table>
+          </div>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Lapisan FIFO (sisa layer)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Barang<select id="layItem"></select></label>
+            <label>Gudang<select id="layWh"></select></label>
+            <button id="layLoad" class="ghost">Tampilkan Layer</button>
+          </div>
+          <p id="layMsg" class="msg"></p>
+          <table><thead><tr><th>#</th><th>Tanggal</th><th>Sumber</th><th class="num">Qty</th><th class="num">Harga</th><th class="num">Nilai</th></tr></thead><tbody id="layBody"></tbody></table>
         </section>
 
         <section id="tab-manufaktur" class="card hidden">
@@ -1582,15 +1632,36 @@
           invState.warehouses = whs.data || [];
           $("itBody").innerHTML = invState.items.map((i) => `<tr>
             <td>${i.code}</td><td>${i.name}</td><td>${i.unit}</td>
-            <td class="num">${money(i.selling_price)}</td><td>${i.is_active === false ? "Nonaktif" : "Aktif"}</td></tr>`).join("");
+            <td class="num">${money(i.selling_price)}</td><td class="num">${money(i.min_qty || "0")}</td><td>${i.cost_method || "AVG"}</td><td>${i.is_active === false ? "Nonaktif" : "Aktif"}</td>
+            <td><button class="ghost itEdit" data-id="${i.id}">Edit</button></td></tr>`).join("");
+          $("itBody").querySelectorAll(".itEdit").forEach((b) => b.onclick = async () => {
+            const it = invState.items.find((x) => x.id === b.dataset.id);
+            const min = prompt(`Stok minimum ${it.code} (${it.name})`, it.min_qty || "0");
+            if (min === null) return;
+            const method = prompt(`Metode biaya ${it.code}: AVG atau FIFO`, it.cost_method || "AVG");
+            if (method === null) return;
+            try {
+              await api(`/items/${it.id}`, { method: "PATCH", body: JSON.stringify({ minQty: min || "0", costMethod: method.trim().toUpperCase() }) });
+              setMsg("itMsg", `${it.code} diperbarui`, "ok");
+              await loadInventoryTab();
+            } catch (e) { setMsg("itMsg", e.message, "err"); }
+          });
           $("whBody").innerHTML = invState.warehouses.map((w) => `<tr>
             <td>${w.name}</td><td>${w.is_active === false ? "Nonaktif" : "Aktif"}</td></tr>`).join("");
           const itemOpts = `<option value="">— semua barang —</option>` + invState.items.map((i) => `<option value="${i.id}">${i.code} · ${i.name}</option>`).join("");
           const whOpts = `<option value="">— semua gudang —</option>` + invState.warehouses.map((w) => `<option value="${w.id}">${w.name}</option>`).join("");
-          for (const id of ["adjItem", "stItem"]) { const v = $(id).value; $(id).innerHTML = itemOpts; $(id).value = v; }
-          for (const id of ["adjWh", "stWh"]) { const v = $(id).value; $(id).innerHTML = whOpts; $(id).value = v; }
+          for (const id of ["adjItem", "stItem", "layItem"]) { const v = $(id).value; $(id).innerHTML = id === "layItem" ? invState.items.filter((i) => (i.cost_method || "AVG") === "FIFO").map((i) => `<option value="${i.id}">${i.code} · ${i.name}</option>`).join("") || `<option value="">— tidak ada item FIFO —</option>` : itemOpts; if (v) $(id).value = v; }
+          for (const id of ["adjWh", "stWh", "layWh", "opnWh"]) { const v = $(id).value; $(id).innerHTML = id === "layWh" ? whOpts.replace('— semua gudang —', '— gudang default —') : whOpts; if (v) $(id).value = v; }
+          const itemPlain = invState.items.map((i) => `<option value="${i.id}">${i.code} · ${i.name}</option>`).join("");
+          const whPlain = invState.warehouses.map((w) => `<option value="${w.id}">${w.name}</option>`).join("");
+          for (const id of ["trfItem"]) { const v = $(id).value; $(id).innerHTML = itemPlain; if (v) $(id).value = v; }
+          for (const id of ["trfFrom", "trfTo"]) { const v = $(id).value; $(id).innerHTML = whPlain; if (v) $(id).value = v; }
+          if ($("trfTo").options.length > 1 && $("trfTo").value === $("trfFrom").value) $("trfTo").selectedIndex = 1;
+          if (!$("opnWh").value && whPlain) $("opnWh").innerHTML = whPlain;
           if (!$("adjDate").value) $("adjDate").value = todayStr();
+          for (const id of ["trfDate", "opnDate"]) if (!$(id).value) $(id).value = todayStr();
           await loadStockReport();
+          await loadInvExtras();
         } catch (e) { setMsg("itMsg", e.message, "err"); }
       }
 
@@ -1615,9 +1686,10 @@
         try {
           await api("/items", { method: "POST", body: JSON.stringify({
             code: $("itCode").value, name: $("itName").value, unit: $("itUnit").value || "PCS", sellingPrice: $("itPrice").value || "0",
+            minQty: $("itMin").value || "0", costMethod: $("itMethod").value,
           }) });
           setMsg("itMsg", "Barang ditambahkan", "ok");
-          $("itCode").value = ""; $("itName").value = ""; $("itPrice").value = "0";
+          $("itCode").value = ""; $("itName").value = ""; $("itPrice").value = "0"; $("itMin").value = "0";
           await loadInventoryTab();
         } catch (e) { setMsg("itMsg", e.message, "err"); }
       };
@@ -1646,6 +1718,109 @@
       };
 
       $("stLoad").onclick = () => loadStockReport().catch((e) => setMsg("stockTotal", e.message, "err"));
+
+      // ---------------------------------------------- Persediaan lanjutan (F12)
+      const invExt = { opnames: [], opnId: null, opn: null };
+      async function loadInvExtras() {
+        try { await loadTransfers(); } catch (e) { setMsg("trfMsg", e.message, "err"); }
+        try { await loadOpnames(); } catch (e) { setMsg("opnMsg", e.message, "err"); }
+      }
+      async function loadTransfers() {
+        const r = await api("/item-transfers");
+        $("trfBody").innerHTML = (r.data || []).map((t) => `<tr><td>${t.number}</td><td>${String(t.date).slice(0,10)}</td><td>${t.item_code} · ${t.item_name}</td><td>${t.from_warehouse_name}</td><td>${t.to_warehouse_name}</td>
+          <td class="num">${money(t.qty)}</td><td class="num">${money(t.amount)}</td><td>${t.status}</td>
+          <td>${t.status === "POSTED" ? `<button class="ghost trfVoid" data-id="${t.id}">Void</button>` : ""}</td></tr>`).join("");
+        $("trfBody").querySelectorAll(".trfVoid").forEach((b) => b.onclick = async () => {
+          try { await api(`/item-transfers/${b.dataset.id}/void`, { method: "POST", body: "{}" }); setMsg("trfMsg", "Transfer dibatalkan", "ok"); await loadTransfers(); }
+          catch (e) { setMsg("trfMsg", e.message, "err"); }
+        });
+      }
+      async function loadOpnames() {
+        const r = await api("/stock-opnames");
+        invExt.opnames = r.data || [];
+        $("opnBody").innerHTML = invExt.opnames.map((o) => `<tr><td>${o.number}</td><td>${String(o.date).slice(0,10)}</td><td>${o.warehouse_name || ""}</td><td>${o.status}</td><td>${o.memo || ""}</td>
+          <td><button class="ghost opnOpen" data-id="${o.id}">Buka</button></td></tr>`).join("");
+        $("opnBody").querySelectorAll(".opnOpen").forEach((b) => b.onclick = () => openOpname(b.dataset.id));
+      }
+      function renderOpname(o) {
+        invExt.opnId = o.id; invExt.opn = o;
+        const editable = o.status === "DRAFT";
+        $("opnDetail").classList.remove("hidden");
+        $("opnDetailTitle").textContent = `${o.number} · ${o.warehouse_name || ""} · ${o.status} · ${String(o.date).slice(0,10)}`;
+        $("opnSaveCount").classList.toggle("hidden", !editable);
+        $("opnPost").classList.toggle("hidden", !editable);
+        $("opnVoid").classList.toggle("hidden", o.status !== "POSTED");
+        $("opnLines").innerHTML = (o.lines || []).map((l) => `<tr><td>${l.itemCode}</td><td>${l.itemName}</td>
+          <td class="num">${money(l.systemQty)}</td>
+          <td class="num">${editable ? `<input class="opnCount" data-item="${l.itemId}" type="number" step="0.0001" value="${l.countedQty ?? ""}" style="width:110px" />` : money(l.countedQty ?? "0")}</td>
+          <td class="num">${money(l.difference || "0")}</td><td class="num">${money(l.amount || "0")}</td></tr>`).join("");
+        setMsg("opnDetailMsg", "", "ok");
+      }
+      async function openOpname(id) {
+        try { renderOpname(await api(`/stock-opnames/${id}`)); } catch (e) { setMsg("opnMsg", e.message, "err"); }
+      }
+      $("opnCreate").onclick = async () => {
+        try {
+          const r = await api("/stock-opnames", { method: "POST", body: JSON.stringify({ date: $("opnDate").value, warehouseId: $("opnWh").value, memo: $("opnMemo").value }) });
+          setMsg("opnMsg", `${r.number} dibuat (DRAFT, ${r.lines.length} baris)`, "ok");
+          $("opnMemo").value = "";
+          await loadOpnames();
+          await openOpname(r.id);
+        } catch (e) { setMsg("opnMsg", e.message, "err"); }
+      };
+      $("opnSaveCount").onclick = async () => {
+        try {
+          const lines = [...$("opnLines").querySelectorAll(".opnCount")].filter((i) => i.value !== "").map((i) => ({ itemId: i.dataset.item, countedQty: i.value }));
+          if (!lines.length) throw new Error("Isi minimal satu jumlah hitung fisik");
+          renderOpname(await api(`/stock-opnames/${invExt.opnId}/count`, { method: "POST", body: JSON.stringify({ lines }) }));
+          setMsg("opnDetailMsg", `${lines.length} baris hitungan disimpan`, "ok");
+        } catch (e) { setMsg("opnDetailMsg", e.message, "err"); }
+      };
+      $("opnPost").onclick = async () => {
+        try {
+          const r = await api(`/stock-opnames/${invExt.opnId}/post`, { method: "POST", body: "{}" });
+          setMsg("opnMsg", `${r.number} diposting · ${(r.adjustments || []).length} penyesuaian`, "ok");
+          await loadOpnames();
+          renderOpname(await api(`/stock-opnames/${invExt.opnId}`));
+        } catch (e) { setMsg("opnDetailMsg", e.message, "err"); }
+      };
+      $("opnVoid").onclick = async () => {
+        try {
+          await api(`/stock-opnames/${invExt.opnId}/void`, { method: "POST", body: "{}" });
+          setMsg("opnMsg", "Opname dibatalkan", "ok");
+          await loadOpnames();
+          renderOpname(await api(`/stock-opnames/${invExt.opnId}`));
+        } catch (e) { setMsg("opnDetailMsg", e.message, "err"); }
+      };
+      $("opnClose").onclick = () => $("opnDetail").classList.add("hidden");
+      $("trfSave").onclick = async () => {
+        try {
+          const r = await api("/item-transfers", { method: "POST", body: JSON.stringify({ date: $("trfDate").value, itemId: $("trfItem").value, fromWarehouseId: $("trfFrom").value, toWarehouseId: $("trfTo").value, qty: $("trfQty").value, memo: $("trfMemo").value }) });
+          setMsg("trfMsg", `${r.number} · qty ${money(r.qty)} · nilai ${money(r.amount)}`, "ok");
+          $("trfMemo").value = "";
+          await loadTransfers();
+          await loadStockReport();
+        } catch (e) { setMsg("trfMsg", e.message, "err"); }
+      };
+      $("minLoad").onclick = async () => {
+        try {
+          const r = await api("/reports/stock-minimum");
+          const rows = r.rows || (Array.isArray(r) ? r : []);
+          $("minBody").innerHTML = rows.map((x) => `<tr><td>${x.code}</td><td>${x.name}</td><td>${x.unit || ""}</td>
+            <td class="num">${money(x.stockQty)}</td><td class="num">${money(x.minQty)}</td><td class="num">${money(x.shortfall)}</td></tr>`).join("");
+          setMsg("minMsg", rows.length ? `${rows.length} barang di bawah stok minimum` : "Semua barang di atas stok minimum", "ok");
+        } catch (e) { setMsg("minMsg", e.message, "err"); }
+      };
+      $("layLoad").onclick = async () => {
+        try {
+          if (!$("layItem").value) throw new Error("Tidak ada barang dengan metode FIFO");
+          const q = $("layWh").value ? "?warehouseId=" + encodeURIComponent($("layWh").value) : "";
+          const r = await api(`/items/${$("layItem").value}/layers${q}`);
+          $("layBody").innerHTML = (r.layers || []).map((l) => `<tr><td>${l.seq}</td><td>${String(l.date).slice(0,10)}</td><td>${l.refType || ""}</td>
+            <td class="num">${money(l.qty)}</td><td class="num">${money(l.unitCost)}</td><td class="num">${money(l.value)}</td></tr>`).join("");
+          setMsg("layMsg", `${(r.layers || []).length} lapisan tersisa`, "ok");
+        } catch (e) { setMsg("layMsg", e.message, "err"); $("layBody").innerHTML = ""; }
+      };
 
       // ------------------------------------------------------------ Manufaktur
       const mfg = { items: [], whs: [], accounts: [] };
