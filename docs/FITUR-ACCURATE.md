@@ -42,10 +42,10 @@ Di menu-tree: widget upcoming-events, top-expense, sales, recently-transaction, 
 ### 3. Perusahaan — SEBAGIAN
 - Mata Uang — **ADA** (F8: currencies, kurs).
 - Cabang — **BELUM**.
-- Pajak (master pajak, akun pajak, PPN/PPh, tarif, kena pajak) — **BELUM** (belum ada modul pajak; hanya tax_rate di settings).
-- Syarat Pembayaran (payment term) — **BELUM**.
+- Pajak (master pajak, akun pajak, PPN/PPh, tarif, kena pajak) — **SEBAGIAN** (F10: `taxes` PPN_OUT/PPN_IN/PPH21/PPH23, PPN di faktur/retur, `tax-invoice-serials` NSFP sederhana, `tax-invoices` keluaran/masukan + void, laporan `reports/vat-return`; BELUM: e-Faktur CTAS/Legacy, email faktur pajak, PPNBM, PPh 23 potong, SPT 21/23/15, 1721.).
+- Syarat Pembayaran (payment term) — **ADA** (F14: `payment-terms`, dropdown faktur jual/beli).
 - Pengiriman / FOB — **BELUM**.
-- Gaji dan Tunjangan / Karyawan — **BELUM**.
+- Gaji dan Tunjangan / Karyawan — **SEBAGIAN** (F10: `employees`, `payrolls`, `reports/payroll-summary`, PPh 21 tarif % sederhana; BELUM: TER/PTKP, 1721-A1, THR/Desember).
 - Transaksi Berulang (recurring) — **BELUM**.
 - Proses Akhir Bulan (tutup buku, penyusutan via proses, cegah stok minus) — **SEBAGIAN** (depreciation run manual F7; tutup buku/year-end closing **ADA** F17 via `period-closings`).
 - Kontak, Kalender, Log Aktivitas, Transaksi Favorit (memorize), Departemen & Proyek — **BELUM** (audit ada internal).
@@ -53,9 +53,9 @@ Di menu-tree: widget upcoming-events, top-expense, sales, recently-transaction, 
 ### 4. Buku Besar — SEBAGIAN
 - Akun Perkiraan (COA) — **ADA** (F1).
 - Jurnal Umum + Histori/Log — **ADA** (jurnal + void/reverse).
-- Pencatatan Beban (expense accrual) — **BELUM**.
-- Pencatatan Gaji (+PPh 21, THR, karyawan baru, Desember) — **BELUM**.
-- Anggaran / Transfer Anggaran / Monitor Anggaran — **BELUM**.
+- Pencatatan Beban (expense accrual) — **BELUM** (beban bisa via jurnal umum; modul akrual khusus belum ada).
+- Pencatatan Gaji (+PPh 21, THR, karyawan baru, Desember) — **SEBAGIAN** (F10 payrolls + PPh 21 % sederhana; THR/Desember/TER BELUM).
+- Anggaran / Transfer Anggaran / Monitor Anggaran — **SEBAGIAN** (F13: `budgets` + `reports/budget-variance`; transfer anggaran BELUM).
 - Pinjaman Karyawan — **BELUM**.
 - Histori Akun — **SEBAGIAN** (bisa lihat buku besar per akun).
 
@@ -66,39 +66,39 @@ Di menu-tree: widget upcoming-events, top-expense, sales, recently-transaction, 
 - SmartLink e-Banking / VA / e-Payment — **BELUM** (integrasi pihak ketiga; di luar inti).
 
 ### 6. Penjualan — SEBAGIAN
-- Pelanggan, Kategori Pelanggan — **ADA** (master customer; kategori **BELUM**).
-- Penawaran Penjualan (quotation) — **BELUM**.
+- Pelanggan, Kategori Pelanggan — **SEBAGIAN** (pelanggan = nama teks bebas di dokumen; master pelanggan & kategori **BELUM**).
+- Penawaran Penjualan (quotation) — **ADA** (F13: `quotations`, accept/convert ke SO, void).
 - Pesanan Penjualan (SO, dengan DP) — **ADA** (SO; DP kaitan **BELUM**).
 - Pengiriman Pesanan (DO) — **ADA**.
-- Uang Muka Penjualan (DP, potong faktur, DP dengan barang, saldo awal) — **BELUM** (kelas fitur terpisah; butuh akun Uang Muka Penjualan).
+- Uang Muka Penjualan (DP, potong faktur, DP dengan barang, saldo awal) — **SEBAGIAN** (F12: `sales-down-payments` + `apply` + void, akun Uang Muka; saldo awal & DP dengan barang BELUM).
 - Faktur Penjualan (termasuk faktur dimuka, diskon bertingkat, harga grosir, PPh 23, valas) — **ADA** (dasar; fitur lanjutan **BELUM**).
 - Penerimaan Penjualan (termasuk overpay, multi mata uang, bukti potong) — **ADA** (dasar).
-- Retur Penjualan (dengan/tanpa faktur, tukar barang, dari faktur lunas, potong faktur lain, refund, retur DP) — **BELUM**.
+- Retur Penjualan (dengan/tanpa faktur, tukar barang, dari faktur lunas, potong faktur lain, refund, retur DP) — **SEBAGIAN** (F12: `sales-returns` + void; tukar barang/potong faktur lain/refund DP BELUM).
 - Tukar Faktur, Klaim Pelanggan, Pengepakkan Barang, Faktur Proforma, Gift Voucher, Target Penjualan, Komisi Penjualan, Penyesuaian Harga/Diskon, Kategori Penjualan — **BELUM**.
 - Kategori Penjualan / harga grosir berdasarkan kuantitas — **BELUM**.
 - SmartLink E-Commerce — **SEBAGIAN** (payout marketplace F8 ada; integrasi/order belum).
 - Checkin, Trade Portal — **BELUM**.
 
 ### 7. Pembelian — SEBAGIAN
-- Pemasok, Kategori Pemasok — **ADA** (pemasok; kategori **BELUM**).
+- Pemasok, Kategori Pemasok — **SEBAGIAN** (pemasok = nama teks bebas di dokumen; master pemasok & kategori **BELUM**).
 - Pesanan Pembelian (PO) — **ADA**.
 - Penerimaan Barang — **ADA**.
-- Uang Muka Pembelian (DP, partial, dari PO, barang, saldo awal) — **BELUM**.
+- Uang Muka Pembelian (DP, partial, dari PO, barang, saldo awal) — **SEBAGIAN** (F12: `purchase-down-payments` + `apply` + void; saldo awal & DP dengan barang BELUM).
 - Faktur Pembelian (termasuk pembulatan, alokasi biaya tambahan ke HPP, dilunasi pihak ketiga, PPN impor valas) — **SEBAGIAN** (dasar **ADA**; alokasi biaya tambahan/pembulatan **BELUM**).
 - Pembayaran Pembelian (termasuk kelebihan bayar) — **ADA**.
-- Retur Pembelian (dari faktur, sebagian, faktur lunas, dimuka, biaya, jasa) — **BELUM**.
+- Retur Pembelian (dari faktur, sebagian, faktur lunas, dimuka, biaya, jasa) — **SEBAGIAN** (F12: `purchase-returns` + void; sebagian biaya/jasa BELUM).
 - Perintah Pembayaran, Transfer Pemasok, Harga Pemasok, Klaim Pemasok — **BELUM**.
 
 ### 8. Persediaan — SEBAGIAN
 - Barang & Jasa (termasuk jasa, non-persediaan, multi gudang, nomor seri, FIFO/Average, stok minus) — **ADA** (dasar, metode rata-rata; FIFO **BELUM**, nomor seri **BELUM**).
-- Gudang, Satuan Barang, Kategori Barang, Merek Barang — **ADA** (gudang, satuan, kategori; merek **BELUM**).
+- Gudang, Satuan Barang, Kategori Barang, Merek Barang — **SEBAGIAN** (gudang ADA F5; satuan = field teks item; kategori barang & merek **BELUM**).
 - Penyesuaian Persediaan — **ADA** (F5).
 - Permintaan Barang (purchase requisition) — **BELUM** (di menu-tree `purchase-requisition`).
-- Pemindahan Barang (transfer gudang) — **BELUM** (hanya penyesuaian per gudang; belum ada transfer antar gudang).
-- Perintah Stok Opname + Hasil Stok Opname (proses 2 tahap, import excel) — **BELUM** (penyesuaian F5 terpisah; opname 2 tahap belum).
+- Pemindahan Barang (transfer gudang) — **ADA** (F13: `item-transfers` + void, mutasi per gudang; area ini juga dipakai F14 `stock-transfers`? cek route).
+- Perintah Stok Opname + Hasil Stok Opname (proses 2 tahap, import excel) — **SEBAGIAN** (F13: `stock-opnames` + count/post/void; import excel BELUM).
 - Pekerjaan Pesanan / Penyelesaian Pesanan (work order non-manufaktur), Pemenuhan Pesanan — **BELUM**.
 - Penambahan Bahan Baku — **BELUM** (ada di manufaktur F6?
-- Barang Stok Minimum (alert, beli otomatis) — **BELUM**.
+- Barang Stok Minimum (alert, beli otomatis) — **SEBAGIAN** (F13: laporan `reports/stock-minimum`; alert & beli otomatis BELUM).
 - Pengisian Nomor Seri, Barang per Gudang, Aset Tetap ↔ Stok — **BELUM** (barang per gudang ada via stok per gudang).
 
 ### 9. Aset Tetap — ADA (inti)

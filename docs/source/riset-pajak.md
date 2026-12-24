@@ -1,0 +1,577 @@
+# Riset: SmartLink Tax & Fitur Pajak Accurate Online
+
+Dokumen riset fungsional untuk proyek **accurate-replica**. Isinya deskripsi alur kerja dan aturan pajak
+sebagaimana terlihat di help center Accurate Online, ditulis ulang dengan kata-kata sendiri.
+Tidak ada aset, teks, logo, tangkapan layar, atau kode Accurate yang disalin.
+
+- Tanggal riset: 24 Desember 2026
+- Sumber utama: `help.accurate.id` (help center Accurate Online), pelengkap `accurate.id`, `pajak.go.id`
+- Acuan status repo: `docs/FITUR-ACCURATE.md` **dan verifikasi langsung ke kode** (`db/migrations/0011_tax.sql`,
+  `src/ledger/tax.service.ts`, `tax.controller.ts`, `payroll.service.ts`, `sales.service.ts`,
+  `purchasing.service.ts`, `down-payments.service.ts`, `public/index.html`, `test/tax-payroll.test.ts`).
+- Temuan penting: `docs/FITUR-ACCURATE.md` belum mencerminkan fase **F10** (pajak & payroll). Di dokumen itu
+  Pajak/Pencatatan Gaji/SmartLink masih ditulis **BELUM**, padahal sejak F10 sudah ada modul inti
+  (`taxes`, `tax_invoice_serials`, `tax_invoices`, `employees`, `payrolls`, `GET reports/vat-return`,
+  `GET reports/payroll-summary`, UI tab "Pajak & Payroll"). Kolom status di bawah memakai keadaan kode
+  yang sebenarnya, dengan catatan bila berbeda dari `FITUR-ACCURATE.md`.
+
+Legenda status: **ADA** = API + jurnal/logika + UI + test; **SEBAGIAN** = ada sebagian jalur; **BELUM** = belum ada.
+
+---
+
+## 1. Peta menu pajak di Accurate Online
+
+| Lokasi | Isi |
+|---|---|
+| Pengaturan → Preferensi → Pajak | Data pajak perusahaan (nama, tanggal & nomor pengukuhan PKP, tipe usaha, NPWP, KLU, NITKU, alamat pajak), pilihan sumber alamat faktur pajak, referensi e-Faktur (sertakan No. Faktur / No. PO), opsi **Default DPP 11/12** |
+| Perusahaan → Pajak | Master **Tipe Pajak** (kode, nama, tarif, akun perkiraan penjualan & pembelian, akun PPh 23, status aktif) |
+| Persediaan → Barang/Jasa → tab Penjualan/Pembelian | Kolom **Ref. Kode Pajak**, **Pajak Penjualan**, **Pajak Pembelian** per barang/jasa |
+| Perusahaan → Karyawan | Data karyawan: NPWP, status pekerja, status PTKP, bulan mulai perhitungan, opsi dikenakan PPh 21 |
+| Penjualan | Faktur Penjualan (PPN, tab Biaya Lainnya → PPN Keluaran, PPh 23), Uang Muka, Penerimaan Penjualan (pemotongan PPh 23), Retur Penjualan (nota retur) |
+| Pembelian | Faktur Pembelian (PPN Masukan, PPh 23, impor), Uang Muka, Pembayaran Pembelian (pemotongan PPh 23), Retur Pembelian |
+| Buku Besar → Pencatatan Gaji | Input gaji bulanan + hitung PPh 21 otomatis |
+| **SmartLink Tax** | **e-Faktur Legacy**, **e-Faktur CTAS**, **Email Faktur Pajak**, **Penomoran Faktur Pajak (NSFP)** |
+| Laporan | SPT Masa PPN/PPNBM, SPT PPh Ps.21, Formulir 1721, 1721-A1, Bukti Potong PPh Ps.21, SPT PPh Ps.23, SPT PPh Ps.15, ePPh 2326 & ePPh 1771, SPT PPh Ps.4(2), Daftar Laporan (termasuk Daftar PPN Masukan/Keluaran, Rekonsiliasi PPN Lebih/Kurang Bayar) |
+
+Peta menu di repo (`docs/source/menu-tree.md`): `accurate__company__tax` (Pajak, masterdata),
+`accurate__company__efaktur-ctas`, `accurate__company__efaktur-online`, `accurate__customer__efaktur-send`;
+laporan: `accurate__report__spt-masa`, `accurate__report__formulir-1721-induk`,
+`accurate__report__formulir-1721-bukti-potong`.
+
+---
+
+## 2. Riset per fitur
+
+Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/laporan → Aturan penting → Status di accurate-replica**.
+
+### 2.1 Master Pajak / Tipe Pajak
+
+- **Tujuan**: mendefinisikan setiap jenis pajak (PPN Keluaran, PPN Masukan, PPh 21, PPh 22, PPh 23, PPh 26,
+  PPh 15, PPh 4(2) final, PPh Final UMKM) beserta tarif dan akun perkiraan supaya dokumen transaksi bisa
+  menghitung dan menjurnal pajak secara otomatis.
+- **Data/input**: kode pajak, nama, tarif persen, akun perkiraan (*akun perkiraan* untuk PPh 23; untuk PPN
+  ada *akun perkiraan penjualan* = PPN Keluaran dan *akun perkiraan pembelian* = PPN Masukan), jenis/tipe,
+  opsi aktif. Contoh: PPN tarif 11% lalu disesuaikan ke 12%; PPh 23 jasa 2% (mis. jasa sertifikasi digital
+  marketing) dengan akun pajak penjualan bertipe aset lancar lainnya dan akun pajak pembelian bertipe
+  liabilitas jangka pendek.
+- **Proses & jurnal**: master hanya menyimpan definisi. Jurnal baru muncul saat master dipakai di
+  faktur/pembayaran. Penulisan jurnal yang lazim:
+  - PPN Keluaran: `Kas/Piutang` (D) sebesar total + PPN; `Pendapatan` (K) sebesar DPP; `PPN Keluaran` (K) sebesar PPN.
+  - PPN Masukan: `Persediaan/Beban` (D) sebesar DPP; `PPN Masukan` (D) sebesar PPN; `Utang/Kas` (K) sebesar total + PPN.
+  - PPh 23 dipotong pihak lain (penjualan jasa): `Piutang` (D) neto; `PPN Keluaran`/`Pendapatan` sesuai; selisih potongan diakui sebagai `PPh 23 dibayar dimuka` (aset) atau pengurang saat penerimaan.
+  - PPh 23 dipotong perusahaan (pembelian jasa): `Beban/Utang` (D) bruto; `Utang PPh 23` (K) sebesar tarif × DPP; `Kas/Utang` (K) neto.
+- **Output/laporan**: daftar tipe pajak aktif yang muncul di dropdown pajak pada barang/jasa dan dokumen.
+- **Aturan penting**: tarif disimpan sebagai persen; perubahan tarif (mis. PPN 11% → 12% pada 2025) dilakukan
+  dengan mengubah tarif di master, tidak mengubah transaksi lama; tarif yang salah dikenali dari hasil
+  potongan yang tidak sama dengan rate di master (penyebab umum: NPWP pelanggan/pemasok atau NPWP perusahaan
+  belum diisi sehingga tarif berbeda dari 2%). Pajak berlaku untuk nilai DPP (harga jual/beli sebelum PPN).
+- **Status di accurate-replica**: **SEBAGIAN** (F10, lebih maju dari catatan `FITUR-ACCURATE.md` yang menulis BELUM).
+  Ada `GET/POST /taxes`, `PUT /taxes/:id`; tabel `taxes` (code, name, kind, rate 0–100, account_id, is_active);
+  auto-seed 4 pajak; UI tab "Pajak & Payroll". **Jenis yang didukung hanya** `PPN_OUT`, `PPN_IN`, `PPH21`, `PPH23`.
+  Belum ada jenis PPh 22/26/15/4(2)/final/UMKM, belum ada pemisahan akun perkiraan penjualan vs pembelian per
+  tipe pajak (satu `account_id`), belum ada tarif berlapis/berlaku-mulai-tanggal.
+
+### 2.2 Data pajak perusahaan & Preferensi Pajak (DPP 11/12, PPN 12%)
+
+- **Tujuan**: menyimpan identitas perpajakan perusahaan sekali saja agar otomatis terpasang di semua
+  faktur pajak, dan mengatur perlakuan DPP saat tarif PPN 12% berlaku bagi barang yang harga jualnya sudah
+  termasuk PPN.
+- **Data/input**: nama perusahaan sesuai dokumen pajak, tanggal pengukuhan PKP, nomor pengukuhan, tipe usaha,
+  NPWP, KLU, NITKU, alamat pajak lengkap; pilihan sumber alamat faktur pajak (alamat pajak pelanggan atau
+  alamat faktur penjualan); centang "sertakan No. Faktur", "sertakan No. PO"; centang **Default DPP 11/12**;
+  opsi DPP lain (100%, 10%, 20%, 30%, 40%) dan tarif PPN di master.
+- **Proses & jurnal**: tidak ada jurnal. Nilai DPP memengaruhi basis pengenaan PPN: untuk harga sudah
+  termasuk PPN dengan tarif 12%, DPP = harga termasuk PPN × 11/12, PPN = DPP × 12%; hasilnya sama dengan
+  PPN 11% atas harga jual sehingga beban pelanggan tidak naik. Rumus cetak memakai nilai DPP (mis.
+  `$F{salesInvoice.dppAmount}`).
+- **Output/laporan**: kop faktur pajak lengkap; nominal DPP dan PPN di footer faktur; formulir pajak.
+- **Aturan penting**: aplikasi tidak memaksa tarif selain 12% di 2025; kepatuhan tarif menjadi tanggung
+  jawab pengguna, tetapi disarankan menyelesaikan transaksi 2024 sebelum mengubah tarif. DPP 11/12 hanya
+  untuk transaksi dengan tarif PPN 12%; jangan dipakai untuk tarif 11%.
+- **Status di accurate-replica**: **SEBAGIAN**. `company_settings` menyimpan `npwp`, `tax_enabled`,
+  `tax_rate` (%, default 0) dan UI Pengaturan punya "Pajak Aktif" + "Tarif Pajak (%)". Belum ada data
+  pengukuhan PKP/KLU/NITKU, belum ada pilihan sumber alamat, referensi e-Faktur, maupun opsi DPP 11/12 atau
+  kalkulasi otomatis dari harga termasuk PPN.
+
+### 2.3 Akun pajak & akun perkiraan
+
+- **Tujuan**: memisahkan kewajiban/aset pajak dari pendapatan dan beban sehingga saldo PPN/PPh bisa
+  direkonsiliasi.
+- **Data/input**: akun perkiraan pada master pajak: PPN Keluaran (liabilitas jangka pendek), PPN Masukan
+  (aset lancar lainnya), Utang PPh 21/PPh 23, serta akun Beban Pajak Final UMKM (beban, induk Beban Pajak) dan
+  Hutang PPh Final UMKM (liabilitas jangka pendek, induk Hutang Pajak) untuk UMKM.
+- **Proses & jurnal**: jurnal mengikuti akun yang dipilih pada master transaksi. Contoh PPN Keluaran:
+  Jurnal 1) `Piutang Usaha` D total+PPN; `Pendapatan Penjualan` K total; `PPN Keluaran` K PPN. PPN Masukan:
+  `Persediaan/Beban` D total; `PPN Masukan` D PPN; `Utang Usaha` K total+PPN.
+- **Output/laporan**: saldo akun pajak di Neraca, mutasi di Buku Besar, saldo PPN Keluaran dan PPN Masukan di
+  laporan rekonsiliasi.
+- **Aturan penting**: tipe akun menentukan di mana saldo muncul di neraca; menempatkan akun bertipe Persediaan
+  pada akun pengeluaran ditolak aplikasi (peringatan tipe akun tidak sesuai). Akun pajak tidak boleh sama
+  dengan akun pendapatan/beban.
+- **Status di accurate-replica**: **SEBAGIAN**. Kode akun baku: `2110` PPN Keluaran, `1150` PPN Masukan,
+  `2200` Utang PPh (dipakai payroll), `2100` Utang Usaha, `4100` Pendapatan, `1300` Persediaan. `taxes.account_id`
+  ikut tersimpan tetapi penghitungan faktur belum membaca master pajak (lihat 2.4–2.6); belum ada akun
+  Beban/Hutang PPh Final UMKM baku.
+
+### 2.4 Referensi kode pajak pada Barang & Jasa
+
+- **Tujuan**: menandai barang/jasa dengan tipe PPN dan kode referensi pajak, sehingga faktur penjualan/pembelian
+  otomatis mengisi PPN untuk item tersebut dan kode referensi tercetak di dokumen pajak.
+- **Data/input**: pada master barang/jasa, tab Penjualan dan tab Pembelian: **Ref. Kode Pajak** (kode faktur
+  pajak transaksi, mis. kode 01/04 untuk faktur pajak keluaran), pilihan **Pajak Penjualan** (termasuk
+  "tanpa PPN" / "dikenakan PPN" / digunggung), pilihan **Pajak Pembelian** (PPN Masukan; juga pilihan PPh 23
+  untuk jasa yang dipotong).
+- **Proses & jurnal**: dipakai sebagai default tarif PPN per baris saat membuat faktur; bila semua item
+  dikenai PPN yang sama, PPN dihitung otomatis dari tarif master pajak atas total DPP baris.
+- **Output/laporan**: PPN per faktur; kode referensi tercetak pada cetakan faktur pajak (mis. format
+  "Kode dan Nomor Seri Faktur Pajak").
+- **Aturan penting**: barang yang tidak dikenai PPN diberi setelan bebas PPN; untuk faktur pajak digunggung
+  (penjualan eceran ke konsumen akhir) dipakai tipe transaksi pajak khusus pada pelanggan.
+- **Status di accurate-replica**: **BELUM**. Master barang di repo belum punya kolom Ref. Kode Pajak, pajak
+  penjualan, pajak pembelian, atau PPN per barang; PPN faktur diisi manual sebagai satu angka `taxAmount`.
+
+### 2.5 Pajak pada Faktur Penjualan (termasuk PPN Keluaran via Biaya Lainnya)
+
+- **Tujuan**: mencatat pendapatan sekaligus kewajiban PPN Keluaran; juga sarana mengakui/menyesuaikan PPN
+  Keluaran lewat komponen biaya lain saat nilai pajak perlu dikoreksi atau dialokasikan.
+- **Data/input**: pelanggan, tanggal, syarat pembayaran, baris barang/jasa (kuantitas, harga, diskon, pajak),
+  PPN di footer. Untuk pengakuan PPN khusus: tab **Biaya Lainnya** → pilih akun perkiraan **PPN Keluaran** →
+  isi nilai → centang **"Alokasi nilai ke Pajak"**.
+- **Proses & jurnal**: baris `Piutang Usaha` D (DPP + PPN); `Pendapatan Penjualan` K (DPP); `PPN Keluaran` K (PPN).
+  Bila ada biaya lain dengan alokasi ke pajak, nilai baris footer PPN berkurang sebesar nilai yang
+  dialokasikan, sehingga PPN efektif yang dijurnal adalah PPN footer setelah dikurangi alokasi; sisi biaya
+  lain dicatat sesuai akun biaya lain.
+- **Output/laporan**: cetakan faktur penjualan (dengan kolom PPN dan, bila diaktifkan di preferensi,
+  nomor faktur pajak), laporan PPN Keluaran, SPT Masa PPN bagian Keluaran.
+- **Aturan penting**: PPN diakui saat faktur penjualan diterbitkan (akrual), bukan saat kas diterima; PPN
+  dihitung dari DPP (harga jual sebelum PPN); faktur yang sudah dipakai/terposting tidak boleh diubah tarifnya
+  tanpa koreksi (retur/nota kredit); pembulatan PPN dibulatkan ke rupiah penuh pada cetakan/laporan.
+  Faktur dengan uang muka: PPN dikenakan saat uang muka dibayar lebih dulu, lalu saat faktur pelunasan
+  dikurangi porsi PPN uang muka.
+- **Status di accurate-replica**: **ADA (dasar) / SEBAGIAN**. `POST` pembuatan faktur penjualan menerima
+  `taxAmount` non-negatif secara manual (tidak dihitung dari tarif/master pajak), menjurnal
+  `Piutang (1200) D total+PPN; Pendapatan (4100) K total; PPN Keluaran (2110) K PPN`; ada sisa piutang
+  mempertimbangkan `tax_amount` (termasuk retur dan pembayaran). Kolom `tax_amount` ada di `sales_invoices`.
+  UI punya input "PPN". Belum ada tab Biaya Lainnya/alokasi PPN, belum ada pengisian otomatis dari master
+  pajak atau per barang, belum ada integrasi NSFP di cetakan.
+
+### 2.6 Pajak pada Faktur Pembelian (PPN Masukan, impor, PPh 23/PPh 22)
+
+- **Tujuan**: mencatat PPN Masukan yang menjadi kredit pajak, PPh 23 atas jasa yang dibeli, PPh 22 impor,
+  dan PPN impor.
+- **Data/input**: pemasok, tanggal, baris barang/jasa, PPN masukan, pilihan pajak pembelian per item
+  (termasuk PPh 23 untuk jasa), akun PPN Masukan. Untuk impor: nilai impor, kurs pajak (KMK), PPN impor
+  (tarif 12% × nilai impor termasuk bea masuk), PPh 22 impor (tarif 2,5% bila punya API/3,5% tanpa API atau
+  sesuai PMK), ditahunkan memakai kurs pajak.
+- **Proses & jurnal**: `Persediaan/Beban` D total; `PPN Masukan` D PPN; `Utang Usaha` K total+PPN. Untuk
+  jasa kena PPh 23, potongan dicatat `Utang PPh 23` K dan utang usaha K neto. Untuk impor: `Persediaan` D
+  nilai impor + bea + PPN impor (atau PPN Masukan sebagai kredit), PPh 22 impor masuk HPP/utang.
+- **Output/laporan**: PPN Masukan di SPT Masa PPN bagian Masukan dan Daftar PPN Masukan; laporan PPN
+  masukan operasional (biaya operasional yang PPN-nya bisa dikreditkan); bukti potong PPh 23 atas jasa.
+- **Aturan penting**: PPN Masukan baru bisa dikreditkan bila faktur pajak masukan valid (NSFP valid,
+  identitas lawan transaksi benar, telah diimpor ke e-Faktur/Coretax); PPN Masukan yang tidak dapat dikreditkan
+  menjadi biaya (diakui sebagai HPP/beban). Nilai PPN Masukan dihitung dari DPP; kurs pajak dipakai pada impor.
+- **Status di accurate-replica**: **ADA (dasar) / SEBAGIAN**. Sama dengan penjualan: `taxAmount` manual,
+  jurnal `Persediaan (1300) D total; PPN Masukan (1150) D PPN; Utang Usaha (2100) K total+PPN`; ada `tax_amount`
+  di `purchase_invoices`. Belum ada pemisahan PPN Masukan yang bisa/tidak bisa dikreditkan, belum ada impor
+  dengan kurs pajak, belum ada PPh 22 impor atau PPh 23 item-level.
+
+### 2.7 Pajak pada Uang Muka (DP) penjualan & pembelian
+
+- **Tujuan**: memungut PPN saat uang muka diterima/dibayar, dan memotong PPh 23 saat uang muka menjadi
+  bagian pembayaran atas jasa konstruksi/konsultansi/sewa aset.
+- **Data/input**: transaksi Uang Muka (penjualan/pembelian) dengan tambahan **Data Pajak**: tipe PPN dan tipe
+  PPh 23 (pajak bersifat opsional; boleh PPN saja atau PPh 23 saja). Untuk DP PPh 23: isi NPWP lawan transaksi
+  agar tarif tepat; bukti potong diisi saat **Penerimaan Penjualan** (penjualan) atau **Pembayaran Pembelian**.
+- **Proses & jurnal**: DP penjualan: `Kas` D; `Uang Muka Penjualan` K (DPP); `PPN Keluaran` K (PPN bila DP
+  ber-PPN). DP pembelian: `Uang Muka Pembelian` D (DPP); `PPN Masukan` D (PPN bila ada); `Kas` K.
+  PPh 23 atas DP penjualan (dipotong pelanggan): jurnal PPh 23 baru muncul saat Penerimaan Penjualan
+  diinput dengan **Bukti Potong PPh 23** — `Kas` D (nilai diterima neto); `PPh 23 dibayar dimuka` D; `Uang Muka Penjualan`/`Piutang` K
+  sesuai. DP pembelian: `PPh 23` dicatat saat Pembayaran Pembelian — `Utang PPh 23` K dan `Kas`/`Utang` K neto.
+- **Output/laporan**: faktur pajak atas uang muka (faktur pajak DP), bukti potong PPh 23, kartu uang muka;
+  sisa DP mengkredit faktur pelunasan.
+- **Aturan penting**: saat DP dilunasi, PPN DP dikreditkan terhadap PPN faktur total; PPh 23 dikenakan atas
+  jumlah bruto DP untuk jenis jasa/objek PPh 23 (jasa konstruksi, konsultan, sewa aset). PPh 23 terhitung
+  ganda (mis. 2× tarif) diperiksa di NPWP pelanggan/pemasok dan NPWP perusahaan di Preferensi.
+- **Status di accurate-replica**: **SEBAGIAN**. Tabel `down_payments` dan faktur/retur menyimpan `tax_amount`,
+  jurnal uang muka ada; **belum ada pemotongan PPh 23** pada DP maupun jalur penerimaan/pembayaran (lihat 2.8),
+  belum ada master data pajak per pelanggan/tipe transaksi pajak.
+
+### 2.8 Pemotongan PPh 23 saat penerimaan/pembayaran & bukti potong
+
+- **Tujuan**: mencatat pemotongan pajak penghasilan pasal 23 (2% untuk jasa, 15% untuk sewa/dividen/bunga
+  tertentu, 2% untuk royalti menurut ketentuan yang berlaku sesuai PMK) saat pembayaran diterima/dibayar.
+- **Data/input**: pada Faktur Penjualan/Pembelian yang memuat jasa kena PPh 23 (barang bertanda PPh 23 di tab
+  Pajak barang/jasa), saat membuat **Penerimaan Penjualan** atau **Pembayaran Pembelian** diisi informasi
+  **Bukti Potong PPh 23** (nomor, tanggal) dan nominal potongan.
+- **Proses & jurnal**: penjualan jasa (pelanggan memotong): `Kas/Bank` D nilai diterima; `PPh 23 dibayar dimuka`
+  D nilai potongan; `Piutang Usaha` K bruto (PPN tetap masuk). pembelian jasa (perusahaan memotong):
+  `Utang Usaha` D bruto; `Utang PPh 23` K potongan; `Kas/Bank` K neto.
+- **Output/laporan**: **Bukti Potong PPh 23** tercetak dan terekap di SPT PPh Ps.23 (lihat 2.17);
+  PPh 23 dibayar dimuka muncul di neraca aset sebagai kredit pajak.
+- **Aturan penting**: jurnal PPh 23 **baru muncul pada penerimaan/pembayaran**, bukan saat faktur terbit;
+  tarif berasal dari master pajak PPh 23; bila nominal potongan tidak sama dengan tarif di master, cek NPWP.
+- **Status di accurate-replica**: **BELUM**. Master `PPH23` ada (auto-seed), tetapi tidak ada perhitungan
+  potongan di faktur, penerimaan, maupun pembayaran; tidak ada tabel bukti potong PPh 23.
+
+### 2.9 Retur penjualan/pembelian & nota retur pajak
+
+- **Tujuan**: mengurangi PPN Keluaran/Masukan dan DPP saat barang dikembalikan, dengan dokumen pendukung
+  **Nota Retur** yang berfungsi di administrasi pajak (pengurang PPN Keluaran penjual bagi pembeli; perlu
+  didukung Coretax mulai 2026).
+- **Data/input**: menu Retur Penjualan: Pelanggan, Tanggal, **Retur Dari** (Faktur, Pengiriman, Tanpa Faktur,
+  Uang Muka), No Retur, tombol **Ambil** untuk memuat baris faktur, tab **Biaya Lainnya**, tab **Info Lainnya**
+  (memuat data PPN), akun refund/dana pengembalian. Retur Pembelian: serupa dari sisi pemasok.
+- **Proses & jurnal**: retur penjualan: `Retur Penjualan/Pendapatan` D (DPP); `PPN Keluaran` D (PPN);
+  `Piutang Usaha` K total+PPN (atau `Kas` bila refund). Bila faktur sudah lunas, retur memicu pengembalian dana
+  ke rekening bank atau kreditkan ke faktur lain. Retur pembelian: `Kas/Piutang` D total+PPN (atau kurangi utang);
+  `Persediaan` K (DPP); `PPN Masukan` K (PPN).
+- **Output/laporan**: Nota Retur; pengurang PPN Keluaran/Masukan pada SPT Masa periode retur; stok bertambah;
+  saldo piutang/utang berkurang; retur mengoreksi faktur asal.
+- **Aturan penting**: retur harus merujuk faktur asal; nilai retur (DPP + PPN) tidak melebihi sisa nilai
+  faktur yang belum diretur; PPN retur mengikuti PPN faktur asal proporsional; retur atas faktur lunas
+  diselesaikan lewat refund atau potong faktur lain; nota retur adalah dokumen pajak (mulai Coretax 2026
+  wajib diadministrasikan daring). Kapan PPN diakui berkurang: pada tanggal nota retur diterbitkan, periode
+  yang sama atau setelah faktur asal.
+- **Status di accurate-replica**: **ADA (dasar)**. `POST` retur penjualan/pembelian menerima `taxAmount`
+  manual; jurnal balik PPN eksplisit (`PPN Keluaran 2110` D untuk retur penjualan; `PPN Masukan 1150` K untuk
+  retur pembelian); validasi total + PPN ≤ sisa faktur (`salesInvoiceRemaining`/`purchaseInvoiceRemaining`);
+  refund bank opsional; UI tab retur penjualan/pembelian dengan input PPN. Belum ada dokumen Nota Retur
+  atau ekspor nota retur.
+
+### 2.10 Pajak lain yang dihitung manual: PPh Final UMKM 0,5%, PPh 22, PPh 4(2), PPh 26, PPh 15, PPh 21 freelance
+
+- **Tujuan**: memberi jalur mencatat pajak yang tidak dipotong otomatis oleh faktur.
+- **Data/input**: PPh Final UMKM: omzet periode × 0,5% (PP 55/2022); bila omzet setahun di bawah batas
+  Rp500 juta, omzet pertama Rp500 juta PPh final-nya ditanggung pemerintah (tidak disetor). PPh 22 penjualan
+  (barang mewah ke importir/distributor 0,25%–1,5% sesuai PMK) atau PPh 22 impor; PPh 4(2) final (sewa
+  tanah/bangunan 10%, bunga deposito, hadiah); PPh 26 atas pembayaran ke wajib pajak luar negeri 20% atau tarif P3B;
+  PPh 15 atas pelayaran/penerbangan (norma khusus); PPh 21 freelance (tenaga ahli: 50% bruto × tarif progresif
+  atau TER).
+- **Proses & jurnal**: dicatat manual dengan dua cara:
+  - langsung saat pembayaran: `Kas & Bank → Pembayaran` dengan akun beban pajak + utang/kas;
+  - akrual dulu: catat `Beban PPh Final UMKM` D / `Hutang PPh Final UMKM` K lalu saat setor `Hutang` D / `Kas` K.
+  Karena komponen transaksi di accurate-replica tidak punya master perhitungan, nilai dihitung di luar lalu
+  diinput sebagai nominal.
+- **Output/laporan**: beban pajak di laporan laba rugi, utang pajak di neraca, SPT PPh Final UMKM (lampiran
+  khusus), SPT PPh 23/15/4(2) bila relevan (lihat 2.17–2.19).
+- **Aturan penting**: PPh final UMKM 0,5% dihitung dari **peredaran bruto (omzet)** tidak termasuk PPN; sejak
+  2025 batas omzet bebas PPh final Rp500 juta setahun; PPh 26 bukan biaya yang bisa dipotong kecuali
+  membawa dokumen; jangan pakai akun PPN untuk pajak final.
+- **Status di accurate-replica**: **BELUM**. Tidak ada jenis pajak PPh 22/26/15/4(2)/final UMKM di master
+  (kind terkunci di 4 nilai), tidak ada kalkulator omzet × 0,5%.
+
+### 2.11 Rekonsiliasi PPN Lebih/Kurang Bayar
+
+- **Tujuan**: menghitung selisih PPN Keluaran vs PPN Masukan yang menjadi kurang bayar atau lebih bayar
+  dan mencatat setoran/kompensasi.
+- **Data/input**: pilih periode; sistem menampilkan saldo PPN Keluaran dan PPN Masukan per tanggal beserta
+  rincian transaksinya. Nilai kurang/lebih bayar dihitung selisih keduanya.
+- **Proses & jurnal**: jurnal penyesuaian KMK manual lewat Buku Besar → Jurnal Umum. Berdasarkan referensi
+  help center: bila PPN Keluaran (mis. 2.200.000) lebih besar dari PPN Masukan (1.705.000) atau kurang bayar
+  → **debit akun PPN Keluaran**; bila PPN Masukan lebih besar (2.200.000) dari PPN Keluaran (1.705.000) atau
+  lebih bayar → **kredit akun PPN Masukan**; selisihnya ke akun utang PPN (KB) atau piutang PPN/kompensasi (LB).
+  Saat setor: `Utang PPN` D / `Kas` K. Kurang bayar dibayar via e-billing + bukti setor yang dicatat sebagai
+  pembayaran; lebih bayar dikompensasi ke masa berikut atau diminta restitusi.
+- **Output/laporan**: laporan **Rekonsiliasi PPN Lebih/Kurang Bayar**; SPT Masa PPN (bagian selisih /
+  lebih bayar); bukti setor (e-billing/manual) dicatat sebagai pembayaran.
+- **Aturan penting**: pengkreditan PPN Masukan hanya bila faktur pajak masukan sah; lebih bayar diperiksa atas
+  keberadaan faktur masukan yang belum dikreditkan dan atas restitusi; pembulatan ke rupiah penuh.
+- **Status di accurate-replica**: **SEBAGIAN**. Laporan `GET /reports/vat-return?month=YYYY-MM` (lihat 2.17)
+  menghitung `output`, `input`, `payable = output − input` dari `tax_invoices` status POSTED, dengan rincian.
+  Tidak ada perhitungan dari transaksi faktur penjualan/pembelian, tidak ada jurnal koreksi otomatis, tidak ada
+  akun `Utang PPN` baku khusus.
+
+### 2.12 Penomoran Faktur Pajak (NSFP)
+
+- **Tujuan**: memastikan setiap faktur pajak menggunakan Nomor Seri Faktur Pajak yang sah dari DJP, berurutan
+  tanpa duplikasi, dan terpisah per tahun.
+- **Data/input**: menu **SmartLink Tax → Penomoran Faktur Pajak**: blok nomor (awal–akhir) dari NSFP yang diterbitkan DJP,
+  tahun, tipe **Utama** atau **Cadangan**, tombol Simpan; tab **Nomor Faktur Pajak Belum Terpakai** (daftar
+  nomor belum dipakai, tombol **Perbarui**).
+- **Proses & jurnal**: saat faktur pajak diterbitkan/ditandatangani, nomor seri diambil dari blok yang masih
+  tersisa lalu penunjuk maju. Di Coretax NSFP 17 digit berformat `XX.XX.XX.XXXXXXXXXXX` (kode transaksi, kode
+  pengganti, tahun, dan 11 digit seri) yang di-generate sistem DJP/Coretax saat submit atau tanda tangan
+  elektronik, sehingga tidak perlu e-Nofa lagi. Di era Legacy (PER-24/PJ/2012) NSFP 16 digit: 2 digit kode
+  transaksi + 1 digit kode status + 13 digit seri; kode transaksi 01–09; e-Nofa online memberi NSFP untuk PKP
+  baru/kecil hingga 75 nomor, dan bila lebih dari 75 faktur maka 120% dari jumlah faktur 3 masa pajak terakhir.
+- **Output/laporan**: daftar nomor faktur pajak terpakai/belum terpakai; nomor faktur pajak pada cetakan faktur
+  dan ekspor CSV/XML; penomoran faktur pajak komersial (nomor dokumen internal) juga diatur di Pengaturan →
+  Penomoran (komponen Tahun/Tahun Singkat/Bulan/Romawi/Hari/Counter/Teks Pemisah, reset harian, jumlah digit,
+  batasi per pengguna).
+- **Aturan penting**: blok nomor tidak boleh tumpang tindih; satu blok Utama unik per tahun; nomor yang sudah
+  terpakai pada faktur pajak VOID tidak bisa dipakai ulang (gunakan status batal sesuai aturan DJP); nomor
+  tidak boleh meloncat melampaui blok.
+- **Status di accurate-replica**: **SEBAGIAN**. Tabel `tax_invoice_serials` (prefix, year, start_no, end_no,
+  next_no; unik per company+prefix+year), `POST /tax-invoice-serials`, penomoran otomatis
+  `PREFIX-YYYY-NNNNNNNN` dengan `next_no` maju saat `POST /tax-invoices`; jika blok habis → error 400
+  "No tax invoice serial available"; UI "Serial Faktur Pajak (NSFP)". Belum ada tipe Utama/Cadangan,
+  belum ada format NSFP Coretax 17 digit atau validasi 16 digit legacy, belum ada tab belum terpakai/Perbarui.
+
+### 2.13 Faktur Pajak Keluaran & Masukan
+
+- **Tujuan**: merekam dokumen faktur pajak (nomor seri, lawan transaksi, DPP, PPN) yang diterbitkan atau
+  diterima, sebagai basis SPT Masa PPN dan pengkreditan PPN Masukan.
+- **Data/input**: faktur penjualan/pembelian dengan PPN (keluaran); data faktur pajak masukan (dari pemasok)
+  diinput/diimpor memakai nomor seri, masa pajak, NPWP lawan, DPP, PPN. Pengaturan → Pajak juga memuat opsi
+  menampilkan No. Faktur Pajak dan No. PO di faktur penjualan.
+- **Proses & jurnal**: penerbitan faktur pajak tidak menimbulkan jurnal baru — jurnal PPN sudah terjadi saat
+  transaksi penjualan/pembelian diposting; faktur pajak adalah dokumen pelaporan. Faktur pajak masukan yang
+  valid menambah kredit `PPN Masukan` pada SPT; buku besar tetap memakai jurnal pembelian.
+- **Output/laporan**: daftar faktur pajak keluaran & masukan; SPT Masa PPN; ekspor CSV/XML untuk e-Faktur/Coretax.
+- **Aturan penting**: faktur pajak dibuat saat penyerahan Barang Kena Pajak/Jasa Kena Pajak (saat barang
+  diserahkan, jasa selesai, atau saat pembayaran diterima — mana yang lebih dulu); faktur pajak gabungan
+  hanya untuk pembeli yang sama dalam satu masa; faktur pajak masukan yang terlambat bisa dikreditkan paling
+  lambat 3 bulan setelah masa pajak (ketentuan UU HPP); faktur pajak batal/void tidak dihitung di SPT.
+- **Status di accurate-replica**: **SEBAGIAN**. Tabel `tax_invoices` (`direction OUT/IN`, `partner_name`,
+  `dpp`, `ppn`, `tax_invoice_no` unik per perusahaan, `sales_invoice_id` opsional yang mengambil DPP/PPN dari
+  faktur penjualan), `POST /tax-invoices` (wajib tersedia seri NSFP, nomor internal `FP-…`, tanpa jurnal),
+  `GET /tax-invoices?direction=&month=`, `POST /tax-invoices/:id/void` (status VOID, ditolak bila sudah VOID);
+  UI tabel Faktur Pajak + tombol void. Belum ada alur khusus faktur pajak masukan (impor dari lawan, kode
+  transaksi), belum ada faktur pajak pengganti, belum ada tautan otomatis ke faktur pembelian.
+
+### 2.14 SmartLink Tax — e-Faktur CTAS
+
+- **Tujuan**: mengunggah faktur pajak PPN langsung ke sistem **Coretax DJP** tanpa ekspor-impor manual,
+  melalui PJAP penyedia layanan (Pajak.io) yang terhubung ke perusahaan.
+- **Data/input**: hak akses SmartLink Tax pada akun; identitas PIC dan penandatangan faktur (nama, NPWP/NIK,
+  jabatan) di Pajak.io; di Accurate: SmartLink Tax → e-Faktur CTAS (terhubung otomatis bila NPWP sama) →
+  Pengaturan → **Pihak Berwenang e-Faktur** → isi **Penandatangan Faktur** dan **Pembuat Faktur** → Simpan →
+  daftar Data Penandatangan & Pembuat Faktur; lalu faktur pajak yang akan dikirim.
+- **Proses & jurnal**: tidak ada jurnal; proses adalah alur integrasi keluar-masuk. Faktur penjualan yang
+  sudah ber-PPN dan memiliki faktur pajak (NSFP) diajukan ke Coretax melalui layanan PJAP; status
+  pengiriman/persetujuan tercatat (status faktur pajak: disetujui/ditolak Coretax).
+- **Output/laporan**: faktur pajak terunggah di Coretax; status pelaporan di dashboard Coretax.
+- **Aturan penting**: memerlukan NPWP perusahaan terdaftar PKP di Coretax; kredensial PJAP; SmartLink Tax
+  berbayar dengan biaya bervariasi sesuai jumlah dokumen dan modul pajak yang dipakai; NSFP terisi otomatis
+  saat tanda tangan elektronik oleh PJAP; harus ada minimal satu penandatangan dan pembuat faktur.
+- **Status di accurate-replica**: **BELUM** (integrasi pihak ketiga di luar inti; `menu-tree.md` punya kode
+  `accurate__company__efaktur-ctas` tanpa implementasi).
+
+### 2.15 SmartLink Tax — e-Faktur Legacy
+
+- **Tujuan**: menjembatani basis data Accurate Online dengan aplikasi **e-Filing DJP** untuk mengirim
+  faktur pajak keluar ke DJP dan menarik status faktur pajak.
+- **Data/input**: langganan aplikasi PJAP dari Accurate Store (fitur berbayar); menu SmartLink Tax →
+  e-Faktur Legacy → Hubungkan → masuk ke aplikasi PJAP.
+- **Proses & jurnal**: tidak ada jurnal; sinkronisasi daftar faktur pajak keluar dan status approval DJP;
+  metode lama memakai impor/ekspor berkas CSV/XML (lihat 2.17) untuk diproses e-Faktur.
+- **Output/laporan**: status faktur pajak tersinkron, daftar faktur pajak keluaran terkirim.
+- **Aturan penting**: tepat setelah migrasi ke Coretax, e-Faktur Legacy tidak lagi dipakai untuk
+  pelaporan fiskal; arah migrasi adalah e-Faktur CTAS. Fitur ini opsional dan berbayar.
+- **Status di accurate-replica**: **BELUM**.
+
+### 2.16 SmartLink Tax — Email Faktur Pajak
+
+- **Tujuan**: mengirimkan faktur pajak kepada pelanggan lewat email secara massal/harian setelah faktur
+  pajak diimpor.
+- **Data/input**: menu SmartLink Tax → Email Faktur Pajak; daftar faktur penjualan yang dicocokkan dengan
+  **Bukti Faktur Pajak PPN Keluaran** berdasarkan **NSFP**; pilih email pelanggan; centang baris; klik ikon
+  Email untuk kirim.
+- **Proses & jurnal**: tidak ada jurnal. Sistem memasangkan faktur penjualan (yang punya NSFP) dengan e-mail
+  pelanggan, mengirim lampiran/tautan faktur pajak; baris yang berhasil terkirim hilang dari daftar antrean.
+- **Output/laporan**: email faktur pajak terkirim; log pengiriman; antrean tersisa.
+- **Aturan penting**: hanya bisa dipakai setelah **Impor Faktur Pajak** (data faktur pajak keluaran sudah
+  masuk); pencocokan kunci adalah NSFP sehingga NSFP harus terisi benar di faktur penjualan; email harus
+  valid dan bisa dikirim dari server aplikasi/PJAP; template email diatur pengguna.
+- **Status di accurate-replica**: **BELUM**. Tidak ada pengiriman email faktur pajak maupun pencocokan NSFP.
+
+### 2.17 SPT Masa PPN / PPNBM dan ekspor e-Faktur (CSV/XML)
+
+- **Tujuan**: menyusun laporan masa PPN (Pajak Masukan, Pajak Keluaran, atau keduanya) dan menyiapkan
+  berkas ekspor yang siap diimpor ke e-Faktur/Coretax DJP, menggantikan pengetikan ulang.
+- **Data/input**: Laporan → **SPT PPN/PPN BM**; pilih **periode** (masa pajak/bulan-tahun) dan **tipe
+  pelaporan** (Masukan, Keluaran, atau Keduanya); periksa/edit transaksi pada daftar; tombol **efaktur**
+  membuka pilihan ekspor **CSV** atau **XML**; tombol **Unduh semua** untuk mengunduh seluruh berkas. Di
+  versi lama (v1): Ekspor Faktur Penjualan / Ekspor Lawan Transaksi.
+- **Proses & jurnal**: laporan meringkas baris faktur pajak keluar (DPP, PPN, NSFP, lawan, NPWP, kode
+  transaksi) dan masukan (DPP, PPN, NSFP, lawan, NPWP); pada SPT disajikan posisi kurang/lebih bayar. Ekspor
+  hanya menghasilkan berkas, tidak mengubah jurnal.
+- **Output/laporan**: SPT Masa PPN (formulir 1111 induk + lampiran A1/A2/B1/B2), berkas CSV atau XML
+  berformat impor e-Faktur/Coretax. Di Coretax skema CSV untuk PPN Masukan/Keluaran memakai kolom seperti
+  "Kode Dokumen", "Kode Transaksi", "No. Dokumen", "Tanggal", "NPWP Lawan", "Nama Lawan", "DPP", "PPN",
+  "Keterangan".
+- **Aturan penting**: setiap transaksi harus punya NSFP (keluaran) atau nomor faktur masukan yang valid;
+  PPN Keluaran dikurangi PPN Masukan; lebih bayar dapat dikompensasi ke masa berikutnya atau diminta kembali;
+  PPNBM ditambahkan sebagai pos terpisah untuk barang mewah; laporan disusun per masa pajak; transaksi yang
+  dibatalkan (VOID) tidak diikutsertakan; data harus sama antara buku besar dan SPT.
+- **Status di accurate-replica**: **SEBAGIAN**. `GET /reports/vat-return?month=YYYY-MM` menghasilkan
+  `{month, output, input, payable, detail_out[], detail_in[]}` dari `tax_invoices` POSTED; UI tab "SPT Masa
+  PPN" menampilkan tabel PPN Keluaran/Masukan + total; cetak/ekspor CSV-nya belum ada di laporan pajak (ekspor
+  CSV 13 laporan F16 belum mencakup laporan pajak). Belum ada XML, belum ada skema CSV e-Faktur,
+  belum ada PPNBM, belum ada filter tipe pelaporan (masukan/keluaran/keduanya) — laporan selalu menampilkan
+  keduanya.
+
+### 2.18 SPT PPh 21, Formulir 1721, 1721-A1, 1721-VI, bukti potong 21, dan e-PPh 2126
+
+- **Tujuan**: memotong PPh 21 atas penghasilan karyawan/penerima penghasilan (pegawai tetap, tidak tetap,
+  bukan pegawai), lalu melaporkan SPT PPh 21 serta menerbitkan bukti potong tahunan.
+- **Data/input**: Perusahaan → Karyawan: tab **Pajak Penghasilan** → centang **Dikenakan PPh 21**, isi
+  **NPWP**, **Status Pekerja** (pegawai tetap/tidak tetap), **Status PTKP** (TK/0 dsb), **bulan mulai
+  perhitungan**, gaji pokok, tunjangan. Lalu Buku Besar → **Pencatatan Gaji**: tipe pembayaran (Bulanan),
+  cabang, bulan, tanggal, jatuh tempo, rincian gaji pokok/tunjangan/potongan. Untuk SPT: Laporan →
+  **SPT PPh Ps.21**, isi NPWP, jenis SPT, periode; Laporan → **Formulir 1721** dan **Formulir 1721-A1**,
+  **Bukti Potong PPh Ps.21**.
+- **Proses & jurnal**: perhitungan:
+  - Bulanan (Jan–Nov) memakai **TER** (tarif efektif rata-rata, PP 58/2023) berdasarkan bruto bulanan dan
+    status PTKP. Contoh dari help center: gaji Rp8.000.000, iuran pensiun Rp100.000 → PPh 21
+    Rp120.000/bulan (TER Kategori A, tarif efektif 1,5%). Di Desember dilakukan perhitungan tahunan
+    (setahun: bruto − biaya jabatan 5% maks Rp6.000.000 − iuran pensiun − PTKP, tarif progresif Pasal 17
+    UU HPP), lalu dikurangi PPh 21 yang telah dipotong Jan–Nov.
+  - Pegawai tidak tetap/bukan pegawai: tarif TER atau 50% bruto × tarif Pasal 17 untuk tenaga ahli.
+  Jurnal pencatatan gaji: `Beban Gaji` D (bruto); `Utang PPh 21` K (potongan); `Kas/Bank` K (neto).
+  Contoh: bruto Rp12.500.000, PPh 21 Rp500.000 → neto Rp12.000.000. Saat setor: `Utang PPh 21` D / `Kas` K.
+- **Output/laporan**: SPT PPh 21 (induk 1721 + lampiran); **Formulir 1721-A1** (pegawai tetap, per tahun);
+  **Formulir 1721-VI** (pegawai tidak tetap); **bukti potong PPh 21**; ekspor CSV **e-PPh 2126** (format
+  impor Coretax untuk SPT/bukti potong); rekap payroll bulanan.
+- **Aturan penting**: PTKP tahunan (TK/0 Rp54.000.000, K/0 Rp58.500.000, K/1 Rp63.000.000, dst. sesuai
+  PMK 101/2016); biaya jabatan 5% maks Rp6.000.000/tahun (Rp500.000/bulan); PPh 21 dihitung atas penghasilan
+  bruto (tidak termasuk PPN); pembulatan ke rupiah penuh ke bawah pada tarif; pegawai yang mulai bekerja di
+  tengah tahun dihitung proporsional (bulan mulai perhitungan); THR/bonus diperlakukan sebagai penghasilan
+  tidak teratur (tarif tersendiri di Desember).
+- **Status di accurate-replica**: **SEBAGIAN**. Tabel `employees` (name, npwp, position, ptkp_status default
+  TK/0, base_salary, allowance, is_active) + CRUD; tabel `payrolls` (period, gross, pph21, net, bank_account,
+  journal) + `POST /payrolls` (PPh 21 = gross × rate dari master PPH21 pertama aktif, atau input manual
+  `pph21Rate` 0–100), jurnal `Beban Gaji (6100) D gross; Utang PPh (2200) K pph21; Bank K net`; `POST
+  /payrolls/:id/void`; `GET /reports/payroll-summary`. UI tab "Pajak & Payroll" (Karyawan, Payroll & PPh 21).
+  **Belum ada** perhitungan TER/progresif, PTKP/biaya jabatan, masa mulai, THR, SPT PPh 21, 1721/1721-A1/
+  1721-VI, bukti potong, e-PPh 2126, ekspor CSV.
+
+### 2.19 SPT PPh 23 & ekspor ePPh 2326 / ePPh 1771
+
+- **Tujuan**: melaporkan PPh 23 yang dipotong/dipungut dalam satu masa dan mencetak bukti potong PPh 23
+  untuk lawan transaksi, serta mengekspor berkas untuk aplikasi pelaporan.
+- **Data/input**: Laporan → **SPT PPh Ps. 23**: tab **Surat Pemberitahuan (SPT)** (pilih jenis SPT dan tanggal
+  cetak, isi informasi lain, Cetak Surat Pemberitahuan); tab **Bukti Pemotongan** (Cetak Bukti Pemotongan,
+  pilih **Bukti Potong PPh 23**). Ekspor **ePPh 2326** dan **ePPh 1771** dari menu **ePPh 2326 dan ePPh 1771**
+  (Laporan → ePPh 2326 & ePPh 1771, memilih periode lalu unduh CSV).
+- **Proses & jurnal**: SPT merekap PPh 23 yang dipotong (dari pembayaran pembelian/DP) dan dipungut/dipotong
+  pihak lain (dari penerimaan penjualan jasa bila Accurate dipakai mencatat). Jurnal PPh 23 sudah terjadi pada
+  pembayaran (lihat 2.8); SPT tidak menjurnal ulang.
+- **Output/laporan**: SPT Masa PPh 23 (formulir induk + daftar bukti potong), bukti potong PPh 23 per lawan,
+  berkas CSV ePPh 2326 (format impor bukti potong/spt masa PPh 23) dan ePPh 1771 (lampiran SPT Tahunan Badan).
+- **Aturan penting**: tarif PPh 23 2% atas bruto untuk jasa (kecuali jasa konstruksi yang diatur PPh final 4(2)),
+  15% untuk sewa dan dividen/bunga/royalti (royalti 2% untuk non-pemegang hak paten sesuai aturan saat ini),
+  4% bunga; jasa yang tidak punya NPWP dikenakan 100% lebih tinggi (tarif ×2); objek PPh 23 harus jelas kode
+  objek pajaknya; pemotong wajib menerbitkan bukti potong.
+- **Status di accurate-replica**: **BELUM**. Tidak ada rekap PPh 23, bukti potong, jurnal utang PPh 23, maupun
+  ekspor CSV ePPh 2326/1771.
+
+### 2.20 SPT PPh 15
+
+- **Tujuan**: melaporkan PPh 15 atas usaha pelayaran/penerbangan nasional (norma khusus: mis. 1,2% untuk
+  penerbangan dalam negeri, 1,8% untuk pelayaran dalam negeri sesuai tarif yang berlaku) dan menerbitkan
+  bukti potong/pungut.
+- **Data/input**: Laporan → **SPT PPh Ps. 15**; tab **Surat Pemberitahuan**: pilih bulan dan tahun beserta
+  data pelaporan, klik **Cetak Surat Pemberitahuan**; tab **Bukti Pemotongan**: pilih bulan/tahun, klik
+  **Cetak bukti pemotongan** lalu pilih jenis bukti potong PPh Ps.15.
+- **Proses & jurnal**: tidak ada jurnal khusus dari laporan; PPh 15 diakui saat penerimaan/pembayaran sesuai
+  konfigurasi masa pajak. Laporan merangkum dasar pengenaan dan tarif norma.
+- **Output/laporan**: SPT Ps.15 dan bukti potong Ps.15.
+- **Aturan penting**: PPh 15 final atas peredaran usaha penerbangan/pelayaran tertentu; bukti potong diterbitkan
+  untuk tiap transaksi; nilai PPh = tarif norma × peredaran bruto sesuai ketentuan.
+- **Status di accurate-replica**: **BELUM**.
+
+### 2.21 Laporan PPN Masukan & Keluaran (daftar laporan pajak)
+
+- **Tujuan**: menyediakan rincian transaksi pajak per masa untuk pemeriksaan/konsiliasi dengan SPT, serta
+  rekap untuk konsultan pajak.
+- **Data/input**: Laporan → kategori **Pajak**: **Daftar Laporan** (38 laporan), **SPT Masa PPN/PPNBM**,
+  **Formulir 1721**, **Formulir 1721 A1**, **Formulir SPT PPh PS.21**, **Bukti Potong PPh PS.21**,
+  **ePPh 2326 dan ePPh 1771**, **SPT PPh Ps.23**, **SPT PPh Ps.15**, **SPT PPh Ps.4(2)**; filter tanggal/period,
+  cabang, pelanggan/pemasok sesuai jenis laporan.
+- **Proses & jurnal**: laporan sifatnya read-only (tidak posting jurnal). Daftar PPN Keluaran mencakup
+  pelanggan, nomor faktur pajak, tanggal, masa pajak, DPP, PPN; Daftar PPN Masukan mencakup pemasok, nomor
+  faktur masukan, tanggal, DPP, PPN, yang bisa/tidak bisa dikreditkan.
+- **Output/laporan**: tampilan daftar, cetak, ekspor CSV/Excel. Termasuk **Rekonsiliasi PPN Lebih/Kurang
+  Bayar** (lihat 2.11).
+- **Aturan penting**: laporan pajak hanya mengikutkan dokumen berstatus sah (faktur pajak VOID tidak masuk);
+  saldo PPN di laporan harus sama dengan saldo akun pajak di neraca bila semua transaksi memakai akun pajak.
+- **Status di accurate-replica**: **SEBAGIAN**. Ada `GET /reports/vat-return?month` (rincian keluar/masuk
+  + total) dan `GET /reports/payroll-summary`; UI menampilkan tabel SPT Masa PPN (keluaran/masukan) dan
+  payroll. Belum ada Daftar PPN Masukan/Keluaran terpisah (dengan status kredit), belum masuk ekspor CSV 13
+  laporan F16, belum ada rekap 1721/23/15/4(2), belum ada filter cabang.
+
+---
+
+## 3. Ringkasan status di accurate-replica (verifikasi kode, F10/F16)
+
+| Fitur | FITUR-ACCURATE.md lama | Keadaan kode |
+|---|---|---|
+| Master Pajak (4 jenis: PPN_OUT, PPN_IN, PPH21, PPH23) | BELUM | **SEBAGIAN** — CRUD + auto-seed + UI; belum akun penjualan/pembelian terpisah |
+| Data pajak perusahaan / Preferensi | BELUM (settings: npwp, tax_enabled, tax_rate) | **SEBAGIAN** — hanya npwp, tax_enabled, tax_rate; tanpa KLU/NITKU/DPP 11-12 |
+| PPN 12% / DPP 11/12 | BELUM | **BELUM** — tarif PPN bebas di settings tapi PPN faktur diisi manual |
+| Pajak faktur penjualan/pembelian | BELUM | **SEBAGIAN** — `taxAmount` manual, jurnal PPN 2110/1150, sisa piutang/utang ikut PPN |
+| Pajak uang muka & PPh 23 potong | BELUM | **BELUM** (DP ada `tax_amount`, tanpa PPh 23) |
+| Retur + PPN | BELUM | **SEBAGIAN** — retur penjualan/pembelian ada, `taxAmount`, jurnal balik PPN |
+| Faktur pajak keluaran/masukan (NSFP) | BELUM | **SEBAGIAN** — `tax_invoice_serials`, `tax_invoices` OUT/IN, void; nomor `PREFIX-YYYY-NNNNNNNN`; tanpa format Coretax/Legacy |
+| e-Faktur CTAS / Legacy | BELUM | **BELUM** |
+| Email Faktur Pajak | BELUM | **BELUM** |
+| SPT Masa PPN + ekspor CSV/XML | BELUM | **SEBAGIAN** — `reports/vat-return`, tanpa ekspor CSV/XML, tanpa PPNBM |
+| Rekonsiliasi PPN lebih/kurang bayar | BELUM | **SEBAGIAN** — `payable = output − input` dari faktur pajak, bukan dari GL |
+| Pencatatan gaji + PPh 21 | BELUM | **SEBAGIAN** — karyawan + payroll, tarif % sederhana, tanpa TER/PTKP SB |
+| SPT PPh 21 / 1721 / 1721-A1 / 1721-VI / bukti potong / e-PPh 2126 | BELUM | **BELUM** |
+| SPT PPh 23 / 15 / ePPh 2326 / 1771 | BELUM | **BELUM** |
+| PPh Final UMKM 0,5%, PPh 22, PPh 26, PPh 4(2) | BELUM | **BELUM** |
+
+Catatan: `docs/FITUR-ACCURATE.md` perlu diperbarui agar status Pajak/Pencatatan Gaji/SmartLink tidak lagi
+ditulis "BELUM" secara seragam; dokumen ini tidak mengubah file itu (hanya `docs/source/riset-pajak.md`).
+
+---
+
+## 4. Celah implementasi yang paling berdampak (usulan lanjutan, ringkas)
+
+1. Hubungkan master `taxes` ke transaksi: PPN faktur dihitung dari tarif/basis DPP, bukan `taxAmount` manual;
+   tambah jenis `PPH22`, `PPH26`, `PPH15`, `PPH42`, `PPH_FINAL_UMKM` dan akun perkiraan penjualan vs pembelian.
+2. Tambah `dpp_rate`/opsi DPP 11/12 di settings dan format NSFP (16/17 digit) pada `tax_invoice_serials`.
+3. PPh 23 item-level pada barang/jasa + potongan otomatis pada penerimaan/pembayaran + tabel bukti potong.
+4. Ekspor CSV/XML SPT Masa PPN (skema kolom e-Faktur/Coretax) dan Daftar PPN Masukan/Keluaran; rekap
+   1721/23/15/4(2); masuk ke ekspor CSV laporan.
+5. PPh 21: TER bulanan, perhitungan tahunan Desember, PTKP/biaya jabatan, 1721-A1/1721-VI, e-PPh 2126.
+
+---
+
+## 5. Daftar URL sumber yang benar-benar diakses
+
+Halaman yang dibaca isinya lewat `web_extract` (24 Des 2026):
+
+1. https://help.accurate.id/product/smartlink-tax/
+2. https://help.accurate.id/product/accurate-online/fitur-aol/smartlink-tax/e-faktur-ctas/efaktur-ctas/
+3. https://help.accurate.id/product/accurate-online/fitur-aol/smartlink-tax/e-faktur-legacy/efaktur-legacy/
+4. https://help.accurate.id/product/accurate-online/fitur-aol/smartlink-tax/email-faktur-pajak/email-faktur/
+5. https://help.accurate.id/product/accurate-online/fitur-aol/tutorial-penyesuaian-tarif-ppn/
+6. https://help.accurate.id/product/accurate-online/fitur-aol/laporan/spt-masa-ppn-ppnbm/cara-membuat-SPT-masa-PPN-PPNbm/
+7. https://help.accurate.id/product/accurate-online/fitur-aol/perusahaan/pajak/cara-menambahkan-data-pajak/
+8. https://help.accurate.id/product/accurate-online/fitur-aol/perusahaan/pajak/ (halaman kategori Pajak)
+9. https://help.accurate.id/product/accurate-online/fitur-aol/pengaturan/preferensi/cara-isi-data-pajak-perusahaan/
+10. https://help.accurate.id/product/accurate-online/fitur-aol/penjualan/faktur-penjualan/ppn-biaya-lainnya/
+11. https://help.accurate.id/product/accurate-online/fitur-aol/penjualan/mencatat-uang-muka-pph23/
+12. https://help.accurate.id/product/accurate-online/fitur-aol/penjualan/retur-penjualan/mengenal-fitur-retur-penjualan/
+13. https://help.accurate.id/product/accurate-online/fitur-aol/laporan/spt-pph-ps23/membuat-SPT-Ps.23/
+14. https://help.accurate.id/product/spt-pph-ps23/
+15. https://help.accurate.id/product/accurate-online/fitur-aol/laporan/spt-pph-ps15/membuat-SPT-Ps.15/
+16. https://help.accurate.id/product/accurate-online/accurate-insight/pph23-jasa/
+17. https://help.accurate.id/product/accurate-online/fitur-aol/laporan/bukti-potong-pph-ps21/bukti-potong-pph21/
+18. https://help.accurate.id/product/accurate-online/fitur-aol/laporan/laporan-spt-pph-ps21/cara-membuat-spt-pph-21/
+19. https://help.accurate.id/product/accurate-online/fitur-aol/laporan/epph-2326-1771/ekspor-epph-2326-1771/
+20. https://help.accurate.id/product/accurate-online/fitur-aol/perusahaan/karyawan/pph21-tidak-tetap/
+21. https://help.accurate.id/product/accurate-online/fitur-aol/buku-besar/pencatatan-gaji/catat-gaji-pph21-spt/
+22. https://help.accurate.id/product/accurate-online/fitur-aol/buku-besar/pencatatan-gaji/mencatat-beban-gaji-pph21/
+23. https://help.accurate.id/product/accurate-online/fitur-aol/buku-besar/pencatatan-gaji/catat-pph21-karyawan-tengah-tahun/
+24. https://help.accurate.id/product/accurate-online/fitur-aol/pengaturan/penomoran/cara-membuat-penomoran-otomatis/
+25. https://help.accurate.id/product/accurate-online/accurate-insight/mencatat-pph-final/
+26. https://help.accurate.id/product/accurate-online/accurate-insight/pajak-marketplace/
+27. https://help.accurate.id/product/accurate-online/accurate-insight/kurang-lebih-bayar-ppn/
+28. https://help.accurate.id/product/accurate-online/accurate-insight/mencatat-ppn-masukan/
+29. https://help.accurate.id/product/tags/fitur-lanjutan/
+30. https://help.accurate.id/product/laporan/
+31. https://accurate.id/ekonomi-keuangan/kode-faktur-pajak-di-coretax/
+32. https://accurate.id/ekonomi-keuangan/nsfp/
+33. https://accurate.id/ekonomi-keuangan/pajak-perusahaan/
+34. https://accurate.id/online/fitur/smartlink-tax/
+35. https://www.pajak.go.id/id/berita/kpp-bojonagara-sosialisasikan-tata-cara-pemberian-nomor-seri-faktur
+
+URL yang dicoba tetapi gagal: `https://help.accurate.id/product/accurate-online/fitur-aol/laporan/cara-membuat-SPT-Ps.23-dan-pemotongan/`
+(404). Sumber pendukung penomoran pajak (hanya lewat hasil pencarian, bukan pembacaan penuh):
+`account.co.id/pengaturan-penomoran-pajak-accurate-online/`, `tutorial.szetoaccurate.com`, `triwibowo.id`,
+`trainingaccurate.com`, `pembukuanku.id`, `penjualanonline.id/penomoran-faktur-pajak/`.
