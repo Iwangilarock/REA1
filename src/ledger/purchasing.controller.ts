@@ -3,6 +3,8 @@ import type { Request } from "express";
 import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
+import { LedgerError } from "../ledger.js";
+import { createApprovalRequest, needsApproval } from "./approval.service.js";
 import {
   confirmPurchaseOrder,
   createGoodsReceipt,
@@ -41,6 +43,12 @@ export class PurchasingController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "purchasing");
     requireWrite(ctx);
+    if (!body?.date || !body.lines || (!body.supplierName && !body.contactId)) {
+      throw new LedgerError("date and supplierName required", 400);
+    }
+    if (await needsApproval(db, ctx, "purchase_order")) {
+      return createApprovalRequest(db, ctx, body, "purchase_order");
+    }
     return createPurchaseOrder(db, ctx, body);
   }
 
@@ -126,7 +134,8 @@ export class PurchasingController {
     @Body()
     body: {
       date: string;
-      supplierName: string;
+      supplierName?: string;
+      contactId?: string;
       poId?: string;
       taxAmount?: string | number;
       memo?: string;
@@ -136,6 +145,12 @@ export class PurchasingController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "purchasing");
     requireWrite(ctx);
+    if (!body?.date || !body.lines || (!body.supplierName && !body.contactId)) {
+      throw new LedgerError("date and supplierName required", 400);
+    }
+    if (await needsApproval(db, ctx, "purchase_invoice")) {
+      return createApprovalRequest(db, ctx, body, "purchase_invoice");
+    }
     return createPurchaseInvoice(db, ctx, body);
   }
 

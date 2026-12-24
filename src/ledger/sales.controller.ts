@@ -3,6 +3,8 @@ import type { Request } from "express";
 import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
+import { LedgerError } from "../ledger.js";
+import { createApprovalRequest, needsApproval } from "./approval.service.js";
 import {
   confirmSalesOrder,
   createDelivery,
@@ -41,6 +43,12 @@ export class SalesController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "sales");
     requireWrite(ctx);
+    if (!body?.date || !body.lines || (!body.customerName && !body.contactId)) {
+      throw new LedgerError("date and customerName required", 400);
+    }
+    if (await needsApproval(db, ctx, "sales_order")) {
+      return createApprovalRequest(db, ctx, body, "sales_order");
+    }
     return createSalesOrder(db, ctx, body);
   }
 
@@ -139,6 +147,12 @@ export class SalesController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "sales");
     requireWrite(ctx);
+    if (!body?.date || !body.lines || (!body.customerName && !body.contactId)) {
+      throw new LedgerError("date and customerName required", 400);
+    }
+    if (await needsApproval(db, ctx, "sales_invoice")) {
+      return createApprovalRequest(db, ctx, body, "sales_invoice");
+    }
     return createSalesInvoice(db, ctx, body);
   }
 

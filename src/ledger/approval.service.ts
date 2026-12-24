@@ -3,8 +3,37 @@ import type { Queryable } from "../db.js";
 import type { AuthContext } from "../auth/auth.service.js";
 import { audit, LedgerError, postJournal, type JournalLineInput } from "../ledger.js";
 import { requireAdmin } from "./access.service.js";
+import { createSalesInvoice, createSalesOrder } from "./sales.service.js";
+import { createPurchaseInvoice, createPurchaseOrder } from "./purchasing.service.js";
 
 export const APPROVAL_STATUSES = ["PENDING", "APPROVED", "REJECTED"];
+
+export const APPROVAL_ENTITY_TYPES = [
+  "journal",
+  "sales_order",
+  "sales_invoice",
+  "purchase_order",
+  "purchase_invoice",
+] as const;
+export type ApprovalEntityType = (typeof APPROVAL_ENTITY_TYPES)[number];
+
+const DEFAULT_ENTITY_TYPES: ApprovalEntityType[] = ["journal"];
+
+function parseEntityTypes(value: unknown): ApprovalEntityType[] {
+  let arr: unknown = value;
+  if (typeof arr === "string") {
+    try {
+      arr = JSON.parse(arr);
+    } catch {
+      arr = null;
+    }
+  }
+  if (!Array.isArray(arr)) return [...DEFAULT_ENTITY_TYPES];
+  const out = arr
+    .map(String)
+    .filter((t): t is ApprovalEntityType => (APPROVAL_ENTITY_TYPES as readonly string[]).includes(t));
+  return [...new Set(out)];
+}
 
 export interface ApprovalJournalPayload {
   date: string;
@@ -64,14 +93,21 @@ async function getApprovalRow(db: Queryable, companyId: string, id: string): Pro
 }
 
 export async function getApprovalSetting(db: Queryable, companyId: string) {
-  const r = await db.query<{ company_id: string; enabled: boolean; updated_at: string | Date }>(
-    `SELECT company_id, enabled, updated_at FROM approval_settings WHERE company_id = $1`,
+  const r = await db.query<{
+    company_id: string;
+    enabled: boolean;
+    entity_types: unknown;
+    updated_at: string | Date;
+  }>(
+    `SELECT company_id, enabled, entity_types, updated_at FROM approval_settings WHERE company_id = $1`,
     [companyId],
   );
   const row = r.rows[0];
   return {
     companyId,
     enabled: row ? Boolean(row.enabled) : false,
+    entityTypes: row ? parseEntityTypes(row.entity_types) : [...DEFAULT_ENTITY_TYPES],
+    availableEntityTypes: [...APPROVAL_ENTITY_TYPES],
     updatedAt: row?.updated_at ?? null,
   };
 }
@@ -79,16 +115,27 @@ export async function getApprovalSetting(db: Queryable, companyId: string) {
 export async function updateApprovalSetting(
   db: Queryable,
   ctx: AuthContext,
-  body: { enabled?: boolean },
+  body: { enabled?: boolean; entityTypes?: unknown },
 ) {
   requireAdmin(ctx);
   if (typeof body?.enabled !== "boolean") throw new LedgerError("enabled boolean required", 400);
+  const current = await getApprovalSetting(db, ctx.companyId);
+  let entityTypes = current.entityTypes;
+  if (body.entityTypes !== undefined) {
+    if (!Array.isArray(body.entityTypes)) throw new LedgerError("entityTypes array required", 400);
+    for (const raw of body.entityTypes) {
+      if (!(APPROVAL_ENTITY_TYPES as readonly string[]).includes(String(raw))) {
+        throw new LedgerError(`Unknown entityType: ${String(raw)}`, 400);
+      }
+    }
+    entityTypes = [...new Set(body.entityTypes.map(String))] as ApprovalEntityType[];
+  }
   await db.query(
-    `INSERT INTO approval_settings (company_id, enabled, updated_at)
-     VALUES ($1,$2,now())
+    `INSERT INTO approval_settings (company_id, enabled, entity_types, updated_at)
+     VALUES ($1,$2,$3::jsonb,now())
      ON CONFLICT (company_id)
-     DO UPDATE SET enabled = EXCLUDED.enabled, updated_at = now()`,
-    [ctx.companyId, body.enabled],
+     DO UPDATE SET enabled = EXCLUDED.enabled, entity_types = EXCLUDED.entity_types, updated_at = now()`,
+    [ctx.companyId, body.enabled, JSON.stringify(entityTypes)],
   );
   await audit(db, {
     companyId: ctx.companyId,
@@ -96,37 +143,42 @@ export async function updateApprovalSetting(
     action: "UPDATE",
     entity: "approval_setting",
     entityId: ctx.companyId,
-    detail: { enabled: body.enabled },
+    detail: { enabled: body.enabled, entityTypes },
   });
   return getApprovalSetting(db, ctx.companyId);
 }
 
-// ponytail: only journal creation (POST /journals) is gated by approvals in F22.
-export async function needsApproval(db: Queryable, ctx: AuthContext): Promise<boolean> {
+export async function needsApproval(
+  db: Queryable,
+  ctx: AuthContext,
+  entityType: ApprovalEntityType = "journal",
+): Promise<boolean> {
   if (ctx.role !== "OPERATOR") return false;
   const setting = await getApprovalSetting(db, ctx.companyId);
-  return setting.enabled;
+  return setting.enabled && setting.entityTypes.includes(entityType);
 }
 
 export async function createApprovalRequest(
   db: Queryable,
   ctx: AuthContext,
-  payload: ApprovalJournalPayload,
+  payload: unknown,
+  entityType: ApprovalEntityType = "journal",
 ) {
   const id = randomUUID();
   await db.query(
     `INSERT INTO approval_requests
        (id, company_id, entity_type, entity_id, payload, status, requested_by, requested_by_email)
-     VALUES ($1,$2,'journal',NULL,$3,'PENDING',$4,$5)`,
-    [id, ctx.companyId, JSON.stringify(payload), ctx.userId, ctx.email],
+     VALUES ($1,$2,$3,NULL,$4,'PENDING',$5,$6)`,
+    [id, ctx.companyId, entityType, JSON.stringify(payload), ctx.userId, ctx.email],
   );
+  const p = (payload ?? {}) as { date?: string };
   await audit(db, {
     companyId: ctx.companyId,
     userId: ctx.userId,
     action: "REQUEST",
     entity: "approval_request",
     entityId: id,
-    detail: { entityType: "journal", date: payload.date },
+    detail: { entityType, date: p.date },
   });
   return { approvalId: id, status: "PENDING" as const };
 }
@@ -171,26 +223,64 @@ async function approveRow(
   if (row.status !== "PENDING") {
     throw new LedgerError("Approval request is not pending", 409);
   }
-  const payload = (
-    typeof row.payload === "string" ? JSON.parse(row.payload) : row.payload
-  ) as ApprovalJournalPayload;
-  if (!payload || !payload.date || !Array.isArray(payload.lines)) {
+  const payload = (typeof row.payload === "string" ? JSON.parse(row.payload) : row.payload) as Record<
+    string,
+    unknown
+  >;
+  if (!payload || typeof payload !== "object") {
     throw new LedgerError("Invalid approval payload", 400);
   }
-  const journal = await postJournal(db, {
-    companyId: row.company_id,
-    date: payload.date,
-    memo: payload.memo,
-    source: payload.source ?? "JV",
-    userId: row.requested_by,
-    lines: payload.lines,
-  });
+  const actor = { companyId: row.company_id, userId: row.requested_by ?? ctx.userId };
+  let entityId: string;
+  let journalId: string | null = null;
+  switch (row.entity_type) {
+    case "journal": {
+      if (!payload.date || !Array.isArray(payload.lines)) {
+        throw new LedgerError("Invalid approval payload", 400);
+      }
+      const journal = await postJournal(db, {
+        companyId: row.company_id,
+        date: String(payload.date),
+        memo: payload.memo as string | undefined,
+        source: (payload.source as string | undefined) ?? "JV",
+        userId: row.requested_by,
+        lines: payload.lines as JournalLineInput[],
+      });
+      entityId = journal.id;
+      journalId = journal.id;
+      break;
+    }
+    case "sales_order": {
+      const doc = await createSalesOrder(db, actor, payload as never);
+      entityId = doc.id;
+      break;
+    }
+    case "sales_invoice": {
+      const doc = await createSalesInvoice(db, actor, payload as never);
+      entityId = doc.id;
+      journalId = doc.journalId;
+      break;
+    }
+    case "purchase_order": {
+      const doc = await createPurchaseOrder(db, actor, payload as never);
+      entityId = doc.id;
+      break;
+    }
+    case "purchase_invoice": {
+      const doc = await createPurchaseInvoice(db, actor, payload as never);
+      entityId = doc.id;
+      journalId = doc.journalId;
+      break;
+    }
+    default:
+      throw new LedgerError(`Unsupported approval entity type: ${row.entity_type}`, 400);
+  }
   await db.query(
     `UPDATE approval_requests
-        SET status = 'APPROVED', journal_id = $1, decided_by = $2, decided_by_email = $3,
-            decided_at = now(), decision_note = $4
-      WHERE id = $5 AND company_id = $6`,
-    [journal.id, ctx.userId, ctx.email, note, row.id, row.company_id],
+        SET status = 'APPROVED', entity_id = $1, journal_id = $2, decided_by = $3, decided_by_email = $4,
+            decided_at = now(), decision_note = $5
+      WHERE id = $6 AND company_id = $7`,
+    [entityId, journalId, ctx.userId, ctx.email, note, row.id, row.company_id],
   );
   await audit(db, {
     companyId: row.company_id,
@@ -198,7 +288,7 @@ async function approveRow(
     action: "APPROVE",
     entity: "approval_request",
     entityId: row.id,
-    detail: { journalId: journal.id, number: journal.number },
+    detail: { entityType: row.entity_type, entityId, journalId },
   });
   return approvalJson(await getApprovalRow(db, row.company_id, row.id));
 }

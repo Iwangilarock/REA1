@@ -78,13 +78,18 @@ export class LedgerController {
     }
     await assertBranchAllowed(db, ctx, lines.map((l) => l.branchId));
     await assertWithinBudget(db, ctx, body.date, lines);
-    if (await needsApproval(db, ctx)) {
-      return createApprovalRequest(db, ctx, {
-        date: body.date,
-        memo: body.memo,
-        source: body.source ?? "JV",
-        lines,
-      });
+    if (await needsApproval(db, ctx, "journal")) {
+      return createApprovalRequest(
+        db,
+        ctx,
+        {
+          date: body.date,
+          memo: body.memo,
+          source: body.source ?? "JV",
+          lines,
+        },
+        "journal",
+      );
     }
     const res = await postJournal(db, {
       companyId: ctx.companyId,

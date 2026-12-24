@@ -1200,14 +1200,22 @@
           <p id="dimUsrMsg" class="msg"></p>
           <table><thead><tr><th>Email</th><th>Peran</th><th>Grup</th><th>Cabang</th><th></th></tr></thead><tbody id="dimUsrBody"></tbody></table>
 
-          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Persetujuan (Approval) Jurnal</h3>
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Persetujuan (Approval) Jurnal &amp; Transaksi</h3>
           <div class="row" style="margin-bottom:8px">
-            <label><input id="dimAppEnabled" type="checkbox" /> Aktifkan persetujuan jurnal untuk operator</label>
+            <label><input id="dimAppEnabled" type="checkbox" /> Aktifkan persetujuan untuk operator</label>
             <button id="dimAppSave">Simpan</button>
             <label>Status<select id="dimAppFilter"><option value="">Semua</option><option value="PENDING">PENDING</option><option value="APPROVED">APPROVED</option><option value="REJECTED">REJECTED</option></select></label>
             <button id="dimAppLoad" class="ghost">Muat</button>
             <label>Catatan<input id="dimAppNote" /></label>
             <button id="dimAppBatch" class="ghost">Setujui Terpilih</button>
+          </div>
+          <div class="row" id="dimAppTypes" style="margin-bottom:8px">
+            <span style="font-size:12px;color:var(--mut)">Jenis transaksi yang butuh persetujuan:</span>
+            <label><input type="checkbox" data-app-type="journal" /> Jurnal</label>
+            <label><input type="checkbox" data-app-type="sales_order" /> Pesanan Penjualan</label>
+            <label><input type="checkbox" data-app-type="sales_invoice" /> Faktur Penjualan</label>
+            <label><input type="checkbox" data-app-type="purchase_order" /> Pesanan Pembelian</label>
+            <label><input type="checkbox" data-app-type="purchase_invoice" /> Faktur Pembelian</label>
           </div>
           <p id="dimAppMsg" class="msg"></p>
           <table><thead><tr><th></th><th>Tanggal</th><th>Pemohon</th><th>Status</th><th>Memo</th><th>Diputus</th><th>Catatan</th><th></th></tr></thead><tbody id="dimAppBody"></tbody></table>
@@ -3748,6 +3756,8 @@
         try {
           const st = await api("/approval-setting");
           $("dimAppEnabled").checked = !!st.enabled;
+          const chosen = new Set(st.entityTypes || ["journal"]);
+          $("dimAppTypes").querySelectorAll("[data-app-type]").forEach((b) => { b.checked = chosen.has(b.dataset.appType); });
           const q = $("dimAppFilter").value ? `?status=${encodeURIComponent($("dimAppFilter").value)}` : "";
           const r = await api("/approvals" + q);
           $("dimAppBody").innerHTML = (r.data || []).map((x) => {
@@ -3770,8 +3780,10 @@
       }
       $("dimAppSave").onclick = async () => {
         try {
-          const r = await api("/approval-setting", { method: "PUT", body: JSON.stringify({ enabled: $("dimAppEnabled").checked }) });
-          setMsg("dimAppMsg", `Persetujuan ${r.enabled ? "AKTIF" : "NONAKTIF"}`, "ok");
+          const entityTypes = [...$("dimAppTypes").querySelectorAll("[data-app-type]")].filter((b) => b.checked).map((b) => b.dataset.appType);
+          if (!entityTypes.length) { setMsg("dimAppMsg", "Pilih minimal satu jenis transaksi", "err"); return; }
+          const r = await api("/approval-setting", { method: "PUT", body: JSON.stringify({ enabled: $("dimAppEnabled").checked, entityTypes }) });
+          setMsg("dimAppMsg", `Persetujuan ${r.enabled ? "AKTIF" : "NONAKTIF"} · ${(r.entityTypes || []).join(", ")}`, "ok");
         } catch (e) { setMsg("dimAppMsg", e.message, "err"); }
       };
       $("dimAppLoad").onclick = () => loadDimApproval();
