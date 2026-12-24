@@ -202,6 +202,7 @@ export const DEFAULT_COA: { code: string; name: string; type: AccountType }[] = 
   { code: "4100", name: "Pendapatan Penjualan", type: "REVENUE" },
   { code: "4200", name: "Pendapatan Lain", type: "REVENUE" },
   { code: "5100", name: "Harga Pokok Penjualan", type: "EXPENSE" },
+  { code: "5990", name: "Selisih Persediaan", type: "EXPENSE" },
   { code: "6100", name: "Beban Gaji", type: "EXPENSE" },
   { code: "6200", name: "Beban Sewa", type: "EXPENSE" },
   { code: "6300", name: "Beban Penyusutan", type: "EXPENSE" },

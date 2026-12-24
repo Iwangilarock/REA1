@@ -1,6 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal } from "../ledger.js";
+import {
+  deleteMovementsByRef,
+  divAmount,
+  getStockState,
+  insertItemMovement,
+  resolveItemId,
+  resolveWarehouseId,
+} from "./inventory.service.js";
 
 const SCALE = 10000n;
 
@@ -50,16 +58,20 @@ export interface SalesLineInput {
   description: string;
   qty: string | number;
   unitPrice: string | number;
+  itemId?: string;
 }
 
-function normalizeLines(lines: SalesLineInput[] | undefined): { description: string; qty: bigint; unitPrice: bigint; amount: bigint }[] {
+function normalizeLines(lines: SalesLineInput[] | undefined): {
+  description: string; qty: bigint; unitPrice: bigint; amount: bigint; itemId: string | null;
+}[] {
   if (!Array.isArray(lines) || lines.length === 0) throw new LedgerError("lines required", 400);
   return lines.map((l, i) => {
     if (!l) throw new LedgerError(`line ${i + 1} invalid`, 400);
     const qty = positive(l.qty, "qty");
     const unitPrice = positive(l.unitPrice, "unitPrice");
     const amount = mulAmount(qty, unitPrice);
-    return { description: String(l.description ?? ""), qty, unitPrice, amount };
+    const itemId = typeof l.itemId === "string" && l.itemId ? l.itemId : null;
+    return { description: String(l.description ?? ""), qty, unitPrice, amount, itemId };
   });
 }
 
@@ -80,9 +92,9 @@ async function getSoRow(db: Queryable, companyId: string, id: string) {
 
 async function getSoLines(db: Queryable, companyId: string, soId: string) {
   const r = await db.query<{
-    id: string; so_id: string; description: string; qty: string; unit_price: string; amount: string;
+    id: string; so_id: string; description: string; qty: string; unit_price: string; amount: string; item_id: string | null;
   }>(
-    `SELECT id, so_id, description, qty, unit_price, amount
+    `SELECT id, so_id, description, qty, unit_price, amount, item_id
        FROM sales_order_lines WHERE so_id = $1 AND company_id = $2 ORDER BY id`,
     [soId, companyId],
   );
@@ -96,6 +108,7 @@ export async function createSalesOrder(
 ) {
   if (!body?.date || !body?.customerName) throw new LedgerError("date and customerName required", 400);
   const lines = normalizeLines(body.lines);
+  for (const l of lines) l.itemId = await resolveItemId(db, ctx.companyId, l.itemId);
   const total = lines.reduce((acc, l) => acc + l.amount, 0n);
   const number = await nextNumber(db, ctx.companyId, "SO", "sales_orders");
   const id = randomUUID();
@@ -106,9 +119,9 @@ export async function createSalesOrder(
   );
   for (const l of lines) {
     await db.query(
-      `INSERT INTO sales_order_lines (id, company_id, so_id, description, qty, unit_price, amount)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-      [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount)],
+      `INSERT INTO sales_order_lines (id, company_id, so_id, description, qty, unit_price, amount, item_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount), l.itemId],
     );
   }
   await audit(db, {
@@ -195,13 +208,14 @@ export async function updateSalesOrder(
   let total = dec(so.total);
   if (body.lines !== undefined) {
     const lines = normalizeLines(body.lines);
+    for (const l of lines) l.itemId = await resolveItemId(db, ctx.companyId, l.itemId);
     total = lines.reduce((acc, l) => acc + l.amount, 0n);
     await db.query(`DELETE FROM sales_order_lines WHERE so_id = $1 AND company_id = $2`, [id, ctx.companyId]);
     for (const l of lines) {
       await db.query(
-        `INSERT INTO sales_order_lines (id, company_id, so_id, description, qty, unit_price, amount)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-        [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount)],
+        `INSERT INTO sales_order_lines (id, company_id, so_id, description, qty, unit_price, amount, item_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount), l.itemId],
       );
     }
   }
@@ -274,7 +288,8 @@ export async function createDelivery(
     soId: string;
     date: string;
     memo?: string;
-    lines: { soLineId: string; qty: string | number }[];
+    warehouseId?: string;
+    lines: { soLineId: string; qty: string | number; warehouseId?: string }[];
   },
 ) {
   if (!body?.soId || !body?.date) throw new LedgerError("soId and date required", 400);
@@ -284,15 +299,20 @@ export async function createDelivery(
 
   const prepared: {
     soLineId: string; description: string; qty: bigint; unitPrice: bigint; amount: bigint;
+    itemId: string | null; warehouseId: string | null; costUnit: bigint; costAmount: bigint;
   }[] = [];
+  const stockCache = new Map<string, { qty: bigint; value: bigint }>();
 
   for (const l of body.lines) {
     if (!l?.soLineId) throw new LedgerError("soLineId required per line", 400);
     const pl = await db.query<{
       id: string; description: string; qty: string; unit_price: string;
+      item_id: string | null; item_code: string | null;
     }>(
-      `SELECT id, description, qty, unit_price FROM sales_order_lines
-        WHERE id = $1 AND so_id = $2 AND company_id = $3`,
+      `SELECT sol.id, sol.description, sol.qty, sol.unit_price, sol.item_id, i.code AS item_code
+         FROM sales_order_lines sol
+         LEFT JOIN items i ON i.id = sol.item_id
+        WHERE sol.id = $1 AND sol.so_id = $2 AND sol.company_id = $3`,
       [l.soLineId, body.soId, ctx.companyId],
     );
     const soLine = pl.rows[0];
@@ -305,33 +325,68 @@ export async function createDelivery(
       throw new LedgerError("Delivery quantity exceeds remaining SO quantity", 400);
     }
     const unitPrice = dec(soLine.unit_price);
+    let itemId: string | null = null;
+    let warehouseId: string | null = null;
+    let costUnit = 0n;
+    let costAmount = 0n;
+    if (soLine.item_id) {
+      itemId = soLine.item_id;
+      warehouseId = await resolveWarehouseId(db, ctx.companyId, l.warehouseId ?? body.warehouseId);
+      const key = `${itemId}:${warehouseId}`;
+      let st = stockCache.get(key);
+      if (!st) {
+        const cur = await getStockState(db, ctx.companyId, itemId, warehouseId);
+        st = { qty: cur.qty, value: cur.value };
+      }
+      if (qty > st.qty) {
+        throw new LedgerError(
+          `Insufficient stock for item ${soLine.item_code ?? soLine.description}; available ${fmt(st.qty)}, requested ${fmt(qty)}`,
+          400,
+        );
+      }
+      costUnit = st.qty > 0n ? divAmount(st.value, st.qty) : 0n;
+      costAmount = mulAmount(qty, costUnit);
+      st.qty -= qty;
+      st.value -= costAmount;
+      stockCache.set(key, st);
+    }
     prepared.push({
       soLineId: soLine.id,
       description: soLine.description,
       qty,
       unitPrice,
       amount: mulAmount(qty, unitPrice),
+      itemId,
+      warehouseId,
+      costUnit,
+      costAmount,
     });
   }
 
   const total = prepared.reduce((acc, l) => acc + l.amount, 0n);
   if (total <= 0n) throw new LedgerError("Delivery total must be greater than 0", 400);
+  const totalHpp = prepared.reduce((acc, l) => acc + l.costAmount, 0n);
 
   const number = await nextNumber(db, ctx.companyId, "DO", "deliveries");
   const accruedAccount = await accountIdByCode(db, ctx.companyId, "1190");
   const revenueAccount = await accountIdByCode(db, ctx.companyId, "4100");
-
-  // TODO(F5): add HPP/COGS entry (Dr 5100 / Cr 1300) once persediaan & average cost exist.
+  const journalLines: { accountId: string; debit?: string; credit?: string }[] = [
+    { accountId: accruedAccount, debit: fmt(total) },
+    { accountId: revenueAccount, credit: fmt(total) },
+  ];
+  if (totalHpp > 0n) {
+    const cogsAccount = await accountIdByCode(db, ctx.companyId, "5100");
+    const invAccount = await accountIdByCode(db, ctx.companyId, "1300");
+    journalLines.push({ accountId: cogsAccount, debit: fmt(totalHpp) });
+    journalLines.push({ accountId: invAccount, credit: fmt(totalHpp) });
+  }
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
     date: body.date,
     memo: body.memo ?? `Pengiriman penjualan ${number}`,
     source: "DO",
     userId: ctx.userId,
-    lines: [
-      { accountId: accruedAccount, debit: fmt(total) },
-      { accountId: revenueAccount, credit: fmt(total) },
-    ],
+    lines: journalLines,
   });
 
   const id = randomUUID();
@@ -350,6 +405,22 @@ export async function createDelivery(
         fmt(l.qty), fmt(l.unitPrice), fmt(l.amount),
       ],
     );
+    if (l.itemId && l.warehouseId) {
+      await insertItemMovement(db, {
+        companyId: ctx.companyId,
+        itemId: l.itemId,
+        warehouseId: l.warehouseId,
+        type: "OUT",
+        date: body.date,
+        qty: l.qty,
+        unitCost: l.costUnit,
+        amount: l.costAmount,
+        refType: "DO",
+        refId: id,
+        journalId: journal.id,
+        memo: body.memo ?? `Pengiriman ${number}`,
+      });
+    }
   }
   await audit(db, {
     companyId: ctx.companyId,
@@ -421,6 +492,7 @@ export async function voidDelivery(
     `UPDATE deliveries SET status = 'VOID' WHERE id = $1 AND company_id = $2`,
     [id, ctx.companyId],
   );
+  await deleteMovementsByRef(db, ctx.companyId, "DO", id);
   await audit(db, {
     companyId: ctx.companyId,
     userId: ctx.userId,
