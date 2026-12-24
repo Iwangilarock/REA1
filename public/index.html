@@ -79,6 +79,7 @@
           <button data-tab="dp">DP &amp; Retur</button>
           <button data-tab="lain">Lain-lain</button>
           <button data-tab="master">Master &amp; Akrual</button>
+          <button data-tab="recurring">Berulang &amp; Tutup Buku</button>
         </div>
 
         <section id="tab-coa" class="card">
@@ -1064,6 +1065,52 @@
           </div>
         </section>
 
+        <section id="tab-recurring" class="card hidden">
+          <h3 style="font-size:14px;color:var(--mut)">Penomoran Fleksibel</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Prefix<input id="numPrefix" placeholder="INV" maxlength="10" /></label>
+            <label>Nama<input id="numName" placeholder="Faktur Penjualan" /></label>
+            <label>Pola<input id="numPattern" placeholder="INV/{YYYY}{MM}/{SEQ:4}" style="min-width:240px" /></label>
+            <label>Reset<select id="numReset"><option value="YEARLY">Tahunan</option><option value="MONTHLY">Bulanan</option><option value="NONE">Tidak pernah</option></select></label>
+            <button id="numSave">Simpan Format</button>
+            <button id="numPreview" class="ghost">Preview</button>
+          </div>
+          <p class="msg">Token: <code>{PREFIX}</code> <code>{YYYY}</code> <code>{YY}</code> <code>{MM}</code> <code>{DD}</code> <code>{ROMAN}</code> <code>{SEQ}</code> <code>{SEQ:4}</code></p>
+          <p id="numMsg" class="msg"></p>
+          <table><thead><tr><th>Prefix</th><th>Nama</th><th>Pola</th><th>Reset</th><th>Status</th><th></th></tr></thead><tbody id="numBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Transaksi Berulang</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Nama<input id="recName" placeholder="Sewa kantor" /></label>
+            <label>Frekuensi<select id="recFreq"><option value="MONTHLY">Bulanan</option><option value="WEEKLY">Mingguan</option><option value="DAILY">Harian</option><option value="QUARTERLY">Triwulanan</option><option value="YEARLY">Tahunan</option></select></label>
+            <label>Interval<input id="recInterval" type="number" min="1" value="1" style="width:70px" /></label>
+            <label>Mulai<input id="recStart" type="date" /></label>
+            <label>Akhir (opsional)<input id="recEnd" type="date" /></label>
+            <label>Memo<input id="recMemo" /></label>
+          </div>
+          <div class="row" style="margin-bottom:8px">
+            <label style="flex:1">Baris jurnal (satu baris: <code>kodeAkun,debit,kredit,memo</code>)<textarea id="recLines" rows="3" placeholder="6100,1500000,0,Sewa bulanan&#10;1100,0,1500000,"></textarea></label>
+            <button id="recSave">Simpan Template</button>
+          </div>
+          <p id="recMsg" class="msg"></p>
+          <div class="row" style="margin-bottom:8px">
+            <label>Jalankan jatuh tempo s/d<input id="recDueDate" type="date" /></label>
+            <button id="recRunDue">Jalankan yang Jatuh Tempo</button>
+          </div>
+          <p id="recDueMsg" class="msg"></p>
+          <table><thead><tr><th>Nama</th><th>Frekuensi</th><th>Berikutnya</th><th>Terakhir</th><th>Memo</th><th>Baris</th><th>Status</th><th></th></tr></thead><tbody id="recBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Proses Akhir Bulan</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Periode (YYYY-MM)<input id="mePeriod" placeholder="2026-12" /></label>
+            <button id="mePreview" class="ghost">Preview</button>
+            <button id="meProcess">Proses Akhir Bulan</button>
+          </div>
+          <p id="meMsg" class="msg"></p>
+          <div id="mePreviewBox"></div>
+          <table><thead><tr><th>Langkah</th><th>Status</th><th>Detail</th></tr></thead><tbody id="meStepsBody"></tbody></table>
+        </section>
+
         <section id="tab-lain" class="card hidden">
           <h3 style="font-size:14px;color:var(--mut)">Dashboard</h3>
           <div class="row" style="margin-bottom:8px">
@@ -1239,7 +1286,7 @@
 
       document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => {
         document.querySelectorAll("[data-tab]").forEach((x) => x.classList.toggle("active", x === b));
-        ["coa", "journal", "tb", "ledger", "cash", "pembelian", "penjualan", "persediaan", "manufaktur", "aset", "valas", "laporan", "pengaturan", "pajak", "dp", "lain", "master"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
+        ["coa", "journal", "tb", "ledger", "cash", "pembelian", "penjualan", "persediaan", "manufaktur", "aset", "valas", "laporan", "pengaturan", "pajak", "dp", "lain", "master", "recurring"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
         if (b.dataset.tab === "tb") loadTrialBalance();
         if (b.dataset.tab === "ledger") loadLedgerAccounts();
         if (b.dataset.tab === "cash") loadCashTab();
@@ -1255,6 +1302,7 @@
         if (b.dataset.tab === "dp") loadDpTab();
         if (b.dataset.tab === "lain") loadMiscTab();
         if (b.dataset.tab === "master") loadMasterTab();
+        if (b.dataset.tab === "recurring") loadRecurringTab();
       });
 
       // ---------------------------------------------- Lain-lain (F13)
@@ -3158,6 +3206,120 @@
       }
       $("p23Csv").onclick = () => downloadAuthed(`/reports/pph23-return.csv?month=${encodeURIComponent($("p23Month").value)}`, "p23RepMsg");
       $("p21Csv").onclick = () => downloadAuthed(`/reports/pph21-summary.csv?year=${encodeURIComponent($("p21Year").value)}`, "p23RepMsg");
+
+      // ---------------------------------------------- Berulang, Penomoran & Tutup Buku (F21)
+      let numFormats = [];
+      async function loadRecurringTab() {
+        if (!$("recStart").value) $("recStart").value = todayStr();
+        if (!$("recDueDate").value) $("recDueDate").value = todayStr();
+        if (!$("mePeriod").value) $("mePeriod").value = todayStr().slice(0, 7);
+        try {
+          const accs = (await api("/accounts")).data || [];
+          state.accounts = accs;
+        } catch (e) { setMsg("numMsg", e.message, "err"); }
+        try {
+          const r = await api("/numbering-formats");
+          numFormats = r.data || [];
+          $("numBody").innerHTML = numFormats.map((x) => `<tr><td><b>${x.prefix}</b></td><td>${x.name || ""}</td><td><code>${x.pattern}</code></td><td>${x.resetPeriod}</td>
+            <td>${x.isActive ? "AKTIF" : "NONAKTIF"}</td>
+            <td><button class="ghost numToggle" data-id="${x.id}">${x.isActive ? "Nonaktifkan" : "Aktifkan"}</button>
+            <button class="ghost numDel" data-id="${x.id}">Hapus</button></td></tr>`).join("");
+          $("numBody").querySelectorAll(".numToggle").forEach((b) => b.onclick = async () => {
+            const x = numFormats.find((f) => f.id === b.dataset.id);
+            try { await api(`/numbering-formats/${x.id}`, { method: "PUT", body: JSON.stringify({ isActive: !x.isActive }) }); setMsg("numMsg", "Status format diubah", "ok"); await loadRecurringTab(); }
+            catch (e) { setMsg("numMsg", e.message, "err"); }
+          });
+          $("numBody").querySelectorAll(".numDel").forEach((b) => b.onclick = async () => {
+            try { await api(`/numbering-formats/${b.dataset.id}`, { method: "DELETE" }); setMsg("numMsg", "Format dihapus", "ok"); await loadRecurringTab(); }
+            catch (e) { setMsg("numMsg", e.message, "err"); }
+          });
+        } catch (e) { setMsg("numMsg", e.message, "err"); }
+        try {
+          const r = await api("/recurring-transactions");
+          $("recBody").innerHTML = (r.data || []).map((x) => `<tr><td>${x.name}</td><td>${x.frequency} ×${x.interval}</td><td>${x.nextDate || ""}</td><td>${x.lastRunDate || ""}</td><td>${x.memo || ""}</td>
+            <td style="font-size:12px">${(x.lines || []).map((l) => `${l.accountCode} ${l.accountName}: D ${money(l.debit)} K ${money(l.credit)}`).join("<br>")}</td>
+            <td>${x.isActive ? "AKTIF" : "NONAKTIF"}</td>
+            <td>${x.isActive && x.nextDate ? `<button class="ghost recRun" data-id="${x.id}">Jalankan</button> ` : ""}<button class="ghost recToggle" data-id="${x.id}">${x.isActive ? "Pause" : "Aktifkan"}</button>
+            <button class="ghost recDel" data-id="${x.id}">Hapus</button></td></tr>`).join("");
+          $("recBody").querySelectorAll(".recRun").forEach((b) => b.onclick = async () => {
+            try { const rr = await api(`/recurring-transactions/${b.dataset.id}/run`, { method: "POST", body: "{}" });
+              setMsg("recMsg", `Jurnal ${rr.journalNumber} posted · berikutnya ${rr.nextDate}`, "ok"); await loadRecurringTab(); }
+            catch (e) { setMsg("recMsg", e.message, "err"); }
+          });
+          $("recBody").querySelectorAll(".recToggle").forEach((b) => b.onclick = async () => {
+            const x = (r.data || []).find((y) => y.id === b.dataset.id);
+            try { await api(`/recurring-transactions/${x.id}`, { method: "PUT", body: JSON.stringify({ isActive: !x.isActive }) }); setMsg("recMsg", "Status diubah", "ok"); await loadRecurringTab(); }
+            catch (e) { setMsg("recMsg", e.message, "err"); }
+          });
+          $("recBody").querySelectorAll(".recDel").forEach((b) => b.onclick = async () => {
+            try { await api(`/recurring-transactions/${b.dataset.id}`, { method: "DELETE" }); setMsg("recMsg", "Template dihapus", "ok"); await loadRecurringTab(); }
+            catch (e) { setMsg("recMsg", e.message, "err"); }
+          });
+        } catch (e) { setMsg("recMsg", e.message, "err"); }
+      }
+      function parseRecLines(text) {
+        const byCode = {};
+        (state.accounts || []).forEach((a) => { byCode[String(a.code)] = a; });
+        return text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => {
+          const [code, d, c, ...rest] = l.split(",");
+          const acc = byCode[(code || "").trim()];
+          if (!acc) throw new Error("Akun tidak ditemukan: " + (code || "").trim());
+          return { accountId: acc.id, debit: (d || "0").trim() || "0", credit: (c || "0").trim() || "0", memo: rest.join(",").trim() };
+        });
+      }
+      $("numSave").onclick = async () => {
+        try {
+          const body = { prefix: ($("numPrefix").value || "").trim().toUpperCase(), name: $("numName").value, pattern: $("numPattern").value, resetPeriod: $("numReset").value };
+          const r = await api("/numbering-formats", { method: "POST", body: JSON.stringify(body) });
+          setMsg("numMsg", `Format ${r.prefix} tersimpan: ${r.pattern}`, "ok");
+          $("numPrefix").value = ""; $("numName").value = ""; $("numPattern").value = "";
+          await loadRecurringTab();
+        } catch (e) { setMsg("numMsg", e.message, "err"); }
+      };
+      $("numPreview").onclick = async () => {
+        try {
+          const f = numFormats.find((x) => x.prefix === ($("numPrefix").value || "").trim().toUpperCase());
+          if (!f) throw new Error("Format untuk prefix itu belum ada");
+          const r = await api(`/numbering-formats/${f.id}/preview?date=${encodeURIComponent(todayStr())}`);
+          setMsg("numMsg", `Preview ${f.prefix}: ${r.preview}`, "ok");
+        } catch (e) { setMsg("numMsg", e.message, "err"); }
+      };
+      $("recSave").onclick = async () => {
+        try {
+          const body = { name: $("recName").value, frequency: $("recFreq").value, interval: Number($("recInterval").value) || 1, startDate: $("recStart").value, endDate: $("recEnd").value || null, memo: $("recMemo").value, lines: parseRecLines($("recLines").value) };
+          const r = await api("/recurring-transactions", { method: "POST", body: JSON.stringify(body) });
+          setMsg("recMsg", `Template "${r.name}" tersimpan · berikutnya ${r.nextDate}`, "ok");
+          $("recName").value = ""; $("recMemo").value = ""; $("recLines").value = ""; $("recEnd").value = "";
+          await loadRecurringTab();
+        } catch (e) { setMsg("recMsg", e.message, "err"); }
+      };
+      $("recRunDue").onclick = async () => {
+        try {
+          const r = await api("/recurring-transactions/run-due", { method: "POST", body: JSON.stringify({ asOf: $("recDueDate").value }) });
+          const errs = (r.processed || []).filter((x) => x.status !== "POSTED");
+          setMsg("recDueMsg", `${r.count} eksekusi diproses` + (errs.length ? ` · ${errs.length} gagal: ` + errs.map((x) => x.name + ": " + x.message).join("; ") : ""), errs.length ? "err" : "ok");
+          await loadRecurringTab();
+        } catch (e) { setMsg("recDueMsg", e.message, "err"); }
+      };
+      $("mePreview").onclick = async () => {
+        try {
+          const r = await api(`/month-end/preview?period=${encodeURIComponent($("mePeriod").value)}`);
+          const neg = (r.negativeStock || []).map((x) => `${x.itemCode} ${x.itemName} di ${x.warehouseName} = ${x.qty}`).join("; ");
+          const due = (r.dueRecurrings || []).map((x) => `${x.name} (${x.nextDate})`).join("; ");
+          $("mePreviewBox").innerHTML = `Periode <b>${r.period}</b> (${r.periodStart} s/d ${r.periodEnd}) · ${r.closed ? "SUDAH DITUTUP" : "belum ditutup"} · boleh tutup: ${r.nextClosingAllowed ? "ya" : "tidak"}
+            <br>Stok minus: ${neg ? `<span style="color:#f87171">${neg}</span>` : "tidak ada"}
+            <br>Transaksi berulang jatuh tempo: ${due || "tidak ada"}`;
+          setMsg("meMsg", "Preview dimuat", "ok");
+          $("meStepsBody").innerHTML = "";
+        } catch (e) { setMsg("meMsg", e.message, "err"); }
+      };
+      $("meProcess").onclick = async () => {
+        try {
+          const r = await api("/month-end/process", { method: "POST", body: JSON.stringify({ period: $("mePeriod").value }) });
+          setMsg("meMsg", r.ok ? `Proses akhir bulan ${r.period} selesai` + (r.closed ? " · periode ditutup" : "") : `Proses akhir bulan ${r.period} gagal di langkah tertentu`, r.ok ? "ok" : "err");
+          $("meStepsBody").innerHTML = (r.steps || []).map((x) => `<tr><td>${x.name}</td><td>${x.status}</td><td>${x.message || x.number || ""} ${x.count !== undefined ? "(" + x.count + ")" : ""}</td></tr>`).join("");
+        } catch (e) { setMsg("meMsg", e.message, "err"); $("meStepsBody").innerHTML = ""; }
+      };
     </script>
   </body>
 </html>

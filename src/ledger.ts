@@ -63,18 +63,97 @@ export interface PostJournalResult {
   number: string;
 }
 
+function isDateStr(s: unknown): s is string {
+  if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
+const ROMAN_MONTHS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
+
+export function validateNumberingPattern(pattern: unknown): void {
+  if (typeof pattern !== "string" || pattern.length === 0) {
+    throw new LedgerError("Invalid numbering pattern", 400);
+  }
+  resolveNumberingPattern("X", pattern, "2000-01-01", 1);
+}
+
+export function resolveNumberingPattern(prefix: string, pattern: string, date: string, seq: number): string {
+  if (typeof pattern !== "string" || pattern.length === 0) {
+    throw new LedgerError("Invalid numbering pattern", 400);
+  }
+  const [y, m, d] = date.split("-");
+  let out = "";
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i];
+    if (ch === "}") throw new LedgerError("Invalid numbering pattern", 400);
+    if (ch !== "{") {
+      out += ch;
+      continue;
+    }
+    const end = pattern.indexOf("}", i + 1);
+    if (end === -1) throw new LedgerError("Invalid numbering pattern", 400);
+    const token = pattern.slice(i + 1, end);
+    if (token.includes("{")) throw new LedgerError("Invalid numbering pattern", 400);
+    if (token === "PREFIX") out += prefix;
+    else if (token === "YYYY") out += y;
+    else if (token === "YY") out += y.slice(2);
+    else if (token === "MM") out += m;
+    else if (token === "DD") out += d;
+    else if (token === "ROMAN") out += ROMAN_MONTHS[Number(m) - 1];
+    else if (token === "SEQ") out += String(seq);
+    else {
+      const match = /^SEQ:(\d+)$/.exec(token);
+      const n = match ? Number(match[1]) : NaN;
+      if (!match || n < 1 || n > 10) throw new LedgerError("Invalid numbering pattern", 400);
+      out += String(seq).padStart(n, "0");
+    }
+    i = end;
+  }
+  return out;
+}
+
+export function numberingPeriodKey(resetPeriod: string, date: string): string {
+  if (resetPeriod === "NONE") return "ALL";
+  if (resetPeriod === "MONTHLY") return date.slice(0, 7);
+  return date.slice(0, 4);
+}
+
 export async function nextNumber(
   db: Queryable,
   companyId: string,
   prefix: string,
   table = "journals",
+  date?: string,
 ): Promise<string> {
-  const rows = await db.query<{ n: number }>(
-    `SELECT count(*)::int AS n FROM ${table} WHERE company_id = $1 AND number LIKE $2`,
-    [companyId, `${prefix}-%`],
+  const fmtRes = await db.query<{ pattern: string; reset_period: string }>(
+    `SELECT pattern, reset_period FROM numbering_formats
+      WHERE company_id = $1 AND prefix = $2 AND is_active = true`,
+    [companyId, prefix],
   );
-  const n = (rows.rows[0]?.n ?? 0) + 1;
-  return `${prefix}-${String(n).padStart(6, "0")}`;
+  const format = fmtRes.rows[0];
+  if (!format) {
+    const rows = await db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM ${table} WHERE company_id = $1 AND number LIKE $2`,
+      [companyId, `${prefix}-%`],
+    );
+    const n = (rows.rows[0]?.n ?? 0) + 1;
+    return `${prefix}-${String(n).padStart(6, "0")}`;
+  }
+  const refDate = date ? date : new Date().toISOString().slice(0, 10);
+  if (!isDateStr(refDate)) throw new LedgerError("Invalid date", 400);
+  validateNumberingPattern(format.pattern);
+  const periodKey = numberingPeriodKey(format.reset_period, refDate);
+  const counter = await db.query<{ last_number: number }>(
+    `INSERT INTO numbering_counters (company_id, prefix, period_key, last_number)
+     VALUES ($1,$2,$3,1)
+     ON CONFLICT (company_id, prefix, period_key)
+     DO UPDATE SET last_number = numbering_counters.last_number + 1, updated_at = now()
+     RETURNING last_number`,
+    [companyId, prefix, periodKey],
+  );
+  const seq = Number(counter.rows[0].last_number);
+  return resolveNumberingPattern(prefix, format.pattern, refDate, seq);
 }
 
 export async function getClosedThroughDate(db: Queryable, companyId: string): Promise<string | null> {
@@ -112,7 +191,7 @@ export async function postJournal(db: Queryable, input: PostJournalInput): Promi
 
   if (debit !== credit) throw new LedgerError("Journal is not balanced", 400);
 
-  const number = await nextNumber(db, input.companyId, input.source?.toUpperCase() || "JV");
+  const number = await nextNumber(db, input.companyId, input.source?.toUpperCase() || "JV", "journals", input.date);
   const id = randomUUID();
   await db.query(
     `INSERT INTO journals (id, company_id, number, date, memo, status, source, created_by)

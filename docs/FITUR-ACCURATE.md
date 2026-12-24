@@ -35,7 +35,7 @@ Di menu-tree: widget upcoming-events, top-expense, sales, recently-transaction, 
 - Preferensi (17 artikel): fitur per modul, periode, akun default, dll — **SEBAGIAN** (company_settings: pajak, tahun buku, footer).
 - Akses Grup / hak akses — **SEBAGIAN** (role dasar: owner/admin/viewer).
 - Pengguna — **SEBAGIAN**.
-- Penomoran (format nomor per dokumen, romawi, counter) — **SEBAGIAN** (nomor otomatis hardcoded per prefix).
+- Penomoran (format nomor per dokumen, romawi, counter) — **ADA** (F21: `numbering-formats` + `numbering-counters`, token `{PREFIX}{YYYY}{YY}{MM}{DD}{ROMAN}{SEQ}{SEQ:n}`, reset NONE/YEARLY/MONTHLY, counter per periode, preview, fallback `PREFIX-000000` bila tidak ada format; berlaku untuk semua pemanggil `nextNumber`).
 - Desain Cetakan (40 artikel) — **BELUM**.
 - Penyetuju Transaksi / Approval — **BELUM**.
 
@@ -46,8 +46,8 @@ Di menu-tree: widget upcoming-events, top-expense, sales, recently-transaction, 
 - Syarat Pembayaran (payment term) — **ADA** (F14: `payment-terms`, dropdown faktur jual/beli).
 - Pengiriman / FOB — **BELUM**.
 - Gaji dan Tunjangan / Karyawan — **SEBAGIAN** (F10: `employees`, `payrolls`, `reports/payroll-summary`; F20: `pph21.ts` PTKP 12 status, TER Kategori A/B/C PP 58/2023, progresif Pasal 17 + biaya jabatan 5% maks 6jt; payroll `calculation` RATE/TER/ANNUAL + `pph21_info`; BELUM: 1721-A1, THR/Desember true-up, iuran pensiun/BPJS).
-- Transaksi Berulang (recurring) — **BELUM**.
-- Proses Akhir Bulan (tutup buku, penyusutan via proses, cegah stok minus) — **SEBAGIAN** (depreciation run manual F7; tutup buku/year-end closing **ADA** F17 via `period-closings`).
+- Transaksi Berulang (recurring) — **ADA** (F21: `recurring-transactions` template jurnal dengan frekuensi DAILY/WEEKLY/MONTHLY/QUARTERLY/YEARLY + interval, tanggal mulai/akhir, run manual & `run-due` catch-up, jurnal source `REC`, auto-nonaktif setelah `endDate`; UI tab Berulang & Tutup Buku).
+- Proses Akhir Bulan (tutup buku, penyusutan via proses, cegah stok minus) — **ADA** (F17 `period-closings`; F21 `GET /month-end/preview` + `POST /month-end/process`: pra-cek stok minus menolak seluruh proses, urutan tetap recurring → penyusutan → revaluasi kurs → tutup buku, status per langkah DONE/SKIPPED/ERROR).
 - Kontak, Kalender, Log Aktivitas, Transaksi Favorit (memorize), Departemen & Proyek — **BELUM** (audit ada internal).
 
 ### 4. Buku Besar — SEBAGIAN

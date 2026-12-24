@@ -15,6 +15,9 @@ import { DownPaymentsController } from "./down-payments.controller.js";
 import { MiscController } from "./misc.controller.js";
 import { PeriodClosingsController } from "./period-closings.controller.js";
 import { MasterDataController } from "./master-data.controller.js";
+import { NumberingController } from "./numbering.controller.js";
+import { RecurringController } from "./recurring.controller.js";
+import { MonthEndController } from "./month-end.controller.js";
 
 @Module({
   controllers: [
@@ -34,6 +37,9 @@ import { MasterDataController } from "./master-data.controller.js";
     MiscController,
     PeriodClosingsController,
     MasterDataController,
+    NumberingController,
+    RecurringController,
+    MonthEndController,
   ],
 })
 export class LedgerModule {}
