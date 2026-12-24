@@ -69,6 +69,7 @@
           <button data-tab="cash">Kas & Bank</button>
           <button data-tab="pembelian">Pembelian</button>
           <button data-tab="penjualan">Penjualan</button>
+          <button data-tab="persediaan">Persediaan</button>
         </div>
 
         <section id="tab-coa" class="card">
@@ -357,6 +358,62 @@
             <tbody id="salesDocsBody"></tbody>
           </table>
         </section>
+
+        <section id="tab-persediaan" class="card hidden">
+          <h3 style="font-size:14px;color:var(--mut)">Master Barang</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Kode<input id="itCode" placeholder="BRG-001" /></label>
+            <label>Nama<input id="itName" placeholder="Nama barang" /></label>
+            <label>Satuan<input id="itUnit" value="PCS" /></label>
+            <label>Harga Jual<input id="itPrice" type="number" step="0.01" value="0" /></label>
+            <button id="itAdd">Tambah Barang</button>
+          </div>
+          <p id="itMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Kode</th><th>Nama</th><th>Satuan</th><th class="num">Harga Jual</th><th>Status</th></tr></thead>
+            <tbody id="itBody"></tbody>
+          </table>
+
+          <h3 style="font-size:14px;color:var(--mut)">Gudang</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Nama Gudang<input id="whName" placeholder="Gudang Utama" /></label>
+            <button id="whAdd">Tambah Gudang</button>
+          </div>
+          <p id="whMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Nama</th><th>Status</th></tr></thead>
+            <tbody id="whBody"></tbody>
+          </table>
+
+          <h3 style="font-size:14px;color:var(--mut)">Stok Opname / Penyesuaian</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Barang<select id="adjItem"></select></label>
+            <label>Gudang<select id="adjWh"></select></label>
+            <label>Tanggal<input id="adjDate" type="date" /></label>
+            <label>Stok Fisik<input id="adjQty" type="number" step="0.0001" value="0" /></label>
+            <label>Harga Satuan (opsional)<input id="adjCost" type="number" step="0.01" /></label>
+            <label>Memo<input id="adjMemo" placeholder="Memo" /></label>
+            <button id="adjAdd">Posting Penyesuaian</button>
+          </div>
+          <p id="adjMsg" class="msg"></p>
+
+          <h3 style="font-size:14px;color:var(--mut)">Kartu Stok</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Barang<select id="stItem"></select></label>
+            <label>Gudang<select id="stWh"></select></label>
+            <label>Sampai Tanggal<input id="stDate" type="date" /></label>
+            <button id="stLoad" class="ghost">Tampilkan</button>
+          </div>
+          <p id="stockTotal" class="msg"></p>
+          <table>
+            <thead><tr><th>Kode</th><th>Barang</th><th>Gudang</th><th class="num">Qty</th><th class="num">Rata-rata</th><th class="num">Nilai</th></tr></thead>
+            <tbody id="stBody"></tbody>
+          </table>
+          <table style="margin-top:10px">
+            <thead><tr><th>Tanggal</th><th>Jenis</th><th>Barang</th><th>Gudang</th><th class="num">Qty</th><th class="num">Harga</th><th class="num">Jumlah</th><th>Memo</th></tr></thead>
+            <tbody id="mvBody"></tbody>
+          </table>
+        </section>
       </section>
     </main>
 
@@ -419,12 +476,13 @@
 
       document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => {
         document.querySelectorAll("[data-tab]").forEach((x) => x.classList.toggle("active", x === b));
-        ["coa", "journal", "tb", "ledger", "cash", "pembelian", "penjualan"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
+        ["coa", "journal", "tb", "ledger", "cash", "pembelian", "penjualan", "persediaan"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
         if (b.dataset.tab === "tb") loadTrialBalance();
         if (b.dataset.tab === "ledger") loadLedgerAccounts();
         if (b.dataset.tab === "cash") loadCashTab();
         if (b.dataset.tab === "pembelian") loadPurchasingTab();
         if (b.dataset.tab === "penjualan") loadSalesTab();
+        if (b.dataset.tab === "persediaan") loadInventoryTab();
       });
 
       async function loadAccounts() {
@@ -1088,6 +1146,80 @@
           <td>${r.kind}</td><td>${r.number}</td><td>${r.date}</td><td>${r.desc || ""}</td>
           <td class="num">${money(r.total)}</td><td>${r.status}</td></tr>`).join("");
       }
+
+      const invState = { items: [], warehouses: [] };
+
+      async function loadInventoryTab() {
+        try {
+          const [items, whs] = await Promise.all([api("/items"), api("/warehouses")]);
+          invState.items = items.data || [];
+          invState.warehouses = whs.data || [];
+          $("itBody").innerHTML = invState.items.map((i) => `<tr>
+            <td>${i.code}</td><td>${i.name}</td><td>${i.unit}</td>
+            <td class="num">${money(i.selling_price)}</td><td>${i.is_active === false ? "Nonaktif" : "Aktif"}</td></tr>`).join("");
+          $("whBody").innerHTML = invState.warehouses.map((w) => `<tr>
+            <td>${w.name}</td><td>${w.is_active === false ? "Nonaktif" : "Aktif"}</td></tr>`).join("");
+          const itemOpts = `<option value="">— semua barang —</option>` + invState.items.map((i) => `<option value="${i.id}">${i.code} · ${i.name}</option>`).join("");
+          const whOpts = `<option value="">— semua gudang —</option>` + invState.warehouses.map((w) => `<option value="${w.id}">${w.name}</option>`).join("");
+          for (const id of ["adjItem", "stItem"]) { const v = $(id).value; $(id).innerHTML = itemOpts; $(id).value = v; }
+          for (const id of ["adjWh", "stWh"]) { const v = $(id).value; $(id).innerHTML = whOpts; $(id).value = v; }
+          if (!$("adjDate").value) $("adjDate").value = todayStr();
+          await loadStockReport();
+        } catch (e) { setMsg("itMsg", e.message, "err"); }
+      }
+
+      async function loadStockReport() {
+        const q = new URLSearchParams();
+        if ($("stItem").value) q.set("itemId", $("stItem").value);
+        if ($("stWh").value) q.set("warehouseId", $("stWh").value);
+        if ($("stDate").value) q.set("date", $("stDate").value);
+        const res = await api("/reports/stock?" + q.toString());
+        $("stBody").innerHTML = (res.data || []).map((r) => `<tr>
+          <td>${r.itemCode}</td><td>${r.itemName}</td><td>${r.warehouseName}</td>
+          <td class="num">${money(r.qty)} ${r.unit || ""}</td><td class="num">${money(r.unit_cost)}</td>
+          <td class="num">${money(r.value)}</td></tr>`).join("");
+        $("mvBody").innerHTML = (res.movements || []).map((m) => `<tr>
+          <td>${String(m.date).slice(0, 10)}</td><td>${m.type}</td><td>${m.itemCode} · ${m.itemName}</td><td>${m.warehouseName}</td>
+          <td class="num">${money(m.qty)}</td><td class="num">${money(m.unit_cost)}</td>
+          <td class="num">${money(m.amount)}</td><td>${m.memo || ""}</td></tr>`).join("");
+        $("stockTotal").textContent = "Total nilai persediaan: " + money(res.totalValue);
+      }
+
+      $("itAdd").onclick = async () => {
+        try {
+          await api("/items", { method: "POST", body: JSON.stringify({
+            code: $("itCode").value, name: $("itName").value, unit: $("itUnit").value || "PCS", sellingPrice: $("itPrice").value || "0",
+          }) });
+          setMsg("itMsg", "Barang ditambahkan", "ok");
+          $("itCode").value = ""; $("itName").value = ""; $("itPrice").value = "0";
+          await loadInventoryTab();
+        } catch (e) { setMsg("itMsg", e.message, "err"); }
+      };
+
+      $("whAdd").onclick = async () => {
+        try {
+          await api("/warehouses", { method: "POST", body: JSON.stringify({ name: $("whName").value }) });
+          setMsg("whMsg", "Gudang ditambahkan", "ok");
+          $("whName").value = "";
+          await loadInventoryTab();
+        } catch (e) { setMsg("whMsg", e.message, "err"); }
+      };
+
+      $("adjAdd").onclick = async () => {
+        try {
+          const body = {
+            itemId: $("adjItem").value, warehouseId: $("adjWh").value, date: $("adjDate").value,
+            qty: $("adjQty").value, memo: $("adjMemo").value,
+          };
+          if ($("adjCost").value !== "") body.unitCost = $("adjCost").value;
+          await api("/item-adjustments", { method: "POST", body: JSON.stringify(body) });
+          setMsg("adjMsg", "Penyesuaian stok diposting", "ok");
+          $("adjMemo").value = ""; $("adjCost").value = "";
+          await loadStockReport();
+        } catch (e) { setMsg("adjMsg", e.message, "err"); }
+      };
+
+      $("stLoad").onclick = () => loadStockReport().catch((e) => setMsg("stockTotal", e.message, "err"));
 
       if (state.token) showApp(null);
     </script>
