@@ -73,6 +73,8 @@
           <button data-tab="manufaktur">Manufaktur</button>
           <button data-tab="aset">Aset Tetap</button>
           <button data-tab="valas">Valas &amp; Payout</button>
+          <button data-tab="laporan">Laporan</button>
+          <button data-tab="pengaturan">Pengaturan</button>
         </div>
 
         <section id="tab-coa" class="card">
@@ -616,6 +618,56 @@
           <p id="mpMsg" class="msg"></p>
           <table><thead><tr><th>No</th><th>Tanggal</th><th>Channel</th><th>Bank</th><th class="num">Bruto</th><th class="num">Biaya</th><th class="num">Net Diterima</th><th>Status</th><th></th></tr></thead><tbody id="mpBody"></tbody></table>
         </section>
+
+        <section id="tab-laporan" class="card hidden">
+          <h3 style="font-size:14px;color:var(--mut)">Umur Piutang (Aging)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Per Tanggal<input id="agDate" type="date" /></label>
+            <button id="agLoad">Tampil</button>
+          </div>
+          <p id="agMsg" class="msg"></p>
+          <div id="agSummary" class="row" style="margin-bottom:8px;gap:16px"></div>
+          <table><thead><tr><th>No Faktur</th><th>Pelanggan</th><th>Tanggal</th><th class="num">Piutang</th><th class="num">Dibayar</th><th class="num">Sisa</th><th class="num">Hari</th><th>Bucket</th></tr></thead><tbody id="agBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:18px">Arus Kas</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Dari<input id="cfFrom" type="date" /></label>
+            <label>s/d<input id="cfTo" type="date" /></label>
+            <button id="cfLoad">Tampil</button>
+          </div>
+          <p id="cfMsg" class="msg"></p>
+          <table><thead><tr><th>Komponen</th><th class="num">Masuk</th><th class="num">Keluar</th><th class="num">Net</th></tr></thead><tbody id="cfBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:18px">Penjualan per Pelanggan</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Dari<input id="scFrom" type="date" /></label>
+            <label>s/d<input id="scTo" type="date" /></label>
+            <button id="scLoad">Tampil</button>
+          </div>
+          <p id="scMsg" class="msg"></p>
+          <table><thead><tr><th>Pelanggan</th><th class="num">Jml Faktur</th><th class="num">Bruto</th><th class="num">Pajak</th><th class="num">Total</th></tr></thead><tbody id="scBody"></tbody></table>
+        </section>
+
+        <section id="tab-pengaturan" class="card hidden">
+          <h3 style="font-size:14px;color:var(--mut)">Pengaturan Perusahaan</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Nama Perusahaan<input id="setName" disabled /></label>
+            <label>NPWP<input id="setNpwp" /></label>
+            <label>Email<input id="setEmail" /></label>
+            <label>Telepon<input id="setPhone" /></label>
+          </div>
+          <div class="row" style="margin-bottom:8px">
+            <label style="flex:1 1 100%">Alamat<input id="setAddr" /></label>
+          </div>
+          <div class="row" style="margin-bottom:8px">
+            <label>Tahun Buku Mulai Bulan<select id="setFyMonth"></select></label>
+            <label>Pajak Aktif<input id="setTaxOn" type="checkbox" /></label>
+            <label>Tarif Pajak (%)<input id="setTaxRate" type="number" step="0.01" /></label>
+            <label style="flex:1 1 40%">Footer Invoice<input id="setFooter" /></label>
+            <button id="setSave">Simpan</button>
+          </div>
+          <p id="setMsg" class="msg"></p>
+        </section>
       </section>
     </main>
 
@@ -678,7 +730,7 @@
 
       document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => {
         document.querySelectorAll("[data-tab]").forEach((x) => x.classList.toggle("active", x === b));
-        ["coa", "journal", "tb", "ledger", "cash", "pembelian", "penjualan", "persediaan", "manufaktur", "aset", "valas"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
+        ["coa", "journal", "tb", "ledger", "cash", "pembelian", "penjualan", "persediaan", "manufaktur", "aset", "valas", "laporan", "pengaturan"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
         if (b.dataset.tab === "tb") loadTrialBalance();
         if (b.dataset.tab === "ledger") loadLedgerAccounts();
         if (b.dataset.tab === "cash") loadCashTab();
@@ -688,6 +740,8 @@
         if (b.dataset.tab === "manufaktur") loadManufacturingTab();
         if (b.dataset.tab === "aset") loadFixedAssetsTab();
         if (b.dataset.tab === "valas") loadFxTab();
+        if (b.dataset.tab === "laporan") loadReportsTab();
+        if (b.dataset.tab === "pengaturan") loadSettingsTab();
       });
 
       async function loadAccounts() {
@@ -1698,6 +1752,76 @@
           $("mpGross").value = ""; $("mpFee").value = "0"; $("mpMemo").value = "";
           await loadFxTab();
         } catch (e) { setMsg("mpMsg", e.message, "err"); }
+      };
+
+      async function loadReportsTab() {
+        const today = new Date().toISOString().slice(0, 10);
+        if (!$("agDate").value) $("agDate").value = today;
+        if (!$("cfFrom").value) { $("cfFrom").value = today.slice(0, 8) + "01"; $("cfTo").value = today; }
+        if (!$("scFrom").value) { $("scFrom").value = today.slice(0, 8) + "01"; $("scTo").value = today; }
+        if (!$("setFyMonth").options.length) {
+          const names = ["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
+          $("setFyMonth").innerHTML = names.map((n, i) => `<option value="${i + 1}">${i + 1} — ${n}</option>`).join("");
+        }
+      }
+      $("agLoad").onclick = async () => {
+        try {
+          const r = await api(`/reports/aging-receivable?asOf=${$("agDate").value}`);
+          const t = r.totals || {};
+          $("agSummary").innerHTML = `Current ${money(t.current)} · 1-30 ${money(t.d1_30)} · 31-60 ${money(t.d31_60)} · 61-90 ${money(t.d61_90)} · >90 ${money(t.over_90)} · <b>Total ${money(t.total)}</b>`;
+          $("agBody").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.number}</td><td>${x.customer_name}</td><td>${x.date}</td>
+            <td class="num">${money(x.receivable)}</td><td class="num">${money(x.paid)}</td><td class="num">${money(x.outstanding)}</td>
+            <td class="num">${x.days}</td><td>${x.bucket}</td></tr>`).join("");
+          setMsg("agMsg", `${(r.rows || []).length} faktur belum lunas per ${r.as_of}`, "ok");
+        } catch (e) { setMsg("agMsg", e.message, "err"); }
+      };
+      $("cfLoad").onclick = async () => {
+        try {
+          const r = await api(`/reports/cash-flow?from=${$("cfFrom").value}&to=${$("cfTo").value}`);
+          const line = (label, o) => `<tr><td>${label}</td><td class="num">${money(o.in)}</td><td class="num">${money(o.out)}</td><td class="num">${money(o.net)}</td></tr>`;
+          $("cfBody").innerHTML = `<tr><td>Saldo Awal</td><td class="num"></td><td class="num"></td><td class="num">${money(r.opening)}</td></tr>`
+            + line("Operasi", r.operating) + line("Investasi", r.investing) + line("Pendanaan", r.financing)
+            + `<tr><td><b>Perubahan Bersih</b></td><td class="num"></td><td class="num"></td><td class="num"><b>${money(r.net_change)}</b></td></tr>`
+            + `<tr><td><b>Saldo Akhir</b></td><td class="num"></td><td class="num"></td><td class="num"><b>${money(r.closing)}</b></td></tr>`;
+          setMsg("cfMsg", `${r.from} s/d ${r.to}`, "ok");
+        } catch (e) { setMsg("cfMsg", e.message, "err"); }
+      };
+      $("scLoad").onclick = async () => {
+        try {
+          const r = await api(`/reports/sales-by-customer?from=${$("scFrom").value}&to=${$("scTo").value}`);
+          $("scBody").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.customer_name}</td><td class="num">${x.invoices}</td>
+            <td class="num">${money(x.gross)}</td><td class="num">${money(x.tax)}</td><td class="num">${money(x.total)}</td></tr>`).join("")
+            + `<tr><td><b>Grand Total</b></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"><b>${money(r.grand_total)}</b></td></tr>`;
+          setMsg("scMsg", `${r.from} s/d ${r.to}`, "ok");
+        } catch (e) { setMsg("scMsg", e.message, "err"); }
+      };
+      async function loadSettingsTab() {
+        if (!$("setFyMonth").options.length) {
+          const names = ["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
+          $("setFyMonth").innerHTML = names.map((n, i) => `<option value="${i + 1}">${i + 1} — ${n}</option>`).join("");
+        }
+        try {
+          const s = await api("/settings");
+          $("setName").value = s.companyName || "";
+          $("setNpwp").value = s.npwp || "";
+          $("setEmail").value = s.email || "";
+          $("setPhone").value = s.phone || "";
+          $("setAddr").value = s.address || "";
+          $("setFyMonth").value = String(s.fiscalYearStartMonth);
+          $("setTaxOn").checked = !!s.taxEnabled;
+          $("setTaxRate").value = String(Number(s.taxRate));
+          $("setFooter").value = s.invoiceFooter || "";
+        } catch (e) { setMsg("setMsg", e.message, "err"); }
+      }
+      $("setSave").onclick = async () => {
+        try {
+          await api("/settings", { method: "PUT", body: JSON.stringify({
+            address: $("setAddr").value, phone: $("setPhone").value, email: $("setEmail").value, npwp: $("setNpwp").value,
+            fiscalYearStartMonth: Number($("setFyMonth").value), taxEnabled: $("setTaxOn").checked,
+            taxRate: String($("setTaxRate").value || "0"), invoiceFooter: $("setFooter").value }) });
+          setMsg("setMsg", "Pengaturan disimpan", "ok");
+          await loadSettingsTab();
+        } catch (e) { setMsg("setMsg", e.message, "err"); }
       };
 
       if (state.token) showApp(null);
