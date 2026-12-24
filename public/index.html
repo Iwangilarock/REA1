@@ -71,6 +71,7 @@
           <button data-tab="penjualan">Penjualan</button>
           <button data-tab="persediaan">Persediaan</button>
           <button data-tab="manufaktur">Manufaktur</button>
+          <button data-tab="aset">Aset Tetap</button>
         </div>
 
         <section id="tab-coa" class="card">
@@ -509,6 +510,50 @@
             <tbody id="fgsBody"></tbody>
           </table>
         </section>
+
+        <section id="tab-aset" class="card hidden">
+          <h3 style="font-size:14px;color:var(--mut)">Master Aset Tetap</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Nama<input id="faName" /></label>
+            <label>Tanggal Perolehan<input id="faDate" type="date" /></label>
+            <label>Harga Perolehan<input id="faCost" type="number" step="0.01" /></label>
+            <label>Nilai Sisa<input id="faSalvage" type="number" step="0.01" value="0" /></label>
+            <label>Umur (bulan)<input id="faLife" type="number" step="1" value="12" /></label>
+            <label>Metode<select id="faMethod">
+              <option value="SL">SL (Garis Lurus)</option>
+              <option value="DDB">DDB (Saldo Menurun Ganda)</option>
+              <option value="SYD">SYD (Jumlah Angka Tahun)</option>
+            </select></label>
+            <label>Memo<input id="faMemo" /></label>
+            <button id="faSave">Simpan Aset</button>
+          </div>
+          <p id="faMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>No</th><th>Nama</th><th>Perolehan</th><th class="num">Harga</th><th class="num">Akum. Penyusutan</th><th class="num">Nilai Buku</th><th class="num">Bulan</th><th>Metode</th><th>Status</th><th></th></tr></thead>
+            <tbody id="faBody"></tbody>
+          </table>
+
+          <h3 style="font-size:14px;color:var(--mut)">Pelepasan Aset</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Aset<select id="faDisp"></select></label>
+            <label>Tanggal<input id="faDispDate" type="date" /></label>
+            <label>Hasil Penjualan<input id="faDispProceeds" type="number" step="0.01" /></label>
+            <button id="faDispSave">Lepas Aset</button>
+          </div>
+          <p id="faDispMsg" class="msg"></p>
+
+          <h3 style="font-size:14px;color:var(--mut)">Run Penyusutan Bulanan</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Tanggal (akhir bulan)<input id="depDate" type="date" /></label>
+            <label>Memo<input id="depMemo" /></label>
+            <button id="depSave">Posting Penyusutan</button>
+          </div>
+          <p id="depMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>No</th><th>Tanggal</th><th>Status</th><th>Memo</th><th></th></tr></thead>
+            <tbody id="depBody"></tbody>
+          </table>
+        </section>
       </section>
     </main>
 
@@ -571,7 +616,7 @@
 
       document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => {
         document.querySelectorAll("[data-tab]").forEach((x) => x.classList.toggle("active", x === b));
-        ["coa", "journal", "tb", "ledger", "cash", "pembelian", "penjualan", "persediaan", "manufaktur"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
+        ["coa", "journal", "tb", "ledger", "cash", "pembelian", "penjualan", "persediaan", "manufaktur", "aset"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
         if (b.dataset.tab === "tb") loadTrialBalance();
         if (b.dataset.tab === "ledger") loadLedgerAccounts();
         if (b.dataset.tab === "cash") loadCashTab();
@@ -579,6 +624,7 @@
         if (b.dataset.tab === "penjualan") loadSalesTab();
         if (b.dataset.tab === "persediaan") loadInventoryTab();
         if (b.dataset.tab === "manufaktur") loadManufacturingTab();
+        if (b.dataset.tab === "aset") loadFixedAssetsTab();
       });
 
       async function loadAccounts() {
@@ -1449,6 +1495,64 @@
           $("fgsQty").value = "";
           await loadManufacturingTab();
         } catch (e) { setMsg("fgsMsg", e.message, "err"); }
+      };
+
+      let faState = { assets: [], runs: [] };
+      async function loadFixedAssetsTab() {
+        try {
+          const [a, r] = await Promise.all([api("/fixed-assets"), api("/depreciation-runs")]);
+          faState.assets = a.data || [];
+          faState.runs = r.data || [];
+          $("faBody").innerHTML = faState.assets.map((x) => `<tr data-id="${x.id}">
+            <td>${x.number}</td><td>${x.name}</td><td>${x.acquisition_date}</td>
+            <td class="num">${money(x.cost)}</td><td class="num">${money(x.accumulated_depreciation)}</td><td class="num">${money(x.book_value)}</td>
+            <td class="num">${x.months_depreciated} / ${x.useful_life_months}</td><td>${x.method}</td><td>${x.status}</td>
+            <td>${x.status === "ACTIVE" ? `<button class="faVoid">Void</button>` : ""}</td></tr>`).join("");
+          $("depBody").innerHTML = faState.runs.map((x) => `<tr data-id="${x.id}">
+            <td>${x.number}</td><td>${x.date}</td><td>${x.status}</td><td>${x.memo || ""}</td>
+            <td>${x.status === "POSTED" ? `<button class="depVoid">Void</button>` : ""}</td></tr>`).join("");
+          const act = faState.assets.filter((x) => x.status === "ACTIVE");
+          $("faDisp").innerHTML = act.map((x) => `<option value="${x.id}">${x.number} ${x.name} (NBV ${money(x.book_value)})</option>`).join("");
+          $("faBody").querySelectorAll(".faVoid").forEach((b) => b.onclick = async () => {
+            try {
+              const r2 = await api(`/fixed-assets/${b.closest("tr").dataset.id}/void`, { method: "POST" });
+              setMsg("faMsg", `Aset ${r2.number || ""} di-void`, "ok");
+              await loadFixedAssetsTab();
+            } catch (e) { setMsg("faMsg", e.message, "err"); }
+          });
+          $("depBody").querySelectorAll(".depVoid").forEach((b) => b.onclick = async () => {
+            try {
+              await api(`/depreciation-runs/${b.closest("tr").dataset.id}/void`, { method: "POST" });
+              setMsg("depMsg", "Run penyusutan di-void", "ok");
+              await loadFixedAssetsTab();
+            } catch (e) { setMsg("depMsg", e.message, "err"); }
+          });
+        } catch (e) { setMsg("faMsg", e.message, "err"); }
+      }
+      $("faSave").onclick = async () => {
+        try {
+          const body = { name: $("faName").value, acquisitionDate: $("faDate").value, cost: $("faCost").value,
+            salvageValue: $("faSalvage").value || "0", usefulLifeMonths: Number($("faLife").value), method: $("faMethod").value, memo: $("faMemo").value };
+          const r = await api("/fixed-assets", { method: "POST", body: JSON.stringify(body) });
+          setMsg("faMsg", `Aset ${r.number} disimpan`, "ok");
+          $("faName").value = ""; $("faCost").value = ""; $("faMemo").value = "";
+          await loadFixedAssetsTab();
+        } catch (e) { setMsg("faMsg", e.message, "err"); }
+      };
+      $("faDispSave").onclick = async () => {
+        try {
+          const r = await api(`/fixed-assets/${$("faDisp").value}/dispose`, { method: "POST", body: JSON.stringify({ date: $("faDispDate").value, proceeds: $("faDispProceeds").value || "0" }) });
+          setMsg("faDispMsg", `Aset ${r.number || ""} dilepas · gain/loss ${money(r.disposal_gain_loss ?? r.gain_loss ?? 0)}`, "ok");
+          await loadFixedAssetsTab();
+        } catch (e) { setMsg("faDispMsg", e.message, "err"); }
+      };
+      $("depSave").onclick = async () => {
+        try {
+          const r = await api("/depreciation-runs", { method: "POST", body: JSON.stringify({ date: $("depDate").value, memo: $("depMemo").value }) });
+          setMsg("depMsg", `Run ${r.number} diposting`, "ok");
+          $("depMemo").value = "";
+          await loadFixedAssetsTab();
+        } catch (e) { setMsg("depMsg", e.message, "err"); }
       };
 
       if (state.token) showApp(null);
