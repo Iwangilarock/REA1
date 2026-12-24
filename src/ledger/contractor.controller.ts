@@ -33,10 +33,12 @@ import {
   updateRabGroup,
   updateRabItem,
 } from "./contractor.service.js";
+import { requireAddon } from "./addons.js";
 
 async function ctxOf(req: Request) {
   const db = await getDb();
   const ctx = await authenticate(db, req.headers.authorization, header(req, "x-company-id"));
+  await requireAddon(db, ctx.companyId, "contractor");
   await requireModulePermission(db, ctx, "inventory");
   return { db, ctx };
 }

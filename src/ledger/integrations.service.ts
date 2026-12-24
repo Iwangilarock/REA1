@@ -5,6 +5,9 @@ import { mulAmount } from "./inventory.service.js";
 import { createSalesInvoice, createSalesOrder } from "./sales.service.js";
 import { isValidDateStr } from "./terms.js";
 import { hashToken } from "../auth/auth.service.js";
+import { ADDON_CATALOG, requireAddon } from "./addons.js";
+
+export { ADDON_CATALOG, requireAddon };
 
 export interface Ctx {
   companyId: string;
@@ -1004,17 +1007,6 @@ export async function incomeStatementPsak118(
 }
 
 // ------------------------------------------------------------ C7 Add-ons
-
-const ADDON_CATALOG: { code: string; name: string }[] = [
-  { code: "contractor", name: "Proyek Kontraktor" },
-  { code: "smartlink-ecommerce", name: "SmartLink E-Commerce" },
-  { code: "smartlink-ebanking", name: "SmartLink e-Banking" },
-  { code: "smartlink-va", name: "SmartLink Virtual Account" },
-  { code: "smartlink-epayment", name: "SmartLink e-Payment" },
-  { code: "smartlink-tax", name: "SmartLink Tax / e-Faktur" },
-  { code: "psak118", name: "PSAK 118" },
-  { code: "two-factor", name: "Autentikasi 2 Faktor" },
-];
 
 export async function listAddons(db: Queryable, companyId: string) {
   const r = await db.query<{ code: string; enabled: boolean; installed_at: string | Date }>(

@@ -1285,6 +1285,10 @@
           <p id="adMsg" class="msg"></p>
           <table><thead><tr><th>Kode</th><th>Nama</th><th>Status</th><th></th></tr></thead><tbody id="adBody"></tbody></table>
 
+          <h3 style="font-size:14px;color:var(--mut);margin-top:20px">Accurate Store</h3>
+          <p id="storeMsg" class="msg">Katalog Accurate Store belum tersedia (placeholder).</p>
+          <table><thead><tr><th>Kode</th><th>Nama</th></tr></thead><tbody id="storeBody"></tbody></table>
+
           <h3 style="font-size:14px;color:var(--mut);margin-top:20px">Proforma Invoice</h3>
           <div class="row" style="margin-bottom:8px">
             <label>Tanggal<input id="pfDate" type="date" /></label>
@@ -3925,11 +3929,13 @@
         if (!$("psFrom").value) $("psFrom").value = todayStr().slice(0, 8) + "01";
         if (!$("psTo").value) $("psTo").value = todayStr();
         try {
-          const [fc, ad, tk, pf, ps] = await Promise.all([
-            api("/financial-categories"), api("/addons"), api("/api-tokens"), api("/proforma-invoices"), api("/settings/psak118"),
+          const [fc, ad, st, tk, pf, ps] = await Promise.all([
+            api("/financial-categories"), api("/addons"), api("/addons/store"), api("/api-tokens"), api("/proforma-invoices"), api("/settings/psak118"),
           ]);
           f23.categories = fc.data || [];
           f23.addons = ad.data || [];
+          $("storeMsg").textContent = st.message || "Katalog Accurate Store belum tersedia (placeholder).";
+          $("storeBody").innerHTML = (st.data || []).map((x) => `<tr><td>${x.code}</td><td>${x.name}</td></tr>`).join("");
           f23.tokens = tk.data || [];
           f23.proformas = pf.data || [];
           $("psFlag").checked = Boolean(ps.enabled);

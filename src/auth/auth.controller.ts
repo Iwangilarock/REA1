@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Post, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { getDb } from "../db.js";
+import { requireAddon } from "../ledger/addons.js";
 import {
   authenticate,
   disable2fa,
@@ -45,6 +46,7 @@ export class AuthController {
   async setup(@Req() req: Request) {
     const db = await getDb();
     const ctx = await authenticate(db, req.headers.authorization, header(req, "x-company-id"));
+    await requireAddon(db, ctx.companyId, "two-factor");
     return setup2fa(db, ctx.userId, ctx.email);
   }
 
@@ -52,6 +54,7 @@ export class AuthController {
   async enable(@Req() req: Request, @Body() body: { code?: string }) {
     const db = await getDb();
     const ctx = await authenticate(db, req.headers.authorization, header(req, "x-company-id"));
+    await requireAddon(db, ctx.companyId, "two-factor");
     return enable2fa(db, ctx.userId, body?.code);
   }
 
@@ -59,6 +62,7 @@ export class AuthController {
   async disable(@Req() req: Request, @Body() body: { code?: string }) {
     const db = await getDb();
     const ctx = await authenticate(db, req.headers.authorization, header(req, "x-company-id"));
+    await requireAddon(db, ctx.companyId, "two-factor");
     return disable2fa(db, ctx.userId, body?.code);
   }
 }

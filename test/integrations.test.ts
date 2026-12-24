@@ -596,17 +596,34 @@ describe("C7 add-ons", () => {
     expect(list.body.data.map((a: any) => a.code)).toContain("contractor");
     expect(list.body.data.find((a: any) => a.code === "contractor")).toMatchObject({
       name: "Proyek Kontraktor",
-      enabled: false,
-      installedAt: null,
+      enabled: true,
     });
+    expect(list.body.data.find((a: any) => a.code === "contractor").installedAt).toBeTruthy();
+    const store = await s.api("/addons/store");
+    expect(store.status).toBe(200);
+    expect(store.body).toMatchObject({ data: [], placeholder: true });
+
+    const offContractor = await s.api("/addons/contractor", { method: "PUT", body: { enabled: false } });
+    expect(offContractor.status).toBe(200);
+    expect(offContractor.body.enabled).toBe(false);
+    const blocked = await s.api("/contractor/projects");
+    expect(blocked.status).toBe(403);
+    expect(blocked.body.message).toContain("Proyek Kontraktor");
+
+    const offPsak = await s.api("/addons/psak118", { method: "PUT", body: { enabled: false } });
+    expect(offPsak.body.enabled).toBe(false);
+    const psakBlocked = await s.api("/settings/psak118");
+    expect(psakBlocked.status).toBe(403);
+
     const on = await s.api("/addons/contractor", { method: "PUT", body: { enabled: true } });
     expect(on.status).toBe(200);
     expect(on.body).toMatchObject({ code: "contractor", name: "Proyek Kontraktor", enabled: true });
     expect(on.body.installedAt).toBeTruthy();
     const list2 = await s.api("/addons");
     expect(list2.body.data.find((a: any) => a.code === "contractor").enabled).toBe(true);
-    const off = await s.api("/addons/psak118", { method: "PUT", body: { enabled: false } });
-    expect(off.body.enabled).toBe(false);
+    const allowed = await s.api("/contractor/projects");
+    expect(allowed.status).toBe(200);
+
     const unknown = await s.api("/addons/nope", { method: "PUT", body: { enabled: true } });
     expect(unknown.status).toBe(404);
   });

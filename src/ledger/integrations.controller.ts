@@ -3,6 +3,7 @@ import type { Request } from "express";
 import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
+import { requireAddon } from "./addons.js";
 import {
   convertProforma,
   createApiToken,
@@ -50,9 +51,10 @@ import {
   voidProforma,
 } from "./integrations.service.js";
 
-async function ctxOf(req: Request, module: string) {
+async function ctxOf(req: Request, module: string, addon?: string) {
   const db = await getDb();
   const ctx = await authenticate(db, req.headers.authorization, header(req, "x-company-id"));
+  if (addon) await requireAddon(db, ctx.companyId, addon);
   await requireModulePermission(db, ctx, module);
   return { db, ctx };
 }
@@ -234,7 +236,7 @@ export class IntegrationsController {
 
   @Get("financial-categories")
   async listFinancialCategories(@Req() req: Request) {
-    const { db, ctx } = await ctxOf(req, "settings");
+    const { db, ctx } = await ctxOf(req, "settings", "psak118");
     return listFinancialCategories(db, ctx.companyId);
   }
 
@@ -243,7 +245,7 @@ export class IntegrationsController {
     @Req() req: Request,
     @Body() body: { code?: string; name?: string; classification?: string; sortOrder?: number | string },
   ) {
-    const { db, ctx } = await ctxOf(req, "settings");
+    const { db, ctx } = await ctxOf(req, "settings", "psak118");
     requireWrite(ctx);
     return createFinancialCategory(db, ctx, body ?? {});
   }
@@ -272,26 +274,26 @@ export class IntegrationsController {
     @Param("accountId") accountId: string,
     @Body() body: { financialCategoryId?: string | null },
   ) {
-    const { db, ctx } = await ctxOf(req, "settings");
+    const { db, ctx } = await ctxOf(req, "settings", "psak118");
     requireWrite(ctx);
     return setAccountFinancialCategory(db, ctx, accountId, body ?? {});
   }
 
   @Get("accounts/:accountId/financial-category")
   async getAccountFinancialCategory(@Req() req: Request, @Param("accountId") accountId: string) {
-    const { db, ctx } = await ctxOf(req, "settings");
+    const { db, ctx } = await ctxOf(req, "settings", "psak118");
     return getAccountFinancialCategory(db, ctx.companyId, accountId);
   }
 
   @Get("settings/psak118")
   async getPsak118(@Req() req: Request) {
-    const { db, ctx } = await ctxOf(req, "settings");
+    const { db, ctx } = await ctxOf(req, "settings", "psak118");
     return getPsak118(db, ctx.companyId);
   }
 
   @Put("settings/psak118")
   async setPsak118(@Req() req: Request, @Body() body: { enabled?: unknown }) {
-    const { db, ctx } = await ctxOf(req, "settings");
+    const { db, ctx } = await ctxOf(req, "settings", "psak118");
     requireWrite(ctx);
     return setPsak118(db, ctx, body ?? {});
   }
@@ -302,7 +304,7 @@ export class IntegrationsController {
     @Query("from") from?: string,
     @Query("to") to?: string,
   ) {
-    const { db, ctx } = await ctxOf(req, "reports");
+    const { db, ctx } = await ctxOf(req, "reports", "psak118");
     return incomeStatementPsak118(db, ctx.companyId, from, to);
   }
 
@@ -312,6 +314,16 @@ export class IntegrationsController {
   async listAddons(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req, "settings");
     return listAddons(db, ctx.companyId);
+  }
+
+  @Get("addons/store")
+  async addonStore(@Req() req: Request) {
+    await ctxOf(req, "settings");
+    return {
+      data: [],
+      placeholder: true,
+      message: "Katalog Accurate Store belum tersedia (placeholder).",
+    };
   }
 
   @Put("addons/:code")
@@ -337,14 +349,14 @@ export class IntegrationsController {
       createSalesOrder?: boolean;
     },
   ) {
-    const { db, ctx } = await ctxOf(req, "settings");
+    const { db, ctx } = await ctxOf(req, "settings", "smartlink-ecommerce");
     requireWrite(ctx);
     return importEcommerceOrders(db, ctx, body ?? {});
   }
 
   @Get("integrations/ecommerce/orders")
   async listEcommerceOrders(@Req() req: Request) {
-    const { db, ctx } = await ctxOf(req, "settings");
+    const { db, ctx } = await ctxOf(req, "settings", "smartlink-ecommerce");
     return listEcommerceOrders(db, ctx.companyId);
   }
 
@@ -357,7 +369,7 @@ export class IntegrationsController {
       lines?: { date?: string; description?: string; reference?: string; amount?: string | number }[];
     },
   ) {
-    const { db, ctx } = await ctxOf(req, "settings");
+    const { db, ctx } = await ctxOf(req, "settings", "smartlink-ebanking");
     requireWrite(ctx);
     return importBankStatement(db, ctx, body ?? {});
   }
@@ -368,7 +380,7 @@ export class IntegrationsController {
     @Query("bankAccountId") bankAccountId?: string,
     @Query("status") status?: string,
   ) {
-    const { db, ctx } = await ctxOf(req, "settings");
+    const { db, ctx } = await ctxOf(req, "settings", "smartlink-ebanking");
     return listBankStatements(db, ctx.companyId, bankAccountId, status);
   }
 
@@ -378,7 +390,7 @@ export class IntegrationsController {
     @Param("id") id: string,
     @Body() body: { cashTransactionId?: string },
   ) {
-    const { db, ctx } = await ctxOf(req, "settings");
+    const { db, ctx } = await ctxOf(req, "settings", "smartlink-ebanking");
     requireWrite(ctx);
     return matchBankStatement(db, ctx, id, body ?? {});
   }
@@ -388,14 +400,14 @@ export class IntegrationsController {
     @Req() req: Request,
     @Body() body: { customerName?: string; description?: string; amount?: string | number; vaNumber?: string },
   ) {
-    const { db, ctx } = await ctxOf(req, "settings");
+    const { db, ctx } = await ctxOf(req, "settings", "smartlink-va");
     requireWrite(ctx);
     return createVaBill(db, ctx, body ?? {});
   }
 
   @Get("integrations/va/bills")
   async listVaBills(@Req() req: Request) {
-    const { db, ctx } = await ctxOf(req, "settings");
+    const { db, ctx } = await ctxOf(req, "settings", "smartlink-va");
     return listVaBills(db, ctx.companyId);
   }
 
@@ -404,7 +416,7 @@ export class IntegrationsController {
     @Req() req: Request,
     @Body() body: { vaNumber?: string; amount?: string | number; reference?: string },
   ) {
-    const { db, ctx } = await ctxOf(req, "settings");
+    const { db, ctx } = await ctxOf(req, "settings", "smartlink-va");
     requireWrite(ctx);
     return notifyVaPayment(db, ctx, body ?? {});
   }
@@ -415,20 +427,20 @@ export class IntegrationsController {
     @Body()
     body: { invoiceType?: string; invoiceId?: string | null; amount?: string | number; description?: string },
   ) {
-    const { db, ctx } = await ctxOf(req, "settings");
+    const { db, ctx } = await ctxOf(req, "settings", "smartlink-epayment");
     requireWrite(ctx);
     return createEpaymentLink(db, ctx, body ?? {});
   }
 
   @Get("integrations/epayment/links")
   async listEpaymentLinks(@Req() req: Request) {
-    const { db, ctx } = await ctxOf(req, "settings");
+    const { db, ctx } = await ctxOf(req, "settings", "smartlink-epayment");
     return listEpaymentLinks(db, ctx.companyId);
   }
 
   @Get("integrations/epayment/links/:token")
   async getEpaymentLink(@Req() req: Request, @Param("token") token: string) {
-    const { db, ctx } = await ctxOf(req, "settings");
+    const { db, ctx } = await ctxOf(req, "settings", "smartlink-epayment");
     return getEpaymentLinkByToken(db, ctx.companyId, token);
   }
 
@@ -438,7 +450,7 @@ export class IntegrationsController {
     @Param("id") id: string,
     @Body() body: { reference?: string },
   ) {
-    const { db, ctx } = await ctxOf(req, "settings");
+    const { db, ctx } = await ctxOf(req, "settings", "smartlink-epayment");
     requireWrite(ctx);
     return payEpaymentLink(db, ctx, id, body ?? {});
   }
