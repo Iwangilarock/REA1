@@ -122,6 +122,7 @@ export async function balanceByDimension(
   dimensionRaw: string | undefined,
   fromRaw?: string,
   toRaw?: string,
+  includeOpening = false,
 ) {
   const dimension = requireDimension(dimensionRaw);
   const from = optDate(fromRaw);
@@ -159,31 +160,113 @@ export async function balanceByDimension(
 
   let tDebit = 0n;
   let tCredit = 0n;
-  const rows = r.rows
-    .map((row) => {
-      const totalDebit = dec(row.total_debit);
-      const totalCredit = dec(row.total_credit);
-      tDebit += totalDebit;
-      tCredit += totalCredit;
-      return {
-        dimensionId: row.dim_id,
-        dimensionName: row.dim_id ? (row.dim_name ?? NO_DIMENSION_NAME) : NO_DIMENSION_NAME,
-        totalDebit,
-        totalCredit,
-      };
-    })
+  const rowsFound = r.rows.map((row) => {
+    const totalDebit = dec(row.total_debit);
+    const totalCredit = dec(row.total_credit);
+    tDebit += totalDebit;
+    tCredit += totalCredit;
+    return {
+      dimensionId: row.dim_id,
+      dimensionName: row.dim_id ? (row.dim_name ?? NO_DIMENSION_NAME) : NO_DIMENSION_NAME,
+      totalDebit,
+      totalCredit,
+    };
+  });
+
+  if (!includeOpening) {
+    const rows = rowsFound
+      .sort((a, b) => {
+        if (a.dimensionId === null) return b.dimensionId === null ? 0 : 1;
+        if (b.dimensionId === null) return -1;
+        return a.dimensionName.localeCompare(b.dimensionName);
+      })
+      .map((x) => ({
+        dimensionId: x.dimensionId,
+        dimensionName: x.dimensionName,
+        totalDebit: fmt(x.totalDebit),
+        totalCredit: fmt(x.totalCredit),
+        net: fmt(x.totalDebit - x.totalCredit),
+      }));
+
+    return {
+      dimension,
+      from: from ?? null,
+      to: to ?? null,
+      rows,
+      totals: {
+        totalDebit: fmt(tDebit),
+        totalCredit: fmt(tCredit),
+        net: fmt(tDebit - tCredit),
+      },
+    };
+  }
+
+  const openings = await db.query<{
+    dimension_id: string;
+    dim_name: string | null;
+    debit: string;
+    credit: string;
+  }>(
+    `SELECT o.dimension_id, m.name AS dim_name,
+            COALESCE(SUM(o.debit), 0) AS debit,
+            COALESCE(SUM(o.credit), 0) AS credit
+       FROM dimension_opening_balances o
+       LEFT JOIN ${meta.table} m ON m.id = o.dimension_id AND m.company_id = o.company_id
+      WHERE o.company_id = $1 AND o.dimension_type = $2
+      GROUP BY o.dimension_id, m.name`,
+    [companyId, dimension],
+  );
+  const openingMap = new Map<string, { debit: bigint; credit: bigint; name: string | null }>();
+  for (const o of openings.rows) {
+    openingMap.set(o.dimension_id, {
+      debit: dec(o.debit),
+      credit: dec(o.credit),
+      name: o.dim_name,
+    });
+  }
+  const merged = new Map<string, { dimensionId: string | null; dimensionName: string; totalDebit: bigint; totalCredit: bigint }>();
+  for (const x of rowsFound) {
+    merged.set(x.dimensionId ?? "__none__", x);
+  }
+  for (const [id, o] of openingMap) {
+    if (!merged.has(id)) {
+      merged.set(id, {
+        dimensionId: id,
+        dimensionName: o.name ?? NO_DIMENSION_NAME,
+        totalDebit: 0n,
+        totalCredit: 0n,
+      });
+    }
+  }
+
+  let tOpeningDebit = 0n;
+  let tOpeningCredit = 0n;
+  for (const o of openingMap.values()) {
+    tOpeningDebit += o.debit;
+    tOpeningCredit += o.credit;
+  }
+  const rows = [...merged.values()]
     .sort((a, b) => {
       if (a.dimensionId === null) return b.dimensionId === null ? 0 : 1;
       if (b.dimensionId === null) return -1;
       return a.dimensionName.localeCompare(b.dimensionName);
     })
-    .map((x) => ({
-      dimensionId: x.dimensionId,
-      dimensionName: x.dimensionName,
-      totalDebit: fmt(x.totalDebit),
-      totalCredit: fmt(x.totalCredit),
-      net: fmt(x.totalDebit - x.totalCredit),
-    }));
+    .map((x) => {
+      const o = x.dimensionId ? openingMap.get(x.dimensionId) : undefined;
+      const openingDebit = o?.debit ?? 0n;
+      const openingCredit = o?.credit ?? 0n;
+      return {
+        dimensionId: x.dimensionId,
+        dimensionName: x.dimensionName,
+        openingDebit: fmt(openingDebit),
+        openingCredit: fmt(openingCredit),
+        openingNet: fmt(openingDebit - openingCredit),
+        totalDebit: fmt(x.totalDebit),
+        totalCredit: fmt(x.totalCredit),
+        net: fmt(x.totalDebit - x.totalCredit),
+        closingNet: fmt(openingDebit - openingCredit + x.totalDebit - x.totalCredit),
+      };
+    });
 
   return {
     dimension,
@@ -191,9 +274,13 @@ export async function balanceByDimension(
     to: to ?? null,
     rows,
     totals: {
+      openingDebit: fmt(tOpeningDebit),
+      openingCredit: fmt(tOpeningCredit),
+      openingNet: fmt(tOpeningDebit - tOpeningCredit),
       totalDebit: fmt(tDebit),
       totalCredit: fmt(tCredit),
       net: fmt(tDebit - tCredit),
+      closingNet: fmt(tOpeningDebit - tOpeningCredit + tDebit - tCredit),
     },
   };
 }

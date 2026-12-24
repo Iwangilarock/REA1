@@ -210,8 +210,9 @@ export class ReportsController {
     @Query("dimension") dimension?: string,
     @Query("from") from?: string,
     @Query("to") to?: string,
+    @Query("opening") opening?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
-    return balanceByDimension(db, ctx.companyId, dimension, from, to);
+    return balanceByDimension(db, ctx.companyId, dimension, from, to, opening === "true" || opening === "1");
   }
 }

@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Post, Put, Req } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Post, Put, Query, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
@@ -18,6 +18,11 @@ import {
   updateProject,
   type ProjectInput,
 } from "./dimensions.service.js";
+import {
+  deleteDimensionOpening,
+  listDimensionOpenings,
+  saveDimensionOpening,
+} from "./dimension-opening.service.js";
 
 async function ctxOf(req: Request) {
   const db = await getDb();
@@ -140,5 +145,41 @@ export class DimensionsController {
     requireWrite(ctx);
     await requireModulePermission(db, ctx, "masters");
     return deleteProject(db, ctx, id);
+  }
+
+  // ---------------------------------------------------------- Opening balances per dimension
+
+  @Get("dimension-opening-balances")
+  async listDimensionOpenings(@Req() req: Request, @Query("dimension") dimension?: string, @Query("dimensionId") dimensionId?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "masters");
+    return listDimensionOpenings(db, ctx.companyId, dimension, dimensionId);
+  }
+
+  @Post("dimension-opening-balances")
+  async saveDimensionOpening(
+    @Req() req: Request,
+    @Body()
+    body: {
+      dimension?: string;
+      dimensionId?: string;
+      accountId?: string;
+      debit?: string | number;
+      credit?: string | number;
+      asOfDate?: string;
+    },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    await requireModulePermission(db, ctx, "masters");
+    return saveDimensionOpening(db, ctx, body ?? {});
+  }
+
+  @Delete("dimension-opening-balances/:id")
+  async deleteDimensionOpening(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    await requireModulePermission(db, ctx, "masters");
+    return deleteDimensionOpening(db, ctx, id);
   }
 }

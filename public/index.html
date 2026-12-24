@@ -1170,7 +1170,21 @@
           </div>
           <p id="dimRepMsg" class="msg"></p>
           <table><thead><tr><th>Dimensi</th><th class="num">Pendapatan</th><th class="num">HPP</th><th class="num">Beban</th><th class="num">Laba Kotor</th><th class="num">Laba Bersih</th></tr></thead><tbody id="dimPlBody"></tbody></table>
-          <table style="margin-top:8px"><thead><tr><th>Dimensi</th><th class="num">Debit</th><th class="num">Kredit</th><th class="num">Net</th></tr></thead><tbody id="dimBalBody"></tbody></table>
+          <table style="margin-top:8px"><thead><tr><th>Dimensi</th><th class="num">Saldo Awal</th><th class="num">Debit</th><th class="num">Kredit</th><th class="num">Net</th><th class="num">Saldo Akhir</th></tr></thead><tbody id="dimBalBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Saldo Awal per Dimensi</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Dimensi<select id="dimOpenDim"><option value="branch">Cabang</option><option value="department">Departemen</option><option value="project">Proyek</option></select></label>
+            <label>Nama<select id="dimOpenTarget"></select></label>
+            <label>Akun<select id="dimOpenAcc"></select></label>
+            <label>Tanggal<input id="dimOpenDate" type="date" /></label>
+            <label>Debit<input id="dimOpenDebit" type="number" step="0.01" value="0" style="width:110px" /></label>
+            <label>Kredit<input id="dimOpenCredit" type="number" step="0.01" value="0" style="width:110px" /></label>
+            <button id="dimOpenSave">Simpan</button>
+            <button id="dimOpenLoad" class="ghost">Muat</button>
+          </div>
+          <p id="dimOpenMsg" class="msg"></p>
+          <table><thead><tr><th>Dimensi</th><th>Akun</th><th class="num">Debit</th><th class="num">Kredit</th><th class="num">Net</th><th>Tanggal</th><th></th></tr></thead><tbody id="dimOpenBody"></tbody></table>
 
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Grup Akses</h3>
           <div class="row" style="margin-bottom:8px">
@@ -3653,14 +3667,64 @@
       };
       $("dimRepBal").onclick = async () => {
         try {
-          const q = new URLSearchParams({ dimension: $("dimRepDim").value });
+          const q = new URLSearchParams({ dimension: $("dimRepDim").value, opening: "true" });
           if ($("dimRepFrom").value) q.set("from", $("dimRepFrom").value);
           if ($("dimRepTo").value) q.set("to", $("dimRepTo").value);
           const r = await api("/reports/balance-by-dimension?" + q.toString());
-          $("dimBalBody").innerHTML = r.rows.map((x) => `<tr><td>${x.dimensionName}</td><td class="num">${money(x.totalDebit)}</td><td class="num">${money(x.totalCredit)}</td><td class="num">${money(x.net)}</td></tr>`).join("")
-            + `<tr><td><b>Total</b></td><td class="num"><b>${money(r.totals.totalDebit)}</b></td><td class="num"><b>${money(r.totals.totalCredit)}</b></td><td class="num"><b>${money(r.totals.net)}</b></td></tr>`;
+          $("dimBalBody").innerHTML = r.rows.map((x) => `<tr><td>${x.dimensionName}</td><td class="num">${money(x.openingNet)}</td><td class="num">${money(x.totalDebit)}</td><td class="num">${money(x.totalCredit)}</td><td class="num">${money(x.net)}</td><td class="num">${money(x.closingNet)}</td></tr>`).join("")
+            + `<tr><td><b>Total</b></td><td class="num"><b>${money(r.totals.openingNet)}</b></td><td class="num"><b>${money(r.totals.totalDebit)}</b></td><td class="num"><b>${money(r.totals.totalCredit)}</b></td><td class="num"><b>${money(r.totals.net)}</b></td><td class="num"><b>${money(r.totals.closingNet)}</b></td></tr>`;
           setMsg("dimRepMsg", `Mutasi saldo per ${r.dimension} dimuat`, "ok");
         } catch (e) { setMsg("dimRepMsg", e.message, "err"); }
+      };
+
+      // ---------------------------------------------- F24: Saldo awal per dimensi
+      function dimOpenList() {
+        const d = $("dimOpenDim").value;
+        return d === "department" ? state.departments : d === "project" ? state.projects : state.branches;
+      }
+      function refreshDimOpenTargets() {
+        const list = dimOpenList();
+        const cur = $("dimOpenTarget").value;
+        $("dimOpenTarget").innerHTML = `<option value="">— pilih —</option>` + list.map((x) => `<option value="${x.id}">${x.name}</option>`).join("");
+        if (cur && list.some((x) => x.id === cur)) $("dimOpenTarget").value = cur;
+        $("dimOpenAcc").innerHTML = `<option value="">— pilih —</option>` + state.accounts.map((a) => `<option value="${a.id}">${a.code} ${a.name}</option>`).join("");
+      }
+      async function loadDimOpenings() {
+        if (!state.accounts.length) { try { await loadAccounts(); } catch (e) { /* opsional */ } }
+        refreshDimOpenTargets();
+        if (!$("dimOpenDate").value) $("dimOpenDate").value = todayStr();
+        try {
+          const r = await api("/dimension-opening-balances?dimension=" + encodeURIComponent($("dimOpenDim").value));
+          $("dimOpenBody").innerHTML = (r.rows || []).map((x) => `<tr>
+            <td>${x.dimensionName || ""}</td><td>${x.accountCode || ""} ${x.accountName || ""}</td>
+            <td class="num">${money(x.debit)}</td><td class="num">${money(x.credit)}</td><td class="num">${money(x.net)}</td><td>${x.asOfDate || ""}</td>
+            <td><button class="ghost" data-open-del="${x.id}">Hapus</button></td></tr>`).join("")
+            + `<tr><td colspan="2"><b>Total</b></td><td class="num"><b>${money(r.totals?.debit || "0")}</b></td><td class="num"><b>${money(r.totals?.credit || "0")}</b></td><td class="num"><b>${money(r.totals?.net || "0")}</b></td><td colspan="2"></td></tr>`;
+          $("dimOpenBody").querySelectorAll("[data-open-del]").forEach((b) => b.onclick = async () => {
+            if (!confirm("Hapus saldo awal ini?")) return;
+            try { await api("/dimension-opening-balances/" + b.dataset.openDel, { method: "DELETE" }); setMsg("dimOpenMsg", "Saldo awal dihapus", "ok"); await loadDimOpenings(); }
+            catch (e) { setMsg("dimOpenMsg", e.message, "err"); }
+          });
+        } catch (e) { setMsg("dimOpenMsg", e.message, "err"); }
+      }
+      $("dimOpenDim").onchange = () => { refreshDimOpenTargets(); loadDimOpenings(); };
+      $("dimOpenLoad").onclick = () => loadDimOpenings();
+      $("dimOpenSave").onclick = async () => {
+        try {
+          if (!$("dimOpenTarget").value) { setMsg("dimOpenMsg", "Pilih dimensi terlebih dahulu", "err"); return; }
+          if (!$("dimOpenAcc").value) { setMsg("dimOpenMsg", "Pilih akun terlebih dahulu", "err"); return; }
+          await api("/dimension-opening-balances", { method: "POST", body: JSON.stringify({
+            dimension: $("dimOpenDim").value,
+            dimensionId: $("dimOpenTarget").value,
+            accountId: $("dimOpenAcc").value,
+            debit: $("dimOpenDebit").value || "0",
+            credit: $("dimOpenCredit").value || "0",
+            asOfDate: $("dimOpenDate").value || undefined,
+          }) });
+          setMsg("dimOpenMsg", "Saldo awal tersimpan", "ok");
+          $("dimOpenDebit").value = "0"; $("dimOpenCredit").value = "0";
+          await loadDimOpenings();
+        } catch (e) { setMsg("dimOpenMsg", e.message, "err"); }
       };
 
       async function loadDimGroups() {
@@ -3805,6 +3869,7 @@
         renderDimMasters();
         await loadDimUsers();
         await loadDimApproval();
+        await loadDimOpenings();
       }
       // ---------------------------------------------- F23 Kontraktor + Integrasi
       const f23 = { projects: [], categories: [], addons: [], tokens: [], proformas: [] };
