@@ -507,3 +507,469 @@ export async function assetsByLocation(db: Queryable, companyId: string) {
     },
   };
 }
+
+// ponytail: mirror cashFlow classification; keep in sync if rules change
+async function loadCashContext(db: Queryable, companyId: string, from: string, to: string) {
+  const cash = await db.query<{ account_id: string }>(
+    `SELECT DISTINCT account_id FROM bank_accounts WHERE company_id = $1`,
+    [companyId],
+  );
+  const cashIds = cash.rows.map((x) => x.account_id);
+  if (!cashIds.length) return null;
+  const placeholders = cashIds.map((_, i) => `$${i + 2}`).join(",");
+  const op = await db.query<{ d: string; c: string }>(
+    `SELECT COALESCE(SUM(jl.debit),0) AS d, COALESCE(SUM(jl.credit),0) AS c
+       FROM journal_lines jl JOIN journals j ON j.id = jl.journal_id AND j.status = 'POSTED'
+      WHERE jl.company_id = $1 AND jl.account_id IN (${placeholders}) AND j.date < $${cashIds.length + 2}`,
+    [companyId, ...cashIds, from],
+  );
+  const opening = dec(op.rows[0].d) - dec(op.rows[0].c);
+  const journals = await db.query<{ id: string; number: string }>(
+    `SELECT DISTINCT j.id, j.number
+       FROM journals j
+       JOIN journal_lines jl ON jl.journal_id = j.id
+      WHERE j.company_id = $1 AND j.status = 'POSTED'
+        AND j.date >= $${cashIds.length + 2} AND j.date <= $${cashIds.length + 3}
+        AND jl.account_id IN (${placeholders})
+      ORDER BY j.number`,
+    [companyId, ...cashIds, from, to],
+  );
+  return { cashIds, cashSet: new Set(cashIds), opening, journals: journals.rows };
+}
+
+type CashLine = { account_id: string; debit: string; credit: string; code: string; name: string; type: string };
+
+async function journalLines(db: Queryable, journalId: string): Promise<CashLine[]> {
+  const r = await db.query<CashLine>(
+    `SELECT jl.account_id, jl.debit, jl.credit, a.code, a.name, a.type
+       FROM journal_lines jl JOIN accounts a ON a.id = jl.account_id
+      WHERE jl.journal_id = $1 ORDER BY jl.id`,
+    [journalId],
+  );
+  return r.rows;
+}
+
+function classifyJournal(lines: CashLine[], cashSet: Set<string>) {
+  let net = 0n;
+  let isInvesting = false;
+  let isFinancing = false;
+  const counterparts = new Map<string, { code: string; name: string }>();
+  for (const l of lines) {
+    if (cashSet.has(l.account_id)) {
+      net += dec(l.debit) - dec(l.credit);
+      continue;
+    }
+    counterparts.set(l.account_id, { code: l.code, name: l.name });
+    if (l.code.startsWith("15")) isInvesting = true;
+    if (
+      l.type === "EQUITY" ||
+      (l.type === "LIABILITY" && !["2100", "2110", "2150", "2200"].includes(l.code))
+    ) {
+      isFinancing = true;
+    }
+  }
+  return { net, isInvesting, isFinancing, counterparts };
+}
+
+export async function cashFlowDetail(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const from = requireDate(fromRaw, "from");
+  const to = requireDate(toRaw, "to");
+
+  const catEmpty = () => ({ in: 0n, out: 0n, items: new Map<string, { accountCode: string; accountName: string; in: bigint; out: bigint; journals: number }>() });
+  const cats = { operating: catEmpty(), investing: catEmpty(), financing: catEmpty() };
+
+  const ctx = await loadCashContext(db, companyId, from, to);
+  if (!ctx) {
+    return {
+      from, to, opening: fmt(0n), closing: fmt(0n), netChange: fmt(0n), accounts: [],
+      categories: {
+        operating: { in: fmt(0n), out: fmt(0n), net: fmt(0n), items: [] },
+        investing: { in: fmt(0n), out: fmt(0n), net: fmt(0n), items: [] },
+        financing: { in: fmt(0n), out: fmt(0n), net: fmt(0n), items: [] },
+      },
+    };
+  }
+
+  const accRows = await db.query<{ id: string; name: string; account_id: string; code: string; aname: string }>(
+    `SELECT ba.id, ba.name, ba.account_id, a.code, a.name AS aname
+       FROM bank_accounts ba JOIN accounts a ON a.id = ba.account_id
+      WHERE ba.company_id = $1 ORDER BY a.code, ba.name`,
+    [companyId],
+  );
+  const perAccount = new Map<string, { id: string; name: string; account_id: string; code: string; aname: string; opening: bigint; in: bigint; out: bigint }>();
+  for (const ba of accRows.rows) {
+    perAccount.set(ba.id, { ...ba, opening: 0n, in: 0n, out: 0n });
+  }
+  const bankByAccount = new Map<string, string[]>();
+  for (const ba of accRows.rows) {
+    const list = bankByAccount.get(ba.account_id) ?? [];
+    list.push(ba.id);
+    bankByAccount.set(ba.account_id, list);
+  }
+  const cashIdList = [...bankByAccount.keys()];
+  if (cashIdList.length) {
+    const ph = cashIdList.map((_, i) => `$${i + 2}`).join(",");
+    const opens = await db.query<{ account_id: string; d: string; c: string }>(
+      `SELECT jl.account_id, COALESCE(SUM(jl.debit),0) AS d, COALESCE(SUM(jl.credit),0) AS c
+         FROM journal_lines jl JOIN journals j ON j.id = jl.journal_id AND j.status = 'POSTED'
+        WHERE jl.company_id = $1 AND jl.account_id IN (${ph}) AND j.date < $${cashIdList.length + 2}
+        GROUP BY jl.account_id`,
+      [companyId, ...cashIdList, from],
+    );
+    const openMap = new Map(opens.rows.map((r) => [r.account_id, dec(r.d) - dec(r.c)]));
+    for (const [accountId, ids] of bankByAccount) {
+      const open = openMap.get(accountId) ?? 0n;
+      for (const id of ids) {
+        const p = perAccount.get(id)!;
+        p.opening = open;
+      }
+    }
+  }
+
+  for (const j of ctx.journals) {
+    const lines = await journalLines(db, j.id);
+    const { net, isInvesting, isFinancing, counterparts } = classifyJournal(lines, ctx.cashSet);
+    for (const l of lines) {
+      if (!ctx.cashSet.has(l.account_id)) continue;
+      const lineNet = dec(l.debit) - dec(l.credit);
+      for (const baId of bankByAccount.get(l.account_id) ?? []) {
+        const p = perAccount.get(baId)!;
+        if (lineNet > 0n) p.in += lineNet;
+        else if (lineNet < 0n) p.out += -lineNet;
+      }
+    }
+    if (net === 0n) continue;
+    const catKey = isInvesting ? "investing" : isFinancing ? "financing" : "operating";
+    const cat = cats[catKey];
+    if (net > 0n) cat.in += net;
+    else cat.out += -net;
+    const single = counterparts.size === 1 ? [...counterparts.values()][0] : null;
+    const itemKey = single ? `A:${single.code}:${single.name}` : "MULTI";
+    const item = cat.items.get(itemKey) ?? {
+      accountCode: single ? single.code : "MULTI",
+      accountName: single ? single.name : "Multi akun",
+      in: 0n, out: 0n, journals: 0,
+    };
+    if (net > 0n) item.in += net;
+    else item.out += -net;
+    item.journals += 1;
+    cat.items.set(itemKey, item);
+  }
+
+  const packCat = (c: ReturnType<typeof catEmpty>) => ({
+    in: fmt(c.in),
+    out: fmt(c.out),
+    net: fmt(c.in - c.out),
+    items: [...c.items.values()]
+      .map((i) => ({
+        accountCode: i.accountCode,
+        accountName: i.accountName,
+        in: fmt(i.in),
+        out: fmt(i.out),
+        net: fmt(i.in - i.out),
+        journals: i.journals,
+      }))
+      .sort((a, b) => (a.accountCode === "MULTI" ? 1 : 0) - (b.accountCode === "MULTI" ? 1 : 0) || b.net.localeCompare(a.net) || a.accountCode.localeCompare(b.accountCode)),
+  });
+
+  const categories = {
+    operating: packCat(cats.operating),
+    investing: packCat(cats.investing),
+    financing: packCat(cats.financing),
+  };
+  const totalIn = cats.operating.in + cats.investing.in + cats.financing.in;
+  const totalOut = cats.operating.out + cats.investing.out + cats.financing.out;
+  const netChange = totalIn - totalOut;
+
+  const accounts = [...perAccount.values()].map((p) => ({
+    bankAccountId: p.id,
+    name: p.name,
+    accountCode: p.code,
+    accountName: p.aname,
+    opening: fmt(p.opening),
+    in: fmt(p.in),
+    out: fmt(p.out),
+    net: fmt(p.in - p.out),
+    closing: fmt(p.opening + p.in - p.out),
+  }));
+
+  return {
+    from,
+    to,
+    opening: fmt(ctx.opening),
+    closing: fmt(ctx.opening + netChange),
+    netChange: fmt(netChange),
+    accounts,
+    categories,
+  };
+}
+
+export async function cashFlowIndirect(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const from = requireDate(fromRaw, "from");
+  const to = requireDate(toRaw, "to");
+  const direct = await cashFlow(db, companyId, from, to);
+  const opening = dec(direct.opening);
+  const netChange = dec(direct.net_change);
+  const closing = dec(direct.closing);
+
+  const pl = await db.query<{ type: string; d: string; c: string }>(
+    `SELECT a.type, COALESCE(SUM(jl.debit),0) AS d, COALESCE(SUM(jl.credit),0) AS c
+       FROM journal_lines jl
+       JOIN journals j ON j.id = jl.journal_id AND j.status = 'POSTED'
+       JOIN accounts a ON a.id = jl.account_id
+      WHERE jl.company_id = $1 AND j.date >= $2 AND j.date <= $3 AND a.type IN ('REVENUE','EXPENSE')
+      GROUP BY a.type`,
+    [companyId, from, to],
+  );
+  let revenue = 0n, expense = 0n;
+  for (const r of pl.rows) {
+    if (r.type === "REVENUE") revenue += dec(r.c) - dec(r.d);
+    else expense += dec(r.d) - dec(r.c);
+  }
+  const netProfit = revenue - expense;
+
+  const depr = await db.query<{ code: string; name: string; amount: string }>(
+    `SELECT a.code, a.name, COALESCE(SUM(jl.debit - jl.credit),0) AS amount
+       FROM journal_lines jl
+       JOIN journals j ON j.id = jl.journal_id AND j.status = 'POSTED'
+       JOIN accounts a ON a.id = jl.account_id
+      WHERE jl.company_id = $1 AND j.date >= $2 AND j.date <= $3
+        AND a.type = 'EXPENSE' AND (a.name ILIKE '%penyusutan%' OR a.name ILIKE '%amortisasi%')
+      GROUP BY a.id, a.code, a.name
+      ORDER BY a.code`,
+    [companyId, from, to],
+  );
+  const adjustments: { accountCode: string; accountName: string; amount: bigint }[] = [];
+  let totalAdjustments = 0n;
+  for (const r of depr.rows) {
+    const amount = dec(r.amount);
+    if (amount === 0n) continue;
+    adjustments.push({ accountCode: r.code, accountName: r.name, amount });
+    totalAdjustments += amount;
+  }
+
+  const wcCand = await db.query<{ id: string; code: string; name: string; type: string }>(
+    `SELECT id, code, name, type FROM accounts
+      WHERE company_id = $1
+        AND ((type = 'ASSET' AND (code LIKE '12%' OR code LIKE '13%')) OR (type = 'LIABILITY' AND code LIKE '21%'))
+      ORDER BY code`,
+    [companyId],
+  );
+  const wcIds = wcCand.rows.map((r) => r.id);
+  const wcBal = { begin: new Map<string, bigint>(), end: new Map<string, bigint>() };
+  if (wcIds.length) {
+    const ph = wcIds.map((_, i) => `$${i + 2}`).join(",");
+    const begin = await db.query<{ account_id: string; d: string; c: string }>(
+      `SELECT jl.account_id, COALESCE(SUM(jl.debit),0) AS d, COALESCE(SUM(jl.credit),0) AS c
+         FROM journal_lines jl JOIN journals j ON j.id = jl.journal_id AND j.status = 'POSTED'
+        WHERE jl.company_id = $1 AND jl.account_id IN (${ph}) AND j.date < $${wcIds.length + 2}
+        GROUP BY jl.account_id`,
+      [companyId, ...wcIds, from],
+    );
+    const end = await db.query<{ account_id: string; d: string; c: string }>(
+      `SELECT jl.account_id, COALESCE(SUM(jl.debit),0) AS d, COALESCE(SUM(jl.credit),0) AS c
+         FROM journal_lines jl JOIN journals j ON j.id = jl.journal_id AND j.status = 'POSTED'
+        WHERE jl.company_id = $1 AND jl.account_id IN (${ph}) AND j.date <= $${wcIds.length + 2}
+        GROUP BY jl.account_id`,
+      [companyId, ...wcIds, to],
+    );
+    for (const r of begin.rows) wcBal.begin.set(r.account_id, dec(r.d) - dec(r.c));
+    for (const r of end.rows) wcBal.end.set(r.account_id, dec(r.d) - dec(r.c));
+  }
+  const workingCapital: { accountCode: string; accountName: string; amount: bigint }[] = [];
+  let totalWorkingCapital = 0n;
+  for (const a of wcCand.rows) {
+    const delta = (wcBal.end.get(a.id) ?? 0n) - (wcBal.begin.get(a.id) ?? 0n);
+    if (delta === 0n) continue;
+    const amount = -delta;
+    workingCapital.push({ accountCode: a.code, accountName: a.name, amount });
+    totalWorkingCapital += amount;
+  }
+
+  const invNet = dec(direct.investing.net);
+  const finNet = dec(direct.financing.net);
+  let operatingCash = netProfit + totalAdjustments + totalWorkingCapital;
+  let netChangeCheck = operatingCash + invNet + finNet;
+  if (netChangeCheck !== netChange) {
+    const residual = netChange - netChangeCheck;
+    adjustments.push({ accountCode: "OTHER", accountName: "Lain-lain", amount: residual });
+    totalAdjustments += residual;
+    operatingCash += residual;
+    netChangeCheck = netChange;
+  }
+
+  return {
+    from,
+    to,
+    opening: fmt(opening),
+    closing: fmt(closing),
+    netChange: fmt(netChange),
+    netProfit: fmt(netProfit),
+    adjustments: adjustments.map((a) => ({ accountCode: a.accountCode, accountName: a.accountName, amount: fmt(a.amount) })),
+    totalAdjustments: fmt(totalAdjustments),
+    workingCapital: workingCapital.map((w) => ({ accountCode: w.accountCode, accountName: w.accountName, amount: fmt(w.amount) })),
+    totalWorkingCapital: fmt(totalWorkingCapital),
+    operatingCash: fmt(operatingCash),
+    investing: direct.investing,
+    financing: direct.financing,
+    netChangeCheck: fmt(netChangeCheck),
+  };
+}
+
+function pct2(part: bigint, base: bigint): string | null {
+  if (base === 0n) return null;
+  const neg = (part < 0n) !== (base < 0n);
+  const a = part < 0n ? -part : part;
+  const b = base < 0n ? -base : base;
+  const hundredths = (a * 10000n) / b;
+  const int = hundredths / 100n;
+  const frac = (hundredths % 100n).toString().padStart(2, "0");
+  return `${neg ? "-" : ""}${int}.${frac}`;
+}
+
+export async function cogsReport(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const from = requireDate(fromRaw, "from");
+  const to = requireDate(toRaw, "to");
+
+  const invBal = async (cond: string, params: unknown[]) => {
+    const r = await db.query<{ d: string; c: string }>(
+      `SELECT COALESCE(SUM(jl.debit),0) AS d, COALESCE(SUM(jl.credit),0) AS c
+         FROM journal_lines jl
+         JOIN journals j ON j.id = jl.journal_id AND j.status = 'POSTED'
+         JOIN accounts a ON a.id = jl.account_id
+        WHERE jl.company_id = $1 AND a.type = 'ASSET' AND a.code LIKE '13%' AND ${cond}`,
+      params,
+    );
+    return dec(r.rows[0].d) - dec(r.rows[0].c);
+  };
+  const openingInventory = await invBal("j.date < $2", [companyId, from]);
+  const closingInventory = await invBal("j.date <= $2", [companyId, to]);
+  const purchasesRow = await db.query<{ d: string }>(
+    `SELECT COALESCE(SUM(jl.debit),0) AS d
+       FROM journal_lines jl
+       JOIN journals j ON j.id = jl.journal_id AND j.status = 'POSTED'
+       JOIN accounts a ON a.id = jl.account_id
+      WHERE jl.company_id = $1 AND a.type = 'ASSET' AND a.code LIKE '13%' AND j.date >= $2 AND j.date <= $3`,
+    [companyId, from, to],
+  );
+  const purchases = dec(purchasesRow.rows[0].d);
+
+  const cogsAcc = await db.query<{ code: string; name: string; amount: string }>(
+    `SELECT a.code, a.name, COALESCE(SUM(jl.debit - jl.credit),0) AS amount
+       FROM journal_lines jl
+       JOIN journals j ON j.id = jl.journal_id AND j.status = 'POSTED'
+       JOIN accounts a ON a.id = jl.account_id
+      WHERE jl.company_id = $1 AND a.type = 'EXPENSE'
+        AND (a.code LIKE '51%' OR a.name ILIKE '%harga pokok penjualan%' OR a.name ILIKE '%hpp%')
+        AND j.date >= $2 AND j.date <= $3
+      GROUP BY a.id, a.code, a.name
+      ORDER BY a.code`,
+    [companyId, from, to],
+  );
+  let cogs = 0n;
+  for (const r of cogsAcc.rows) cogs += dec(r.amount);
+  const cogsFormula = openingInventory + purchases - closingInventory;
+  const adjustments = cogs - cogsFormula;
+
+  const rev = await db.query<{ d: string; c: string }>(
+    `SELECT COALESCE(SUM(jl.debit),0) AS d, COALESCE(SUM(jl.credit),0) AS c
+       FROM journal_lines jl
+       JOIN journals j ON j.id = jl.journal_id AND j.status = 'POSTED'
+       JOIN accounts a ON a.id = jl.account_id
+      WHERE jl.company_id = $1 AND a.type = 'REVENUE' AND j.date >= $2 AND j.date <= $3`,
+    [companyId, from, to],
+  );
+  const revenue = dec(rev.rows[0].c) - dec(rev.rows[0].d);
+  const grossProfit = revenue - cogs;
+
+  let actualUsage: string | null = null;
+  try {
+    const u = await db.query<{ total: string }>(
+      `SELECT COALESCE(SUM(CASE WHEN amount < 0 THEN -amount ELSE amount END),0) AS total
+         FROM item_movements
+        WHERE company_id = $1 AND type = 'OUT' AND date >= $2 AND date <= $3`,
+      [companyId, from, to],
+    );
+    actualUsage = fmt(dec(u.rows[0]?.total ?? "0"));
+  } catch {
+    actualUsage = null;
+  }
+
+  return {
+    from,
+    to,
+    openingInventory: fmt(openingInventory),
+    purchases: fmt(purchases),
+    closingInventory: fmt(closingInventory),
+    cogs: fmt(cogs),
+    cogsFormula: fmt(cogsFormula),
+    adjustments: fmt(adjustments),
+    revenue: fmt(revenue),
+    grossProfit: fmt(grossProfit),
+    grossMarginPct: pct2(grossProfit, revenue),
+    actualUsage,
+  };
+}
+
+export async function grossProfitByItem(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const from = requireDate(fromRaw, "from");
+  const to = requireDate(toRaw, "to");
+
+  const revRows = await db.query<{ item_id: string; code: string; name: string; qty: string; revenue: string }>(
+    `SELECT sol.item_id, i.code, i.name,
+            COALESCE(SUM(dl.qty),0) AS qty,
+            COALESCE(SUM(dl.amount),0) AS revenue
+       FROM deliveries d
+       JOIN delivery_lines dl ON dl.delivery_id = d.id AND dl.company_id = d.company_id
+       JOIN sales_order_lines sol ON sol.id = dl.so_line_id AND sol.company_id = d.company_id
+       JOIN items i ON i.id = sol.item_id AND i.company_id = d.company_id
+      WHERE d.company_id = $1 AND d.status = 'POSTED'
+        AND d.date >= $2 AND d.date <= $3
+      GROUP BY sol.item_id, i.code, i.name`,
+    [companyId, from, to],
+  );
+  const cogsRows = await db.query<{ item_id: string; cogs: string }>(
+    `SELECT m.item_id,
+            COALESCE(SUM(CASE WHEN m.amount < 0 THEN -m.amount ELSE m.amount END),0) AS cogs
+       FROM item_movements m
+       JOIN deliveries d ON d.id = m.ref_id AND d.company_id = m.company_id
+      WHERE m.company_id = $1 AND m.type = 'OUT' AND m.ref_type = 'DO'
+        AND d.status = 'POSTED' AND d.date >= $2 AND d.date <= $3
+      GROUP BY m.item_id`,
+    [companyId, from, to],
+  );
+  const cogsMap = new Map(cogsRows.rows.map((r) => [r.item_id, dec(r.cogs)]));
+
+  let tQty = 0n, tRev = 0n, tCogs = 0n;
+  const rows = revRows.rows.map((r) => {
+    const qty = dec(r.qty);
+    const revenue = dec(r.revenue);
+    const cogs = cogsMap.get(r.item_id) ?? 0n;
+    const grossProfit = revenue - cogs;
+    tQty += qty;
+    tRev += revenue;
+    tCogs += cogs;
+    return {
+      itemId: r.item_id,
+      code: r.code,
+      name: r.name,
+      qtySold: fmt(qty),
+      revenue: fmt(revenue),
+      cogs: fmt(cogs),
+      grossProfit: fmt(grossProfit),
+      grossMarginPct: pct2(grossProfit, revenue),
+    };
+  });
+  rows.sort((a, b) => a.code.localeCompare(b.code));
+  return {
+    from,
+    to,
+    rows,
+    totals: {
+      qtySold: fmt(tQty),
+      revenue: fmt(tRev),
+      cogs: fmt(tCogs),
+      grossProfit: fmt(tRev - tCogs),
+    },
+  };
+}

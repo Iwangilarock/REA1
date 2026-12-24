@@ -8,6 +8,10 @@ import {
   agingReceivable,
   assetsByLocation,
   cashFlow,
+  cashFlowDetail,
+  cashFlowIndirect,
+  cogsReport,
+  grossProfitByItem,
   productionCost,
   productionSummary,
   salesByCustomer,
@@ -38,6 +42,30 @@ export class ReportsController {
   async cashFlow(@Req() req: Request, @Query("from") from?: string, @Query("to") to?: string) {
     const { db, ctx } = await ctxOf(req);
     return cashFlow(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/cash-flow-detail")
+  async cashFlowDetail(@Req() req: Request, @Query("from") from?: string, @Query("to") to?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return cashFlowDetail(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/cash-flow-indirect")
+  async cashFlowIndirect(@Req() req: Request, @Query("from") from?: string, @Query("to") to?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return cashFlowIndirect(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/cogs")
+  async cogs(@Req() req: Request, @Query("from") from?: string, @Query("to") to?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return cogsReport(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/gross-profit-by-item")
+  async grossProfitByItem(@Req() req: Request, @Query("from") from?: string, @Query("to") to?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return grossProfitByItem(db, ctx.companyId, from, to);
   }
 
   @Get("reports/sales-by-customer")
