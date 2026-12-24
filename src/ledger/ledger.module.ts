@@ -8,8 +8,22 @@ import { ManufacturingController } from "./manufacturing.controller.js";
 import { FixedAssetsController } from "./fixed-assets.controller.js";
 import { FxController } from "./fx.controller.js";
 import { MarketplaceController } from "./marketplace.controller.js";
+import { SettingsController } from "./settings.controller.js";
+import { ReportsController } from "./reports.controller.js";
 
 @Module({
-  controllers: [LedgerController, CashController, PurchasingController, SalesController, InventoryController, ManufacturingController, FixedAssetsController, FxController, MarketplaceController],
+  controllers: [
+    LedgerController,
+    CashController,
+    PurchasingController,
+    SalesController,
+    InventoryController,
+    ManufacturingController,
+    FixedAssetsController,
+    FxController,
+    MarketplaceController,
+    SettingsController,
+    ReportsController,
+  ],
 })
 export class LedgerModule {}
