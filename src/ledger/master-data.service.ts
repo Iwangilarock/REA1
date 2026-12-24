@@ -1,0 +1,637 @@
+import { randomUUID } from "node:crypto";
+import type { Queryable } from "../db.js";
+import { audit, dec, fmt, LedgerError, nextNumber, postJournal, reverseJournal } from "../ledger.js";
+import { isValidDateStr } from "./terms.js";
+
+const CATEGORY_KINDS = ["CUSTOMER", "SUPPLIER", "ITEM", "SALES"];
+const CONTACT_TYPES = ["CUSTOMER", "SUPPLIER", "BOTH"];
+const ACCRUAL_STATUSES = ["OPEN", "SETTLED", "VOID"];
+
+function dateOnly(v: string | Date | null): string | null {
+  if (v === null || v === undefined) return null;
+  return v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10);
+}
+
+function today(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
+}
+
+// ------------------------------------------------------------ Categories
+
+interface CategoryRow {
+  id: string;
+  company_id: string;
+  kind: string;
+  name: string;
+  is_active: boolean;
+  created_at: string | Date;
+}
+
+function categoryJson(r: CategoryRow) {
+  return {
+    id: r.id,
+    companyId: r.company_id,
+    kind: r.kind,
+    name: r.name,
+    isActive: Boolean(r.is_active),
+    createdAt: r.created_at,
+  };
+}
+
+async function getCategoryRow(db: Queryable, companyId: string, id: string): Promise<CategoryRow> {
+  const r = await db.query<CategoryRow>(
+    `SELECT id, company_id, kind, name, is_active, created_at
+       FROM master_categories WHERE id = $1 AND company_id = $2`,
+    [id, companyId],
+  );
+  if (!r.rows.length) throw new LedgerError("Category not found", 404);
+  return r.rows[0];
+}
+
+export async function listCategories(db: Queryable, companyId: string, kind?: string) {
+  const params: unknown[] = [companyId];
+  const where = ["company_id = $1"];
+  if (kind !== undefined && kind !== "") {
+    if (!CATEGORY_KINDS.includes(kind)) throw new LedgerError("Invalid category kind", 400);
+    params.push(kind);
+    where.push(`kind = $${params.length}`);
+  }
+  const r = await db.query<CategoryRow>(
+    `SELECT id, company_id, kind, name, is_active, created_at
+       FROM master_categories
+      WHERE ${where.join(" AND ")}
+      ORDER BY kind, name`,
+    params,
+  );
+  return { data: r.rows.map(categoryJson) };
+}
+
+export async function createCategory(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  body: { kind?: string; name?: string },
+) {
+  const kind = body?.kind;
+  if (typeof kind !== "string" || !CATEGORY_KINDS.includes(kind)) {
+    throw new LedgerError("Invalid category kind", 400);
+  }
+  const name = typeof body?.name === "string" ? body.name.trim() : "";
+  if (!name) throw new LedgerError("name required", 400);
+  const dup = await db.query(
+    `SELECT 1 FROM master_categories WHERE company_id = $1 AND kind = $2 AND name = $3`,
+    [ctx.companyId, kind, name],
+  );
+  if (dup.rows.length) throw new LedgerError("Category already exists", 409);
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO master_categories (id, company_id, kind, name, is_active)
+     VALUES ($1,$2,$3,$4,true)`,
+    [id, ctx.companyId, kind, name],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "CREATE",
+    entity: "master_category",
+    entityId: id,
+    detail: { kind, name },
+  });
+  return categoryJson(await getCategoryRow(db, ctx.companyId, id));
+}
+
+export async function updateCategory(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+  body: { name?: string; isActive?: boolean },
+) {
+  const cur = await getCategoryRow(db, ctx.companyId, id);
+  let name = cur.name;
+  if (body?.name !== undefined) {
+    name = typeof body.name === "string" ? body.name.trim() : "";
+    if (!name) throw new LedgerError("name required", 400);
+    if (name !== cur.name) {
+      const dup = await db.query(
+        `SELECT 1 FROM master_categories WHERE company_id = $1 AND kind = $2 AND name = $3 AND id <> $4`,
+        [ctx.companyId, cur.kind, name, id],
+      );
+      if (dup.rows.length) throw new LedgerError("Category already exists", 409);
+    }
+  }
+  const isActive = body?.isActive === undefined ? cur.is_active : Boolean(body.isActive);
+  await db.query(
+    `UPDATE master_categories SET name = $1, is_active = $2 WHERE id = $3 AND company_id = $4`,
+    [name, isActive, id, ctx.companyId],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "UPDATE",
+    entity: "master_category",
+    entityId: id,
+    detail: { name, isActive },
+  });
+  return categoryJson(await getCategoryRow(db, ctx.companyId, id));
+}
+
+// ------------------------------------------------------------ Contacts
+
+interface ContactRow {
+  id: string;
+  company_id: string;
+  type: string;
+  code: string;
+  name: string;
+  category_id: string | null;
+  category_name: string | null;
+  npwp: string;
+  email: string;
+  phone: string;
+  address: string;
+  is_active: boolean;
+  created_at: string | Date;
+}
+
+function contactJson(r: ContactRow) {
+  return {
+    id: r.id,
+    companyId: r.company_id,
+    type: r.type,
+    code: r.code,
+    name: r.name,
+    categoryId: r.category_id,
+    categoryName: r.category_name ?? null,
+    npwp: r.npwp,
+    email: r.email,
+    phone: r.phone,
+    address: r.address,
+    isActive: Boolean(r.is_active),
+    createdAt: r.created_at,
+  };
+}
+
+async function getContactRow(db: Queryable, companyId: string, id: string): Promise<ContactRow> {
+  const r = await db.query<ContactRow>(
+    `SELECT c.id, c.company_id, c.type, c.code, c.name, c.category_id, mc.name AS category_name,
+            c.npwp, c.email, c.phone, c.address, c.is_active, c.created_at
+       FROM contacts c
+       LEFT JOIN master_categories mc ON mc.id = c.category_id
+      WHERE c.id = $1 AND c.company_id = $2`,
+    [id, companyId],
+  );
+  if (!r.rows.length) throw new LedgerError("Contact not found", 404);
+  return r.rows[0];
+}
+
+async function resolveContactCategory(
+  db: Queryable,
+  companyId: string,
+  categoryId: string | null | undefined,
+): Promise<string | null> {
+  if (categoryId === undefined || categoryId === null || categoryId === "") return null;
+  const r = await db.query<{ kind: string }>(
+    `SELECT kind FROM master_categories WHERE id = $1 AND company_id = $2`,
+    [categoryId, companyId],
+  );
+  const cat = r.rows[0];
+  if (!cat || (cat.kind !== "CUSTOMER" && cat.kind !== "SUPPLIER")) {
+    throw new LedgerError("Invalid category", 400);
+  }
+  return categoryId;
+}
+
+export async function listContacts(db: Queryable, companyId: string, type?: string) {
+  const params: unknown[] = [companyId];
+  const where = ["c.company_id = $1"];
+  if (type !== undefined && type !== "") {
+    if (type !== "CUSTOMER" && type !== "SUPPLIER") throw new LedgerError("Invalid contact type", 400);
+    params.push(type);
+    where.push(`c.type IN ($${params.length}, 'BOTH')`);
+  }
+  const r = await db.query<ContactRow>(
+    `SELECT c.id, c.company_id, c.type, c.code, c.name, c.category_id, mc.name AS category_name,
+            c.npwp, c.email, c.phone, c.address, c.is_active, c.created_at
+       FROM contacts c
+       LEFT JOIN master_categories mc ON mc.id = c.category_id
+      WHERE ${where.join(" AND ")}
+      ORDER BY c.code`,
+    params,
+  );
+  return { data: r.rows.map(contactJson) };
+}
+
+export async function createContact(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  body: {
+    type?: string;
+    code?: string;
+    name?: string;
+    categoryId?: string | null;
+    npwp?: string;
+    email?: string;
+    phone?: string;
+    address?: string;
+  },
+) {
+  const type = body?.type;
+  if (typeof type !== "string" || !CONTACT_TYPES.includes(type)) {
+    throw new LedgerError("Invalid contact type", 400);
+  }
+  const code = typeof body?.code === "string" ? body.code.trim() : "";
+  if (!code) throw new LedgerError("code required", 400);
+  const name = typeof body?.name === "string" ? body.name.trim() : "";
+  if (!name) throw new LedgerError("name required", 400);
+  const categoryId = await resolveContactCategory(db, ctx.companyId, body?.categoryId);
+  const dup = await db.query(`SELECT 1 FROM contacts WHERE company_id = $1 AND code = $2`, [
+    ctx.companyId,
+    code,
+  ]);
+  if (dup.rows.length) throw new LedgerError("Contact code already exists", 409);
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO contacts (id, company_id, type, code, name, category_id, npwp, email, phone, address, is_active)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,true)`,
+    [
+      id,
+      ctx.companyId,
+      type,
+      code,
+      name,
+      categoryId,
+      body.npwp ?? "",
+      body.email ?? "",
+      body.phone ?? "",
+      body.address ?? "",
+    ],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "CREATE",
+    entity: "contact",
+    entityId: id,
+    detail: { type, code, name },
+  });
+  return contactJson(await getContactRow(db, ctx.companyId, id));
+}
+
+export async function updateContact(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+  body: {
+    type?: string;
+    code?: string;
+    name?: string;
+    categoryId?: string | null;
+    npwp?: string;
+    email?: string;
+    phone?: string;
+    address?: string;
+    isActive?: boolean;
+  },
+) {
+  const cur = await getContactRow(db, ctx.companyId, id);
+  let type = cur.type;
+  if (body?.type !== undefined) {
+    if (typeof body.type !== "string" || !CONTACT_TYPES.includes(body.type)) {
+      throw new LedgerError("Invalid contact type", 400);
+    }
+    type = body.type;
+  }
+  let code = cur.code;
+  if (body?.code !== undefined) {
+    code = typeof body.code === "string" ? body.code.trim() : "";
+    if (!code) throw new LedgerError("code required", 400);
+    if (code !== cur.code) {
+      const dup = await db.query(
+        `SELECT 1 FROM contacts WHERE company_id = $1 AND code = $2 AND id <> $3`,
+        [ctx.companyId, code, id],
+      );
+      if (dup.rows.length) throw new LedgerError("Contact code already exists", 409);
+    }
+  }
+  let name = cur.name;
+  if (body?.name !== undefined) {
+    name = typeof body.name === "string" ? body.name.trim() : "";
+    if (!name) throw new LedgerError("name required", 400);
+  }
+  const categoryId =
+    body?.categoryId === undefined
+      ? cur.category_id
+      : await resolveContactCategory(db, ctx.companyId, body.categoryId);
+  const npwp = body?.npwp ?? cur.npwp;
+  const email = body?.email ?? cur.email;
+  const phone = body?.phone ?? cur.phone;
+  const address = body?.address ?? cur.address;
+  const isActive = body?.isActive === undefined ? cur.is_active : Boolean(body.isActive);
+  await db.query(
+    `UPDATE contacts
+        SET type = $1, code = $2, name = $3, category_id = $4, npwp = $5,
+            email = $6, phone = $7, address = $8, is_active = $9
+      WHERE id = $10 AND company_id = $11`,
+    [type, code, name, categoryId, npwp, email, phone, address, isActive, id, ctx.companyId],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "UPDATE",
+    entity: "contact",
+    entityId: id,
+    detail: { type, code, name },
+  });
+  return contactJson(await getContactRow(db, ctx.companyId, id));
+}
+
+// ------------------------------------------------------------ Expense accruals
+
+interface AccrualRow {
+  id: string;
+  company_id: string;
+  number: string;
+  date: string | Date;
+  due_date: string | Date | null;
+  expense_account_id: string;
+  expense_account_name: string | null;
+  payable_account_id: string;
+  payable_account_name: string | null;
+  amount: string;
+  memo: string;
+  journal_id: string;
+  journal_number: string | null;
+  status: string;
+  settle_date: string | Date | null;
+  settle_journal_id: string | null;
+  settle_bank_account_id: string | null;
+  settle_bank_account_name: string | null;
+  created_at: string | Date;
+}
+
+const ACCRUAL_SELECT = `SELECT a.id, a.company_id, a.number, a.date, a.due_date,
+       a.expense_account_id, ea.name AS expense_account_name,
+       a.payable_account_id, pa.name AS payable_account_name,
+       a.amount, a.memo, a.journal_id, j.number AS journal_number, a.status,
+       a.settle_date, a.settle_journal_id, a.settle_bank_account_id,
+       sb.name AS settle_bank_account_name, a.created_at
+  FROM expense_accruals a
+  LEFT JOIN accounts ea ON ea.id = a.expense_account_id
+  LEFT JOIN accounts pa ON pa.id = a.payable_account_id
+  LEFT JOIN journals j ON j.id = a.journal_id
+  LEFT JOIN bank_accounts sb ON sb.id = a.settle_bank_account_id`;
+
+function accrualJson(r: AccrualRow) {
+  return {
+    id: r.id,
+    companyId: r.company_id,
+    number: r.number,
+    date: dateOnly(r.date),
+    dueDate: dateOnly(r.due_date),
+    expenseAccountId: r.expense_account_id,
+    expenseAccount: r.expense_account_name ?? null,
+    payableAccountId: r.payable_account_id,
+    payableAccount: r.payable_account_name ?? null,
+    amount: fmt(dec(r.amount)),
+    memo: r.memo,
+    journalId: r.journal_id,
+    journalNumber: r.journal_number ?? null,
+    status: r.status,
+    settleDate: dateOnly(r.settle_date),
+    settleJournalId: r.settle_journal_id,
+    settleBankAccountId: r.settle_bank_account_id,
+    settleBankAccount: r.settle_bank_account_name ?? null,
+    createdAt: r.created_at,
+  };
+}
+
+async function getAccrualRow(db: Queryable, companyId: string, id: string): Promise<AccrualRow> {
+  const r = await db.query<AccrualRow>(
+    `${ACCRUAL_SELECT} WHERE a.id = $1 AND a.company_id = $2`,
+    [id, companyId],
+  );
+  if (!r.rows.length) throw new LedgerError("Accrual not found", 404);
+  return r.rows[0];
+}
+
+export async function listAccruals(db: Queryable, companyId: string) {
+  const r = await db.query<AccrualRow>(
+    `${ACCRUAL_SELECT} WHERE a.company_id = $1 ORDER BY a.date DESC, a.number DESC`,
+    [companyId],
+  );
+  return { data: r.rows.map(accrualJson) };
+}
+
+export async function createAccrual(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  body: {
+    date?: string;
+    expenseAccountId?: string;
+    payableAccountId?: string;
+    amount?: string | number;
+    dueDate?: string;
+    memo?: string;
+  },
+) {
+  const date = body?.date;
+  if (!isValidDateStr(date)) throw new LedgerError("Invalid date", 400);
+  const dueDateRaw = body?.dueDate;
+  let dueDate: string | null = null;
+  if (dueDateRaw !== undefined && dueDateRaw !== null && dueDateRaw !== "") {
+    if (!isValidDateStr(dueDateRaw)) throw new LedgerError("Invalid dueDate", 400);
+    dueDate = dueDateRaw;
+  }
+  if (body?.amount === undefined || body?.amount === null || body?.amount === "") {
+    throw new LedgerError("amount required", 400);
+  }
+  const amount = dec(body.amount);
+  if (amount <= 0n) throw new LedgerError("amount must be greater than 0", 400);
+
+  if (!body?.expenseAccountId) throw new LedgerError("expenseAccountId required", 400);
+  const exp = await db.query<{ id: string; type: string }>(
+    `SELECT id, type FROM accounts WHERE id = $1 AND company_id = $2`,
+    [body.expenseAccountId, ctx.companyId],
+  );
+  if (!exp.rows.length || exp.rows[0].type !== "EXPENSE") {
+    throw new LedgerError("Expense account must be an EXPENSE account", 400);
+  }
+  const expenseAccountId = exp.rows[0].id;
+
+  let payableAccountId: string;
+  if (body?.payableAccountId === undefined || body?.payableAccountId === null || body?.payableAccountId === "") {
+    const def = await db.query<{ id: string; type: string }>(
+      `SELECT id, type FROM accounts WHERE company_id = $1 AND code = '2160'`,
+      [ctx.companyId],
+    );
+    if (!def.rows.length) throw new LedgerError("Payable account not found", 400);
+    if (def.rows[0].type !== "LIABILITY") {
+      throw new LedgerError("Payable account must be a LIABILITY account", 400);
+    }
+    payableAccountId = def.rows[0].id;
+  } else {
+    const pay = await db.query<{ id: string; type: string }>(
+      `SELECT id, type FROM accounts WHERE id = $1 AND company_id = $2`,
+      [body.payableAccountId, ctx.companyId],
+    );
+    if (!pay.rows.length) throw new LedgerError("Payable account not found", 400);
+    if (pay.rows[0].type !== "LIABILITY") {
+      throw new LedgerError("Payable account must be a LIABILITY account", 400);
+    }
+    payableAccountId = pay.rows[0].id;
+  }
+
+  const number = await nextNumber(db, ctx.companyId, "ACC", "expense_accruals");
+  const memo = typeof body?.memo === "string" ? body.memo : "";
+  const journal = await postJournal(db, {
+    companyId: ctx.companyId,
+    date,
+    memo: memo || `Beban akrual ${number}`,
+    source: "ACCR",
+    userId: ctx.userId,
+    lines: [
+      { accountId: expenseAccountId, debit: fmt(amount) },
+      { accountId: payableAccountId, credit: fmt(amount) },
+    ],
+  });
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO expense_accruals
+       (id, company_id, number, date, due_date, expense_account_id, payable_account_id,
+        amount, memo, journal_id, status)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'OPEN')`,
+    [
+      id, ctx.companyId, number, date, dueDate, expenseAccountId,
+      payableAccountId, fmt(amount), memo, journal.id,
+    ],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "POST",
+    entity: "expense_accrual",
+    entityId: id,
+    detail: { number, journal: journal.number, amount: fmt(amount) },
+  });
+  return accrualJson(await getAccrualRow(db, ctx.companyId, id));
+}
+
+export async function settleAccrual(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+  body: { date?: string; bankAccountId?: string },
+) {
+  const cur = await getAccrualRow(db, ctx.companyId, id);
+  if (cur.status !== "OPEN") throw new LedgerError("Accrual is not open", 409);
+  const date = body?.date;
+  if (!isValidDateStr(date)) throw new LedgerError("Invalid date", 400);
+  if (!body?.bankAccountId) throw new LedgerError("bankAccountId required", 400);
+  const bank = await db.query<{ id: string; account_id: string }>(
+    `SELECT id, account_id FROM bank_accounts WHERE id = $1 AND company_id = $2`,
+    [body.bankAccountId, ctx.companyId],
+  );
+  if (!bank.rows.length) throw new LedgerError("Bank account not found", 400);
+  const amount = dec(cur.amount);
+  const journal = await postJournal(db, {
+    companyId: ctx.companyId,
+    date,
+    memo: `Pelunasan beban akrual ${cur.number}`,
+    source: "ACCR",
+    userId: ctx.userId,
+    lines: [
+      { accountId: cur.payable_account_id, debit: fmt(amount) },
+      { accountId: bank.rows[0].account_id, credit: fmt(amount) },
+    ],
+  });
+  await db.query(
+    `UPDATE expense_accruals
+        SET status = 'SETTLED', settle_date = $1, settle_journal_id = $2, settle_bank_account_id = $3
+      WHERE id = $4 AND company_id = $5`,
+    [date, journal.id, bank.rows[0].id, id, ctx.companyId],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "SETTLE",
+    entity: "expense_accrual",
+    entityId: id,
+    detail: { number: cur.number, journal: journal.number, bankAccountId: bank.rows[0].id },
+  });
+  return accrualJson(await getAccrualRow(db, ctx.companyId, id));
+}
+
+export async function voidAccrual(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+) {
+  const cur = await getAccrualRow(db, ctx.companyId, id);
+  if (cur.status === "SETTLED") throw new LedgerError("Settled accrual cannot be voided", 409);
+  if (cur.status === "VOID") throw new LedgerError("Already voided", 409);
+  const rev = await reverseJournal(db, ctx.companyId, cur.journal_id, {
+    userId: ctx.userId,
+    memo: `Reversal of expense accrual ${cur.number}`,
+  });
+  await db.query(
+    `UPDATE expense_accruals SET status = 'VOID' WHERE id = $1 AND company_id = $2`,
+    [id, ctx.companyId],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "VOID",
+    entity: "expense_accrual",
+    entityId: id,
+    detail: { number: cur.number, reversal: rev.number },
+  });
+  return accrualJson(await getAccrualRow(db, ctx.companyId, id));
+}
+
+export async function expenseAccrualReport(
+  db: Queryable,
+  companyId: string,
+  q: { status?: string; asOf?: string },
+) {
+  const status = q.status;
+  if (status !== undefined && status !== "") {
+    if (!ACCRUAL_STATUSES.includes(status)) throw new LedgerError("Invalid status", 400);
+  }
+  const asOf = q.asOf && q.asOf !== "" ? q.asOf : today();
+  if (!isValidDateStr(asOf)) throw new LedgerError("Invalid date", 400);
+  const params: unknown[] = [companyId];
+  const where = ["a.company_id = $1"];
+  if (status) {
+    params.push(status);
+    where.push(`a.status = $${params.length}`);
+  }
+  const r = await db.query<AccrualRow>(
+    `${ACCRUAL_SELECT} WHERE ${where.join(" AND ")} ORDER BY a.date, a.number`,
+    params,
+  );
+  let total = 0n;
+  const rows = r.rows.map((row) => {
+    const amt = dec(row.amount);
+    total += amt;
+    const date = dateOnly(row.date) as string;
+    const ageDays = row.status === "OPEN" ? daysBetween(date, asOf) : null;
+    return {
+      id: row.id,
+      number: row.number,
+      date,
+      dueDate: dateOnly(row.due_date),
+      memo: row.memo,
+      expenseAccount: row.expense_account_name ?? null,
+      payableAccount: row.payable_account_name ?? null,
+      amount: fmt(amt),
+      status: row.status,
+      settleDate: dateOnly(row.settle_date),
+      ageDays,
+      days: ageDays,
+    };
+  });
+  return { asOf, status: status || null, total: fmt(total), rows };
+}

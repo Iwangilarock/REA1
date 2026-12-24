@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, Req } from "@nestjs/common";
+import { Body, Controller, Get, Param, Patch, Post, Put, Query, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { getDb } from "../db.js";
 import { authenticate, requireWrite } from "../auth/auth.service.js";
@@ -39,7 +39,7 @@ export class InventoryController {
   async createItem(
     @Req() req: Request,
     @Body()
-    body: { code: string; name: string; unit?: string; sellingPrice?: string | number; costMethod?: string; minQty?: string | number },
+    body: { code: string; name: string; unit?: string; sellingPrice?: string | number; costMethod?: string; minQty?: string | number; categoryId?: string | null; brand?: string },
   ) {
     const { db, ctx } = await ctxOf(req);
     requireWrite(ctx);
@@ -55,7 +55,8 @@ export class InventoryController {
   @Get("items/:id")
   async getItem(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
-    return getItemRow(db, ctx.companyId, id);
+    const row = await getItemRow(db, ctx.companyId, id);
+    return { ...row, categoryId: row.category_id, categoryName: row.category_name, brand: row.brand };
   }
 
   @Patch("items/:id")
@@ -63,7 +64,19 @@ export class InventoryController {
     @Req() req: Request,
     @Param("id") id: string,
     @Body()
-    body: { code?: string; name?: string; unit?: string; sellingPrice?: string | number; costMethod?: string; minQty?: string | number; isActive?: boolean },
+    body: { code?: string; name?: string; unit?: string; sellingPrice?: string | number; costMethod?: string; minQty?: string | number; isActive?: boolean; categoryId?: string | null; brand?: string },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return updateItem(db, ctx, id, body);
+  }
+
+  @Put("items/:id")
+  async replaceItem(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body()
+    body: { code?: string; name?: string; unit?: string; sellingPrice?: string | number; costMethod?: string; minQty?: string | number; isActive?: boolean; categoryId?: string | null; brand?: string },
   ) {
     const { db, ctx } = await ctxOf(req);
     requireWrite(ctx);

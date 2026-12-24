@@ -50,12 +50,41 @@ export interface ItemRow {
   min_qty: string;
   is_active: boolean;
   created_at: string;
+  category_id: string | null;
+  category_name: string | null;
+  brand: string;
+}
+
+function itemJson(r: ItemRow) {
+  return {
+    ...r,
+    categoryId: r.category_id,
+    categoryName: r.category_name,
+    brand: r.brand,
+  };
+}
+
+async function resolveItemCategory(
+  db: Queryable,
+  companyId: string,
+  categoryId: string | null | undefined,
+): Promise<string | null> {
+  if (categoryId === undefined || categoryId === null || categoryId === "") return null;
+  const r = await db.query(
+    `SELECT 1 FROM master_categories WHERE id = $1 AND company_id = $2 AND kind = 'ITEM'`,
+    [categoryId, companyId],
+  );
+  if (!r.rows.length) throw new LedgerError("Invalid category", 400);
+  return categoryId;
 }
 
 export async function getItemRow(db: Queryable, companyId: string, id: string): Promise<ItemRow> {
   const r = await db.query<ItemRow>(
-    `SELECT id, company_id, code, name, unit, selling_price, cost_method, min_qty, is_active, created_at
-       FROM items WHERE id = $1 AND company_id = $2`,
+    `SELECT i.id, i.company_id, i.code, i.name, i.unit, i.selling_price, i.cost_method,
+            i.min_qty, i.is_active, i.created_at, i.category_id, i.brand, c.name AS category_name
+       FROM items i
+       LEFT JOIN master_categories c ON c.id = i.category_id
+      WHERE i.id = $1 AND i.company_id = $2`,
     [id, companyId],
   );
   if (!r.rows.length) throw new LedgerError("Item not found", 404);
@@ -191,6 +220,8 @@ export async function createItem(
     sellingPrice?: string | number;
     costMethod?: string;
     minQty?: string | number;
+    categoryId?: string | null;
+    brand?: string;
   },
 ) {
   if (!body?.code || !body?.name) throw new LedgerError("code and name required", 400);
@@ -210,11 +241,13 @@ export async function createItem(
   const unit = body.unit?.trim() || "PCS";
   const costMethod = body.costMethod?.trim() || "AVG";
   if (costMethod !== "AVG" && costMethod !== "FIFO") throw new LedgerError("costMethod must be AVG or FIFO", 400);
+  const categoryId = await resolveItemCategory(db, ctx.companyId, body.categoryId);
+  const brand = typeof body.brand === "string" ? body.brand : "";
   const id = randomUUID();
   await db.query(
-    `INSERT INTO items (id, company_id, code, name, unit, selling_price, cost_method, min_qty, is_active)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true)`,
-    [id, ctx.companyId, body.code, body.name, unit, fmt(sellingPrice), costMethod, fmt(minQty)],
+    `INSERT INTO items (id, company_id, code, name, unit, selling_price, cost_method, min_qty, is_active, category_id, brand)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$10)`,
+    [id, ctx.companyId, body.code, body.name, unit, fmt(sellingPrice), costMethod, fmt(minQty), categoryId, brand],
   );
   await audit(db, {
     companyId: ctx.companyId,
@@ -224,16 +257,19 @@ export async function createItem(
     entityId: id,
     detail: { code: body.code, name: body.name },
   });
-  return getItemRow(db, ctx.companyId, id);
+  return itemJson(await getItemRow(db, ctx.companyId, id));
 }
 
 export async function listItems(db: Queryable, companyId: string) {
-  const r = await db.query(
-    `SELECT id, code, name, unit, selling_price, cost_method, min_qty, is_active, created_at
-       FROM items WHERE company_id = $1 ORDER BY code`,
+  const r = await db.query<ItemRow>(
+    `SELECT i.id, i.company_id, i.code, i.name, i.unit, i.selling_price, i.cost_method,
+            i.min_qty, i.is_active, i.created_at, i.category_id, i.brand, c.name AS category_name
+       FROM items i
+       LEFT JOIN master_categories c ON c.id = i.category_id
+      WHERE i.company_id = $1 ORDER BY i.code`,
     [companyId],
   );
-  return { data: r.rows };
+  return { data: r.rows.map(itemJson) };
 }
 
 export async function updateItem(
@@ -248,6 +284,8 @@ export async function updateItem(
     costMethod?: string;
     minQty?: string | number;
     isActive?: boolean;
+    categoryId?: string | null;
+    brand?: string;
   },
 ) {
   const cur = await getItemRow(db, ctx.companyId, id);
@@ -269,10 +307,16 @@ export async function updateItem(
   if (costMethod !== "AVG" && costMethod !== "FIFO") throw new LedgerError("costMethod must be AVG or FIFO", 400);
   const minQty = body.minQty === undefined ? dec(cur.min_qty) : nonNeg(body.minQty, "minQty");
   const isActive = body.isActive === undefined ? cur.is_active : body.isActive;
+  const categoryId =
+    body.categoryId === undefined
+      ? cur.category_id
+      : await resolveItemCategory(db, ctx.companyId, body.categoryId);
+  const brand = body.brand === undefined ? cur.brand : String(body.brand);
   await db.query(
-    `UPDATE items SET code = $1, name = $2, unit = $3, selling_price = $4, cost_method = $5, min_qty = $6, is_active = $7
-      WHERE id = $8 AND company_id = $9`,
-    [code, name, unit, fmt(sellingPrice), costMethod, fmt(minQty), isActive, id, ctx.companyId],
+    `UPDATE items SET code = $1, name = $2, unit = $3, selling_price = $4, cost_method = $5, min_qty = $6,
+            is_active = $7, category_id = $8, brand = $9
+      WHERE id = $10 AND company_id = $11`,
+    [code, name, unit, fmt(sellingPrice), costMethod, fmt(minQty), isActive, categoryId, brand, id, ctx.companyId],
   );
   await audit(db, {
     companyId: ctx.companyId,
@@ -282,7 +326,7 @@ export async function updateItem(
     entityId: id,
     detail: { code, name },
   });
-  return getItemRow(db, ctx.companyId, id);
+  return itemJson(await getItemRow(db, ctx.companyId, id));
 }
 
 // -------------------------------------------------------------- Warehouses

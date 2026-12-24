@@ -135,7 +135,7 @@ export async function reverseJournal(
   journalId: string,
   opts: { userId?: string | null; date?: string; memo?: string } = {},
 ): Promise<PostJournalResult> {
-  const j = await db.query<{ id: string; number: string; date: string; memo: string; status: string }>(
+  const j = await db.query<{ id: string; number: string; date: string | Date; memo: string; status: string }>(
     `SELECT id, number, date, memo, status FROM journals WHERE id = $1 AND company_id = $2`,
     [journalId, companyId],
   );
@@ -153,7 +153,9 @@ export async function reverseJournal(
     credit: r.debit,
   }));
 
-  const date = opts.date ?? journal.date;
+  const date =
+    opts.date ??
+    (journal.date instanceof Date ? journal.date.toISOString().slice(0, 10) : String(journal.date).slice(0, 10));
   const res = await postJournal(db, {
     companyId,
     date,
@@ -216,6 +218,7 @@ export const DEFAULT_COA: { code: string; name: string; type: AccountType }[] = 
   { code: "2110", name: "PPN Keluaran", type: "LIABILITY" },
   { code: "2130", name: "Uang Muka Penjualan", type: "LIABILITY" },
   { code: "2150", name: "Utang Belum Ditagih", type: "LIABILITY" },
+  { code: "2160", name: "Utang Beban", type: "LIABILITY" },
   { code: "2200", name: "Utang Pajak", type: "LIABILITY" },
   { code: "3100", name: "Modal", type: "EQUITY" },
   { code: "3200", name: "Laba Ditahan", type: "EQUITY" },
