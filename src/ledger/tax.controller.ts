@@ -1,8 +1,9 @@
-import { Controller, Get, Param, Post, Put, Query, Req, Body } from "@nestjs/common";
-import type { Request } from "express";
+import { Controller, Get, HttpCode, Param, Post, Put, Query, Req, Res, Body } from "@nestjs/common";
+import type { Request, Response } from "express";
 import { getDb } from "../db.js";
 import { authenticate, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
+import { toCsv } from "./report-csv.js";
 import {
   createSerial,
   createTax,
@@ -23,6 +24,16 @@ import {
   updateEmployee,
   voidPayroll,
 } from "./payroll.service.js";
+import {
+  createPph23Withholding,
+  getPph23Withholding,
+  listPph23Withholdings,
+  pph21Summary,
+  pph21SummaryCsv,
+  pph23Return,
+  pph23ReturnCsv,
+  voidPph23Withholding,
+} from "./pph23.service.js";
 
 async function ctxOf(req: Request) {
   const db = await getDb();
@@ -149,7 +160,7 @@ export class TaxController {
     @Body()
     body: {
       employeeId: string; date: string; period: string; bankAccountId: string;
-      gross?: string | number; pph21Rate?: string | number;
+      gross?: string | number; pph21Rate?: string | number; calculation?: string;
     },
   ) {
     const { db, ctx } = await ctxOf(req);
@@ -174,5 +185,82 @@ export class TaxController {
   async summary(@Req() req: Request, @Query("period") period?: string) {
     const { db, ctx } = await ctxOf(req);
     return payrollSummary(db, ctx.companyId, period);
+  }
+
+  @Get("pph23-withholdings")
+  async pph23List(
+    @Req() req: Request,
+    @Query("month") month?: string,
+    @Query("type") type?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return listPph23Withholdings(db, ctx.companyId, { month, type });
+  }
+
+  @Get("pph23-withholdings/:id")
+  async pph23Get(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    return getPph23Withholding(db, ctx.companyId, id);
+  }
+
+  @Post("pph23-withholdings")
+  async pph23Create(
+    @Req() req: Request,
+    @Body()
+    body: {
+      date?: string;
+      type?: string;
+      counterpartName?: string;
+      contactId?: string | null;
+      taxObject?: string;
+      baseAmount?: string | number;
+      rate?: string | number;
+      expenseAccountId?: string | null;
+      revenueAccountId?: string | null;
+      bankAccountId?: string;
+      note?: string;
+    },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return createPph23Withholding(db, ctx, body);
+  }
+
+  @Post("pph23-withholdings/:id/void")
+  @HttpCode(200)
+  async pph23Void(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return voidPph23Withholding(db, ctx, id);
+  }
+
+  @Get("reports/pph23-return")
+  async pph23Report(@Req() req: Request, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return pph23Return(db, ctx.companyId, month);
+  }
+
+  @Get("reports/pph23-return.csv")
+  async pph23ReportCsv(@Req() req: Request, @Res() res: Response, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await pph23ReturnCsv(db, ctx.companyId, month);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/pph21-summary")
+  async pph21Report(@Req() req: Request, @Query("year") year?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return pph21Summary(db, ctx.companyId, year);
+  }
+
+  @Get("reports/pph21-summary.csv")
+  async pph21ReportCsv(@Req() req: Request, @Res() res: Response, @Query("year") year?: string) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await pph21SummaryCsv(db, ctx.companyId, year);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
   }
 }

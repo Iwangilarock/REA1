@@ -1,0 +1,446 @@
+import { randomUUID } from "node:crypto";
+import type { Queryable } from "../db.js";
+import { audit, dec, fmt, LedgerError, nextNumber, postJournal, reverseJournal } from "../ledger.js";
+import { isValidDateStr } from "./terms.js";
+
+function dateOnly(v: string | Date | null): string | null {
+  if (v === null || v === undefined) return null;
+  return v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10);
+}
+
+async function accountByCode(db: Queryable, companyId: string, code: string): Promise<{ id: string; type: string }> {
+  const r = await db.query<{ id: string; type: string }>(
+    `SELECT id, type FROM accounts WHERE company_id = $1 AND code = $2`,
+    [companyId, code],
+  );
+  if (!r.rows.length) throw new LedgerError(`Account code not found: ${code}`, 404);
+  return r.rows[0];
+}
+
+const WITHHOLDING_SELECT = `SELECT w.id, w.number, w.date, w.type, w.counterpart_name, w.contact_id,
+       w.tax_object, w.base_amount, w.rate, w.amount,
+       w.expense_account_id, ea.name AS expense_account_name,
+       w.revenue_account_id, ra.name AS revenue_account_name,
+       w.bank_account_id, ba.name AS bank_account_name,
+       w.journal_id, j.number AS journal_number, w.note, w.status,
+       w.void_journal_id, w.created_at
+  FROM pph23_withholdings w
+  LEFT JOIN accounts ea ON ea.id = w.expense_account_id
+  LEFT JOIN accounts ra ON ra.id = w.revenue_account_id
+  LEFT JOIN bank_accounts ba ON ba.id = w.bank_account_id
+  LEFT JOIN journals j ON j.id = w.journal_id`;
+
+interface WithholdingRow {
+  id: string; number: string; date: string | Date; type: string;
+  counterpart_name: string; contact_id: string | null; tax_object: string;
+  base_amount: string; rate: string; amount: string;
+  expense_account_id: string | null; expense_account_name: string | null;
+  revenue_account_id: string | null; revenue_account_name: string | null;
+  bank_account_id: string; bank_account_name: string | null;
+  journal_id: string; journal_number: string | null; note: string;
+  status: string; void_journal_id: string | null; created_at: string | Date;
+}
+
+function withholdingJson(r: WithholdingRow) {
+  return {
+    id: r.id,
+    number: r.number,
+    date: dateOnly(r.date),
+    type: r.type,
+    counterpartName: r.counterpart_name,
+    contactId: r.contact_id,
+    taxObject: r.tax_object,
+    baseAmount: fmt(dec(r.base_amount)),
+    rate: fmt(dec(r.rate)),
+    amount: fmt(dec(r.amount)),
+    expenseAccount: r.expense_account_name ?? null,
+    revenueAccount: r.revenue_account_name ?? null,
+    bankAccount: r.bank_account_name ?? null,
+    journalId: r.journal_id,
+    journalNumber: r.journal_number ?? null,
+    note: r.note,
+    status: r.status,
+    voidJournalId: r.void_journal_id,
+    createdAt: r.created_at,
+  };
+}
+
+async function getWithholdingRow(db: Queryable, companyId: string, id: string): Promise<WithholdingRow> {
+  const r = await db.query<WithholdingRow>(
+    `${WITHHOLDING_SELECT} WHERE w.id = $1 AND w.company_id = $2`,
+    [id, companyId],
+  );
+  if (!r.rows.length) throw new LedgerError("PPh 23 withholding not found", 404);
+  return r.rows[0];
+}
+
+export async function listPph23Withholdings(
+  db: Queryable,
+  companyId: string,
+  q: { month?: string; type?: string } = {},
+) {
+  const where = ["w.company_id = $1"];
+  const params: unknown[] = [companyId];
+  if (q.month) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(q.month)) throw new LedgerError("month must be YYYY-MM", 400);
+    params.push(q.month);
+    where.push(`to_char(w.date,'YYYY-MM') = $${params.length}`);
+  }
+  if (q.type) {
+    if (q.type !== "WITHHELD" && q.type !== "RECEIVED") throw new LedgerError("Invalid type", 400);
+    params.push(q.type);
+    where.push(`w.type = $${params.length}`);
+  }
+  const r = await db.query<WithholdingRow>(
+    `${WITHHOLDING_SELECT} WHERE ${where.join(" AND ")} ORDER BY w.date DESC, w.number DESC`,
+    params,
+  );
+  let totalBase = 0n;
+  let totalAmount = 0n;
+  const data = r.rows.map((row) => {
+    totalBase += dec(row.base_amount);
+    totalAmount += dec(row.amount);
+    return withholdingJson(row);
+  });
+  return { data, total: { baseAmount: fmt(totalBase), amount: fmt(totalAmount) } };
+}
+
+export async function getPph23Withholding(db: Queryable, companyId: string, id: string) {
+  return withholdingJson(await getWithholdingRow(db, companyId, id));
+}
+
+export async function createPph23Withholding(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  body: {
+    date?: string;
+    type?: string;
+    counterpartName?: string;
+    contactId?: string | null;
+    taxObject?: string;
+    baseAmount?: string | number;
+    rate?: string | number;
+    expenseAccountId?: string | null;
+    revenueAccountId?: string | null;
+    bankAccountId?: string;
+    note?: string;
+  },
+) {
+  const date = body?.date;
+  if (!date || !isValidDateStr(date)) throw new LedgerError("Invalid date", 400);
+  const type = body?.type;
+  if (type !== "WITHHELD" && type !== "RECEIVED") throw new LedgerError("Invalid type", 400);
+  const counterpartName = typeof body?.counterpartName === "string" ? body.counterpartName.trim() : "";
+  if (!counterpartName) throw new LedgerError("counterpartName required", 400);
+  const taxObject = typeof body?.taxObject === "string" ? body.taxObject.trim() : "";
+  if (!taxObject) throw new LedgerError("taxObject required", 400);
+
+  if (body?.baseAmount === undefined || body?.baseAmount === null || body?.baseAmount === "") {
+    throw new LedgerError("baseAmount required", 400);
+  }
+  const baseAmount = dec(body.baseAmount);
+  if (baseAmount <= 0n) throw new LedgerError("baseAmount must be greater than 0", 400);
+
+  let rate: bigint;
+  if (body?.rate !== undefined && body?.rate !== null && body?.rate !== "") {
+    rate = dec(body.rate);
+  } else {
+    const t = await db.query<{ rate: string }>(
+      `SELECT rate FROM taxes WHERE company_id = $1 AND kind = 'PPH23' AND is_active = true ORDER BY code LIMIT 1`,
+      [ctx.companyId],
+    );
+    rate = t.rows.length ? dec(t.rows[0].rate) : dec("2");
+  }
+  if (rate <= 0n || rate > dec("100")) {
+    throw new LedgerError("rate must be greater than 0 and at most 100", 400);
+  }
+
+  const amount = (baseAmount * rate) / 1_000_000n;
+
+  let contactId: string | null = null;
+  if (body?.contactId !== undefined && body?.contactId !== null && body?.contactId !== "") {
+    const c = await db.query(`SELECT 1 FROM contacts WHERE id = $1 AND company_id = $2`, [body.contactId, ctx.companyId]);
+    if (!c.rows.length) throw new LedgerError("Contact not found", 400);
+    contactId = body.contactId;
+  }
+
+  if (!body?.bankAccountId) throw new LedgerError("Bank account not found", 400);
+  const bankRes = await db.query<{ id: string; account_id: string }>(
+    `SELECT id, account_id FROM bank_accounts WHERE id = $1 AND company_id = $2`,
+    [body.bankAccountId, ctx.companyId],
+  );
+  const bank = bankRes.rows[0];
+  if (!bank) throw new LedgerError("Bank account not found", 400);
+
+  const taxAccount = await accountByCode(db, ctx.companyId, "2200");
+  let expenseAccountId: string | null = null;
+  let revenueAccountId: string | null = null;
+  const lines: { accountId: string; debit?: string; credit?: string }[] = [];
+  let memo: string;
+
+  if (type === "WITHHELD") {
+    const exp = body.expenseAccountId
+      ? await db.query<{ id: string; type: string }>(
+          `SELECT id, type FROM accounts WHERE id = $1 AND company_id = $2`,
+          [body.expenseAccountId, ctx.companyId],
+        )
+      : { rows: [] as { id: string; type: string }[] };
+    if (!exp.rows.length || exp.rows[0].type !== "EXPENSE") {
+      throw new LedgerError("Expense account must be an EXPENSE account", 400);
+    }
+    expenseAccountId = exp.rows[0].id;
+    const net = baseAmount - amount;
+    lines.push({ accountId: expenseAccountId, debit: fmt(baseAmount) });
+    lines.push({ accountId: taxAccount.id, credit: fmt(amount) });
+    if (net > 0n) lines.push({ accountId: bank.account_id, credit: fmt(net) });
+    memo = `PPh 23 dipotong ${counterpartName} - ${taxObject}`;
+  } else {
+    let rev: { id: string; type: string } | undefined;
+    if (body.revenueAccountId) {
+      const r = await db.query<{ id: string; type: string }>(
+        `SELECT id, type FROM accounts WHERE id = $1 AND company_id = $2`,
+        [body.revenueAccountId, ctx.companyId],
+      );
+      rev = r.rows[0];
+      if (!rev) throw new LedgerError("Revenue account not found", 400);
+    } else {
+      const r = await db.query<{ id: string; type: string }>(
+        `SELECT id, type FROM accounts WHERE company_id = $1 AND code = '4100'`,
+        [ctx.companyId],
+      );
+      rev = r.rows[0];
+      if (!rev) throw new LedgerError("Revenue account not found", 400);
+    }
+    if (rev.type !== "REVENUE") throw new LedgerError("Revenue account must be a REVENUE account", 400);
+    revenueAccountId = rev.id;
+    const prepaid = await accountByCode(db, ctx.companyId, "1160");
+    const received = baseAmount - amount;
+    if (received > 0n) lines.push({ accountId: bank.account_id, debit: fmt(received) });
+    lines.push({ accountId: prepaid.id, debit: fmt(amount) });
+    lines.push({ accountId: revenueAccountId, credit: fmt(baseAmount) });
+    memo = `PPh 23 dipotong pihak lain ${counterpartName} - ${taxObject}`;
+  }
+
+  const number = await nextNumber(db, ctx.companyId, "BP23", "pph23_withholdings");
+  const journal = await postJournal(db, {
+    companyId: ctx.companyId,
+    date,
+    memo,
+    source: number,
+    userId: ctx.userId,
+    lines,
+  });
+
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO pph23_withholdings
+       (id, company_id, number, date, type, counterpart_name, contact_id, tax_object,
+        base_amount, rate, amount, expense_account_id, revenue_account_id, bank_account_id,
+        journal_id, note)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+    [
+      id, ctx.companyId, number, date, type, counterpartName, contactId, taxObject,
+      fmt(baseAmount), fmt(rate), fmt(amount), expenseAccountId, revenueAccountId,
+      bank.id, journal.id, typeof body?.note === "string" ? body.note : "",
+    ],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "POST",
+    entity: "pph23_withholding",
+    entityId: id,
+    detail: { number, journal: journal.number, type, amount: fmt(amount) },
+  });
+  return withholdingJson(await getWithholdingRow(db, ctx.companyId, id));
+}
+
+export async function voidPph23Withholding(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+) {
+  const cur = await getWithholdingRow(db, ctx.companyId, id);
+  if (cur.status === "VOID") throw new LedgerError("PPh 23 withholding already voided", 409);
+  const j = await db.query<{ date: string | Date }>(
+    `SELECT date FROM journals WHERE id = $1 AND company_id = $2`,
+    [cur.journal_id, ctx.companyId],
+  );
+  const date = j.rows[0] ? dateOnly(j.rows[0].date) ?? undefined : undefined;
+  const rev = await reverseJournal(db, ctx.companyId, cur.journal_id, {
+    userId: ctx.userId,
+    date,
+    memo: `Reversal of PPh 23 withholding ${cur.number}`,
+  });
+  await db.query(
+    `UPDATE pph23_withholdings SET status = 'VOID', void_journal_id = $1 WHERE id = $2 AND company_id = $3`,
+    [rev.id, id, ctx.companyId],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "VOID",
+    entity: "pph23_withholding",
+    entityId: id,
+    detail: { number: cur.number, reversal: rev.number },
+  });
+  return withholdingJson(await getWithholdingRow(db, ctx.companyId, id));
+}
+
+// ------------------------------------------------------------ reports
+
+function currentMonth(): string {
+  return new Date().toISOString().slice(0, 7);
+}
+
+function currentYear(): string {
+  return new Date().toISOString().slice(0, 4);
+}
+
+function validMonth(month: string | undefined): string {
+  const m = month && month !== "" ? month : currentMonth();
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)) throw new LedgerError("month must be YYYY-MM", 400);
+  return m;
+}
+
+export async function pph23Return(db: Queryable, companyId: string, month?: string) {
+  const m = validMonth(month);
+  const r = await db.query<{
+    type: string; counterpart_name: string; tax_object: string;
+    count: number; base_amount: string; amount: string;
+  }>(
+    `SELECT type, counterpart_name, tax_object, count(*)::int AS count,
+            COALESCE(SUM(base_amount),0) AS base_amount,
+            COALESCE(SUM(amount),0) AS amount
+       FROM pph23_withholdings
+      WHERE company_id = $1 AND status = 'POSTED' AND to_char(date,'YYYY-MM') = $2
+      GROUP BY type, counterpart_name, tax_object
+      ORDER BY type, counterpart_name, tax_object`,
+    [companyId, m],
+  );
+  let withheldBase = 0n;
+  let withheldAmount = 0n;
+  let receivedBase = 0n;
+  let receivedAmount = 0n;
+  const rows = r.rows.map((row) => {
+    const base = dec(row.base_amount);
+    const amount = dec(row.amount);
+    if (row.type === "WITHHELD") {
+      withheldBase += base;
+      withheldAmount += amount;
+    } else {
+      receivedBase += base;
+      receivedAmount += amount;
+    }
+    return {
+      type: row.type,
+      counterpartName: row.counterpart_name,
+      taxObject: row.tax_object,
+      count: row.count,
+      baseAmount: fmt(base),
+      amount: fmt(amount),
+    };
+  });
+  return {
+    month: m,
+    rows,
+    totals: {
+      withheld: { baseAmount: fmt(withheldBase), amount: fmt(withheldAmount) },
+      received: { baseAmount: fmt(receivedBase), amount: fmt(receivedAmount) },
+      baseAmount: fmt(withheldBase + receivedBase),
+      amount: fmt(withheldAmount + receivedAmount),
+    },
+  };
+}
+
+function effectiveRate(base: string, amount: string): string {
+  const b = Number(base);
+  const a = Number(amount);
+  if (!b) return "0";
+  const pct = (a / b) * 100;
+  return String(Number(pct.toFixed(4)));
+}
+
+export async function pph23ReturnCsv(db: Queryable, companyId: string, month?: string) {
+  const rep = await pph23Return(db, companyId, month);
+  return {
+    filename: `pph23-return-${rep.month}.csv`,
+    header: ["Bulan", "Jenis", "Nama Pemotong/Dipotong", "Objek Pajak", "Jumlah", "Dasar", "Tarif", "PPh 23"],
+    rows: rep.rows.map((row) => [
+      rep.month,
+      row.type,
+      row.counterpartName,
+      row.taxObject,
+      row.count,
+      row.baseAmount,
+      effectiveRate(row.baseAmount, row.amount),
+      row.amount,
+    ]),
+  };
+}
+
+export async function pph21Summary(db: Queryable, companyId: string, year?: string) {
+  const y = year && year !== "" ? year : currentYear();
+  if (!/^\d{4}$/.test(y)) throw new LedgerError("year must be YYYY", 400);
+  const r = await db.query<{
+    employee_id: string; employee_name: string; npwp: string; ptkp_status: string;
+    months: number; gross: string; pph21: string; net: string;
+  }>(
+    `SELECT p.employee_id, e.name AS employee_name, e.npwp, e.ptkp_status,
+            count(DISTINCT p.period)::int AS months,
+            COALESCE(SUM(p.gross),0) AS gross,
+            COALESCE(SUM(p.pph21),0) AS pph21,
+            COALESCE(SUM(p.net),0) AS net
+       FROM payrolls p
+       JOIN employees e ON e.id = p.employee_id
+      WHERE p.company_id = $1 AND p.period LIKE $2
+        AND COALESCE(p.status, 'POSTED') <> 'VOID'
+      GROUP BY p.employee_id, e.name, e.npwp, e.ptkp_status
+      ORDER BY e.name`,
+    [companyId, `${y}-%`],
+  );
+  let totalGross = 0n;
+  let totalPph = 0n;
+  let totalNet = 0n;
+  const rows = r.rows.map((row) => {
+    const gross = dec(row.gross);
+    const pph = dec(row.pph21);
+    const net = dec(row.net);
+    totalGross += gross;
+    totalPph += pph;
+    totalNet += net;
+    return {
+      employeeId: row.employee_id,
+      employeeName: row.employee_name,
+      npwp: row.npwp,
+      ptkpStatus: row.ptkp_status,
+      months: row.months,
+      gross: fmt(gross),
+      pph21: fmt(pph),
+      net: fmt(net),
+    };
+  });
+  return {
+    year: y,
+    rows,
+    total: { gross: fmt(totalGross), pph21: fmt(totalPph), net: fmt(totalNet) },
+  };
+}
+
+export async function pph21SummaryCsv(db: Queryable, companyId: string, year?: string) {
+  const rep = await pph21Summary(db, companyId, year);
+  return {
+    filename: `pph21-summary-${rep.year}.csv`,
+    header: ["Tahun", "Nama", "NPWP", "PTKP", "Bulan", "Bruto", "PPh 21", "Neto"],
+    rows: rep.rows.map((row) => [
+      rep.year,
+      row.employeeName,
+      row.npwp,
+      row.ptkpStatus,
+      row.months,
+      row.gross,
+      row.pph21,
+      row.net,
+    ]),
+  };
+}

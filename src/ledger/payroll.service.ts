@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal, reverseJournal } from "../ledger.js";
+import { pph21Annual, pph21Ter, PTKP_STATUSES, terCategory, terRate } from "./pph21.js";
+
+function validatePtkp(status: string): void {
+  if (!PTKP_STATUSES.includes(status)) throw new LedgerError("Invalid PTKP status", 400);
+}
 
 async function accountByCode(db: Queryable, companyId: string, code: string): Promise<string> {
   const r = await db.query<{ id: string }>(
@@ -57,13 +62,15 @@ export async function createEmployee(
   },
 ) {
   if (!body?.name) throw new LedgerError("name required", 400);
+  const ptkpStatus = body.ptkpStatus ?? "TK/0";
+  validatePtkp(ptkpStatus);
   const baseSalary = nonNeg(body.baseSalary, "baseSalary");
   const allowance = nonNeg(body.allowance, "allowance");
   const id = randomUUID();
   await db.query(
     `INSERT INTO employees (id, company_id, name, npwp, position, ptkp_status, base_salary, allowance)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-    [id, ctx.companyId, body.name, body.npwp ?? "", body.position ?? "", body.ptkpStatus ?? "TK/0", fmt(baseSalary), fmt(allowance)],
+    [id, ctx.companyId, body.name, body.npwp ?? "", body.position ?? "", ptkpStatus, fmt(baseSalary), fmt(allowance)],
   );
   await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "CREATE", entity: "employee", entityId: id, detail: { name: body.name } });
   const r = await db.query<{
@@ -94,6 +101,7 @@ export async function updateEmployee(
   const npwp = body.npwp ?? cur.npwp;
   const position = body.position ?? cur.position;
   const ptkp = body.ptkpStatus ?? cur.ptkp_status;
+  validatePtkp(ptkp);
   const isActive = body.isActive === undefined ? cur.is_active : body.isActive;
   await db.query(
     `UPDATE employees SET name=$1, npwp=$2, position=$3, ptkp_status=$4, base_salary=$5, allowance=$6, is_active=$7
@@ -118,6 +126,7 @@ export async function createPayroll(
     bankAccountId?: string;
     gross?: string | number;
     pph21Rate?: string | number;
+    calculation?: string;
   },
 ) {
   if (!body?.employeeId || !body?.date || !body?.period || !body?.bankAccountId) {
@@ -125,8 +134,15 @@ export async function createPayroll(
   }
   if (!/^\d{4}-\d{2}$/.test(body.period)) throw new LedgerError("period must be YYYY-MM", 400);
 
-  const emp = await db.query<{ id: string; name: string; base_salary: string; allowance: string; is_active: boolean }>(
-    `SELECT id, name, base_salary, allowance, is_active FROM employees WHERE id = $1 AND company_id = $2`,
+  const calculation = body.calculation ?? "RATE";
+  if (calculation !== "RATE" && calculation !== "TER" && calculation !== "ANNUAL") {
+    throw new LedgerError("Invalid calculation", 400);
+  }
+
+  const emp = await db.query<{
+    id: string; name: string; ptkp_status: string; base_salary: string; allowance: string; is_active: boolean;
+  }>(
+    `SELECT id, name, ptkp_status, base_salary, allowance, is_active FROM employees WHERE id = $1 AND company_id = $2`,
     [body.employeeId, ctx.companyId],
   );
   const employee = emp.rows[0];
@@ -143,18 +159,46 @@ export async function createPayroll(
   if (body.gross !== undefined && body.gross !== null && body.gross !== "") gross = dec(body.gross);
   if (gross <= 0n) throw new LedgerError("Gross salary must be positive", 400);
 
-  let ratePct = 0n;
-  if (body.pph21Rate !== undefined && body.pph21Rate !== null && body.pph21Rate !== "") {
-    ratePct = dec(body.pph21Rate);
-    if (ratePct < 0n || ratePct > dec("100")) throw new LedgerError("pph21Rate must be between 0 and 100", 400);
+  let pph21: bigint;
+  let pph21Info: Record<string, unknown>;
+  if (calculation === "TER") {
+    const grossStr = fmt(gross);
+    const taxRupiah = pph21Ter(grossStr, employee.ptkp_status);
+    pph21 = BigInt(taxRupiah) * 10000n;
+    pph21Info = {
+      calculation: "TER",
+      ptkpStatus: employee.ptkp_status,
+      terCategory: terCategory(employee.ptkp_status),
+      terRate: terRate(grossStr, employee.ptkp_status),
+    };
+  } else if (calculation === "ANNUAL") {
+    const annualGross = gross * 12n;
+    const annual = pph21Annual(fmt(annualGross), employee.ptkp_status);
+    const monthlyRupiah = BigInt(annual.tax) / 12n;
+    pph21 = monthlyRupiah * 10000n;
+    pph21Info = {
+      calculation: "ANNUAL",
+      ptkpStatus: employee.ptkp_status,
+      annualGross: Number(fmt(annualGross)),
+      biayaJabatan: annual.biayaJabatan,
+      pkp: annual.pkp,
+      annualTax: annual.tax,
+    };
   } else {
-    const t = await db.query<{ rate: string }>(
-      `SELECT rate FROM taxes WHERE company_id = $1 AND kind = 'PPH21' AND is_active = true ORDER BY code LIMIT 1`,
-      [ctx.companyId],
-    );
-    if (t.rows.length) ratePct = dec(t.rows[0].rate);
+    let ratePct = 0n;
+    if (body.pph21Rate !== undefined && body.pph21Rate !== null && body.pph21Rate !== "") {
+      ratePct = dec(body.pph21Rate);
+      if (ratePct < 0n || ratePct > dec("100")) throw new LedgerError("pph21Rate must be between 0 and 100", 400);
+    } else {
+      const t = await db.query<{ rate: string }>(
+        `SELECT rate FROM taxes WHERE company_id = $1 AND kind = 'PPH21' AND is_active = true ORDER BY code LIMIT 1`,
+        [ctx.companyId],
+      );
+      if (t.rows.length) ratePct = dec(t.rows[0].rate);
+    }
+    pph21 = (gross * ratePct) / (100n * 10000n);
+    pph21Info = { calculation: "RATE", ptkpStatus: employee.ptkp_status };
   }
-  const pph21 = (gross * ratePct) / (100n * 10000n);
   const net = gross - pph21;
 
   const salaryAccount = await accountByCode(db, ctx.companyId, "6100");
@@ -177,9 +221,13 @@ export async function createPayroll(
 
   const id = randomUUID();
   await db.query(
-    `INSERT INTO payrolls (id, company_id, number, date, period, employee_id, gross, pph21, net, bank_account_id, journal_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-    [id, ctx.companyId, number, body.date, body.period, employee.id, fmt(gross), fmt(pph21), fmt(net), bankRow.id, journal.id],
+    `INSERT INTO payrolls
+       (id, company_id, number, date, period, employee_id, gross, pph21, net, bank_account_id, journal_id, calculation, pph21_info)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+    [
+      id, ctx.companyId, number, body.date, body.period, employee.id,
+      fmt(gross), fmt(pph21), fmt(net), bankRow.id, journal.id, calculation, JSON.stringify(pph21Info),
+    ],
   );
   await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "POST", entity: "payroll", entityId: id, detail: { number, journal: journal.number } });
   return {
@@ -189,9 +237,12 @@ export async function createPayroll(
     period: body.period,
     employee_id: employee.id,
     employee_name: employee.name,
+    ptkp_status: employee.ptkp_status,
+    calculation,
     gross: fmt(gross),
     pph21: fmt(pph21),
     net: fmt(net),
+    pph21_info: pph21Info,
     bank_account_id: bankRow.id,
     journal_id: journal.id,
     journal_number: journal.number,
@@ -205,11 +256,13 @@ export async function listPayrolls(db: Queryable, companyId: string, period?: st
   if (period) { params.push(period); where.push(`p.period = $${params.length}`); }
   const r = await db.query<{
     id: string; number: string; date: string; period: string; employee_id: string;
-    employee_name: string; gross: string; pph21: string; net: string;
+    employee_name: string; ptkp_status: string | null; gross: string; pph21: string; net: string;
     bank_account_id: string; bank_name: string; journal_id: string; status: string;
+    calculation: string; pph21_info: unknown;
   }>(
     `SELECT p.id, p.number, p.date, p.period, p.employee_id, e.name AS employee_name,
-            p.gross, p.pph21, p.net, p.bank_account_id, b.name AS bank_name, p.journal_id, p.status
+            e.ptkp_status, p.gross, p.pph21, p.net, p.bank_account_id, b.name AS bank_name,
+            p.journal_id, p.status, p.calculation, p.pph21_info
        FROM payrolls p
        LEFT JOIN employees e ON e.id = p.employee_id
        LEFT JOIN bank_accounts b ON b.id = p.bank_account_id
@@ -224,6 +277,7 @@ export async function listPayrolls(db: Queryable, companyId: string, period?: st
       gross: fmt(dec(row.gross)),
       pph21: fmt(dec(row.pph21)),
       net: fmt(dec(row.net)),
+      pph21_info: typeof row.pph21_info === "string" ? JSON.parse(row.pph21_info) : row.pph21_info,
     })),
   };
 }
