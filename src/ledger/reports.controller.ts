@@ -13,6 +13,9 @@ import {
   cashFlowIndirect,
   cogsReport,
   grossProfitByItem,
+  balanceSheetMulti,
+  chartReport,
+  incomeStatementMulti,
   productionCost,
   productionSummary,
   salesByCustomer,
@@ -29,6 +32,60 @@ async function ctxOf(req: Request) {
 
 @Controller("api/v1")
 export class ReportsController {
+  @Get("reports/income-statement-multi")
+  async incomeStatementMulti(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("granularity") granularity?: string,
+    @Query("branchId") branchId?: string,
+    @Query("departmentId") departmentId?: string,
+    @Query("projectId") projectId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return incomeStatementMulti(db, ctx.companyId, from, to, granularity, {
+      branchId,
+      departmentId,
+      projectId,
+    });
+  }
+
+  @Get("reports/balance-sheet-multi")
+  async balanceSheetMulti(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("granularity") granularity?: string,
+    @Query("branchId") branchId?: string,
+    @Query("departmentId") departmentId?: string,
+    @Query("projectId") projectId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return balanceSheetMulti(db, ctx.companyId, from, to, granularity, {
+      branchId,
+      departmentId,
+      projectId,
+    });
+  }
+
+  @Get("reports/chart")
+  async chart(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("granularity") granularity?: string,
+    @Query("branchId") branchId?: string,
+    @Query("departmentId") departmentId?: string,
+    @Query("projectId") projectId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return chartReport(db, ctx.companyId, from, to, granularity, {
+      branchId,
+      departmentId,
+      projectId,
+    });
+  }
+
   @Get("reports/aging-receivable")
   async agingReceivable(@Req() req: Request, @Query("asOf") asOf?: string) {
     const { db, ctx } = await ctxOf(req);
@@ -109,9 +166,22 @@ export class ReportsController {
     @Query("from") from?: string,
     @Query("to") to?: string,
     @Query("itemId") itemId?: string,
+    @Query("granularity") granularity?: string,
+    @Query("branchId") branchId?: string,
+    @Query("departmentId") departmentId?: string,
+    @Query("projectId") projectId?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
-    const table = await buildReportCsv(db, ctx.companyId, report, { asOf, from, to, itemId });
+    const table = await buildReportCsv(db, ctx.companyId, report, {
+      asOf,
+      from,
+      to,
+      itemId,
+      granularity,
+      branchId,
+      departmentId,
+      projectId,
+    });
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));

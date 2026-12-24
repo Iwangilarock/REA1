@@ -81,6 +81,8 @@
           <button data-tab="master">Master &amp; Akrual</button>
           <button data-tab="recurring">Berulang &amp; Tutup Buku</button>
           <button data-tab="dimensi">Dimensi &amp; Akses</button>
+          <button data-tab="kontraktor">Kontraktor</button>
+          <button data-tab="integrasi">Integrasi</button>
         </div>
 
         <section id="tab-coa" class="card">
@@ -1207,6 +1209,77 @@
           <table><thead><tr><th></th><th>Tanggal</th><th>Pemohon</th><th>Status</th><th>Memo</th><th>Diputus</th><th>Catatan</th><th></th></tr></thead><tbody id="dimAppBody"></tbody></table>
         </section>
 
+        <section id="tab-kontraktor" class="card hidden">
+          <h3 style="font-size:14px;color:var(--mut)">Proyek Kontraktor</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Nama<input id="kpName" placeholder="Proyek Gedung A" /></label>
+            <label>Pelanggan<input id="kpCustomer" /></label>
+            <label>No Kontrak<input id="kpContract" /></label>
+            <label>Mulai<input id="kpStart" type="date" /></label>
+            <label>Selesai<input id="kpEnd" type="date" /></label>
+            <button id="kpSave">Tambah Proyek</button>
+          </div>
+          <p id="kpMsg" class="msg"></p>
+          <table><thead><tr><th>Nama</th><th>Pelanggan</th><th>Status</th><th class="num">RAB Biaya</th><th class="num">RAB Harga</th><th class="num">Realisasi Material</th><th></th></tr></thead><tbody id="kpBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:20px">RAB vs Aktual</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Proyek<select id="kpSel"></select></label>
+            <button id="kpRab" class="ghost">Muat RAB vs Aktual</button>
+            <button id="kpPl" class="ghost">Laba Rugi Proyek</button>
+          </div>
+          <p id="kpRabMsg" class="msg"></p>
+          <table><thead><tr><th>Item RAB</th><th>Satuan</th><th class="num">Volume</th><th class="num">Anggaran</th><th class="num">Aktual</th><th class="num">Selisih</th><th class="num">% Aktual</th></tr></thead><tbody id="kpRabBody"></tbody></table>
+          <table><thead><tr><th>Akun</th><th class="num">Nilai</th></tr></thead><tbody id="kpPlBody"></tbody></table>
+        </section>
+
+        <section id="tab-integrasi" class="card hidden">
+          <h3 style="font-size:14px;color:var(--mut)">PSAK 118</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label style="flex-direction:row;align-items:center;gap:6px"><input id="psFlag" type="checkbox" style="width:auto" /> Aktifkan PSAK 118</label>
+            <button id="psSave" class="ghost">Simpan</button>
+            <label>Dari<input id="psFrom" type="date" /></label>
+            <label>Sampai<input id="psTo" type="date" /></label>
+            <button id="psLoad" class="ghost">Muat Laporan</button>
+          </div>
+          <p id="psMsg" class="msg"></p>
+          <table><thead><tr><th>Kategori</th><th class="num">Nilai</th></tr></thead><tbody id="psBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:20px">Kategori Keuangan</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Kode<input id="fcCode" placeholder="K01" /></label>
+            <label>Nama<input id="fcName" placeholder="Pendapatan Usaha" /></label>
+            <label>Klasifikasi<select id="fcClass"><option value="REVENUE">Pendapatan</option><option value="EXPENSE">Beban</option></select></label>
+            <button id="fcSave">Tambah</button>
+          </div>
+          <p id="fcMsg" class="msg"></p>
+          <table><thead><tr><th>Kode</th><th>Nama</th><th>Klasifikasi</th><th></th></tr></thead><tbody id="fcBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:20px">Add-on</h3>
+          <p id="adMsg" class="msg"></p>
+          <table><thead><tr><th>Kode</th><th>Nama</th><th>Status</th><th></th></tr></thead><tbody id="adBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:20px">Proforma Invoice</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Tanggal<input id="pfDate" type="date" /></label>
+            <label>Pelanggan<input id="pfCustomer" /></label>
+            <label>Memo<input id="pfMemo" /></label>
+            <label>Baris (deskripsi|qty|harga)<textarea id="pfLines" rows="2" placeholder="Jasa instalasi|1|5000000"></textarea></label>
+            <button id="pfSave">Buat Proforma</button>
+          </div>
+          <p id="pfMsg" class="msg"></p>
+          <table><thead><tr><th>Nomor</th><th>Tanggal</th><th>Pelanggan</th><th class="num">Total</th><th>Status</th><th></th></tr></thead><tbody id="pfBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:20px">API Token</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Nama<input id="tkName" placeholder="Integrasi POS" /></label>
+            <label>Scopes<input id="tkScopes" placeholder="sales,reports" /></label>
+            <button id="tkSave">Buat Token</button>
+          </div>
+          <p id="tkMsg" class="msg"></p>
+          <table><thead><tr><th>Nama</th><th>Prefix</th><th>Scopes</th><th>Status</th><th></th></tr></thead><tbody id="tkBody"></tbody></table>
+        </section>
+
         <section id="tab-lain" class="card hidden">
           <h3 style="font-size:14px;color:var(--mut)">Dashboard</h3>
           <div class="row" style="margin-bottom:8px">
@@ -1384,7 +1457,7 @@
 
       document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => {
         document.querySelectorAll("[data-tab]").forEach((x) => x.classList.toggle("active", x === b));
-        ["coa", "journal", "tb", "ledger", "cash", "pembelian", "penjualan", "persediaan", "manufaktur", "aset", "valas", "laporan", "pengaturan", "pajak", "dp", "lain", "master", "recurring", "dimensi"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
+        ["coa", "journal", "tb", "ledger", "cash", "pembelian", "penjualan", "persediaan", "manufaktur", "aset", "valas", "laporan", "pengaturan", "pajak", "dp", "lain", "master", "recurring", "dimensi", "kontraktor", "integrasi"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
         if (b.dataset.tab === "tb") loadTrialBalance();
         if (b.dataset.tab === "ledger") loadLedgerAccounts();
         if (b.dataset.tab === "cash") loadCashTab();
@@ -1403,6 +1476,8 @@
         if (b.dataset.tab === "recurring") loadRecurringTab();
         if (b.dataset.tab === "journal") loadDimMasters();
         if (b.dataset.tab === "dimensi") loadDimensiTab();
+        if (b.dataset.tab === "kontraktor") loadKontraktorTab();
+        if (b.dataset.tab === "integrasi") loadIntegrasiTab();
       });
 
       // ---------------------------------------------- Lain-lain (F13)
@@ -3700,6 +3775,136 @@
         await loadDimUsers();
         await loadDimApproval();
       }
+      // ---------------------------------------------- F23 Kontraktor + Integrasi
+      const f23 = { projects: [], categories: [], addons: [], tokens: [], proformas: [] };
+
+      async function loadKontraktorTab() {
+        if (!$("kpStart").value) $("kpStart").value = todayStr();
+        if (!$("kpEnd").value) $("kpEnd").value = todayStr();
+        try {
+          const r = await api("/contractor/projects");
+          f23.projects = r.data || [];
+          $("kpBody").innerHTML = f23.projects.map((p) => `<tr>
+            <td>${p.name}</td><td>${p.customerName || ""}</td><td>${p.contractorStatus || ""}</td>
+            <td class="num">${money(p.rabCost)}</td><td class="num">${money(p.rabPrice)}</td><td class="num">${money(p.materialCost)}</td>
+            <td><button class="ghost kpDel" data-id="${p.id}">Hapus</button></td></tr>`).join("");
+          $("kpBody").querySelectorAll(".kpDel").forEach((b) => b.onclick = async () => {
+            try { await api("/contractor/projects/" + b.dataset.id, { method: "DELETE" }); setMsg("kpMsg", "Proyek dihapus", "ok"); await loadKontraktorTab(); }
+            catch (e) { setMsg("kpMsg", e.message, "err"); }
+          });
+          const cur = $("kpSel").value;
+          $("kpSel").innerHTML = f23.projects.map((p) => `<option value="${p.id}">${p.name}</option>`).join("");
+          if (cur) $("kpSel").value = cur;
+        } catch (e) { setMsg("kpMsg", e.message, "err"); }
+      }
+      $("kpSave").onclick = async () => {
+        try {
+          const r = await api("/contractor/projects", { method: "POST", body: JSON.stringify({
+            name: $("kpName").value, customerName: $("kpCustomer").value, contractNo: $("kpContract").value,
+            startDate: $("kpStart").value || null, endDate: $("kpEnd").value || null }) });
+          setMsg("kpMsg", "Proyek " + r.name + " dibuat", "ok"); $("kpName").value = ""; await loadKontraktorTab();
+        } catch (e) { setMsg("kpMsg", e.message, "err"); }
+      };
+      $("kpRab").onclick = async () => {
+        try {
+          const id = $("kpSel").value; if (!id) throw new Error("Pilih proyek");
+          const r = await api("/contractor/reports/rab-vs-actual?projectId=" + encodeURIComponent(id));
+          $("kpRabBody").innerHTML = (r.items || []).map((i) => `<tr><td>${i.name}</td><td>${i.unit || ""}</td>
+            <td class="num">${money(i.volume)}</td><td class="num">${money(i.budgetCost)}</td><td class="num">${money(i.actualCost)}</td>
+            <td class="num">${money(i.variance)}</td><td class="num">${money(i.actualPct)}</td></tr>`).join("");
+          setMsg("kpRabMsg", `RAB ${money(r.rabCost)} · aktual ${money(r.actualMaterialCost)} · selisih ${money(r.rabCostVariance)}`, "ok");
+        } catch (e) { setMsg("kpRabMsg", e.message, "err"); }
+      };
+      $("kpPl").onclick = async () => {
+        try {
+          const id = $("kpSel").value; if (!id) throw new Error("Pilih proyek");
+          const r = await api("/contractor/reports/profit-loss?projectId=" + encodeURIComponent(id));
+          const rows = (r.lines || []).map((l) => `<tr><td>${l.label || l.accountName || l.code || ""}</td><td class="num">${money(l.amount)}</td></tr>`);
+          $("kpPlBody").innerHTML = rows.join("") || `<tr><td colspan="2">${JSON.stringify(r).slice(0, 200)}</td></tr>`;
+        } catch (e) { setMsg("kpRabMsg", e.message, "err"); }
+      };
+
+      async function loadIntegrasiTab() {
+        if (!$("pfDate").value) $("pfDate").value = todayStr();
+        if (!$("psFrom").value) $("psFrom").value = todayStr().slice(0, 8) + "01";
+        if (!$("psTo").value) $("psTo").value = todayStr();
+        try {
+          const [fc, ad, tk, pf, ps] = await Promise.all([
+            api("/financial-categories"), api("/addons"), api("/api-tokens"), api("/proforma-invoices"), api("/settings/psak118"),
+          ]);
+          f23.categories = fc.data || [];
+          f23.addons = ad.data || [];
+          f23.tokens = tk.data || [];
+          f23.proformas = pf.data || [];
+          $("psFlag").checked = Boolean(ps.enabled);
+          $("fcBody").innerHTML = f23.categories.map((c) => `<tr><td>${c.code}</td><td>${c.name}</td><td>${c.classification}</td>
+            <td><button class="ghost fcDel" data-id="${c.id}">Hapus</button></td></tr>`).join("");
+          $("fcBody").querySelectorAll(".fcDel").forEach((b) => b.onclick = async () => {
+            try { await api("/financial-categories/" + b.dataset.id, { method: "DELETE" }); setMsg("fcMsg", "Kategori dihapus", "ok"); await loadIntegrasiTab(); }
+            catch (e) { setMsg("fcMsg", e.message, "err"); }
+          });
+          $("adBody").innerHTML = f23.addons.map((a) => `<tr><td>${a.code}</td><td>${a.name}</td><td>${a.enabled ? "Aktif" : "Nonaktif"}</td>
+            <td><button class="ghost adToggle" data-code="${a.code}" data-on="${a.enabled ? 1 : 0}">${a.enabled ? "Nonaktifkan" : "Aktifkan"}</button></td></tr>`).join("");
+          $("adBody").querySelectorAll(".adToggle").forEach((b) => b.onclick = async () => {
+            try { await api("/addons/" + encodeURIComponent(b.dataset.code), { method: "PUT", body: JSON.stringify({ enabled: b.dataset.on !== "1" }) });
+              setMsg("adMsg", "Add-on diperbarui", "ok"); await loadIntegrasiTab(); }
+            catch (e) { setMsg("adMsg", e.message, "err"); }
+          });
+          $("pfBody").innerHTML = f23.proformas.map((p) => `<tr><td>${p.number}</td><td>${String(p.date || "").slice(0, 10)}</td><td>${p.customerName || p.customer_name || ""}</td>
+            <td class="num">${money(p.total)}</td><td>${p.status}</td>
+            <td>${p.status === "DRAFT" ? `<button class="ghost pfConvert" data-id="${p.id}">Jadi Faktur</button> <button class="ghost pfVoid" data-id="${p.id}">Void</button>` : ""}</td></tr>`).join("");
+          $("pfBody").querySelectorAll(".pfConvert").forEach((b) => b.onclick = async () => {
+            try { const r = await api("/proforma-invoices/" + b.dataset.id + "/convert", { method: "POST", body: "{}" });
+              setMsg("pfMsg", "Proforma dikonversi: " + JSON.stringify(r).slice(0, 120), "ok"); await loadIntegrasiTab(); }
+            catch (e) { setMsg("pfMsg", e.message, "err"); }
+          });
+          $("pfBody").querySelectorAll(".pfVoid").forEach((b) => b.onclick = async () => {
+            try { await api("/proforma-invoices/" + b.dataset.id + "/void", { method: "POST", body: "{}" }); setMsg("pfMsg", "Proforma di-void", "ok"); await loadIntegrasiTab(); }
+            catch (e) { setMsg("pfMsg", e.message, "err"); }
+          });
+          $("tkBody").innerHTML = f23.tokens.map((t) => `<tr><td>${t.name}</td><td>${t.tokenPrefix || t.token_prefix || ""}</td><td>${t.scopes || ""}</td>
+            <td>${t.isActive ? "Aktif" : "Dicabut"}</td><td><button class="ghost tkDel" data-id="${t.id}">Cabut</button></td></tr>`).join("");
+          $("tkBody").querySelectorAll(".tkDel").forEach((b) => b.onclick = async () => {
+            try { await api("/api-tokens/" + b.dataset.id, { method: "DELETE" }); setMsg("tkMsg", "Token dicabut", "ok"); await loadIntegrasiTab(); }
+            catch (e) { setMsg("tkMsg", e.message, "err"); }
+          });
+        } catch (e) { setMsg("fcMsg", e.message, "err"); }
+      }
+      $("psSave").onclick = async () => {
+        try { await api("/settings/psak118", { method: "PUT", body: JSON.stringify({ enabled: $("psFlag").checked }) });
+          setMsg("psMsg", "Pengaturan PSAK 118 disimpan", "ok"); }
+        catch (e) { setMsg("psMsg", e.message, "err"); }
+      };
+      $("psLoad").onclick = async () => {
+        try {
+          const r = await api("/reports/income-statement-psak118?from=" + $("psFrom").value + "&to=" + $("psTo").value);
+          const rows = r.categories || r.rows || r.lines || [];
+          $("psBody").innerHTML = rows.map((x) => `<tr><td>${x.name || x.label || x.category || ""}</td><td class="num">${money(x.amount ?? x.value ?? x.balance)}</td></tr>`).join("");
+          setMsg("psMsg", "Per " + (r.to || $("psTo").value), "ok");
+        } catch (e) { setMsg("psMsg", e.message, "err"); }
+      };
+      $("fcSave").onclick = async () => {
+        try { await api("/financial-categories", { method: "POST", body: JSON.stringify({ code: $("fcCode").value, name: $("fcName").value, classification: $("fcClass").value }) });
+          setMsg("fcMsg", "Kategori ditambah", "ok"); $("fcCode").value = ""; $("fcName").value = ""; await loadIntegrasiTab(); }
+        catch (e) { setMsg("fcMsg", e.message, "err"); }
+      };
+      $("pfSave").onclick = async () => {
+        try {
+          const lines = $("pfLines").value.split("\n").map((x) => x.trim()).filter(Boolean).map((x) => {
+            const [description, qty, unitPrice] = x.split("|").map((y) => y.trim()); return { description, qty, unitPrice };
+          });
+          if (!lines.length) throw new Error("Minimal satu baris");
+          const r = await api("/proforma-invoices", { method: "POST", body: JSON.stringify({ date: $("pfDate").value, customerName: $("pfCustomer").value, memo: $("pfMemo").value, lines }) });
+          setMsg("pfMsg", `Proforma ${r.number} total ${money(r.total)}`, "ok"); $("pfLines").value = ""; await loadIntegrasiTab();
+        } catch (e) { setMsg("pfMsg", e.message, "err"); }
+      };
+      $("tkSave").onclick = async () => {
+        try {
+          const r = await api("/api-tokens", { method: "POST", body: JSON.stringify({ name: $("tkName").value, scopes: $("tkScopes").value }) });
+          setMsg("tkMsg", "Token dibuat: " + (r.token || r.plainToken || "(lihat tabel)"), "ok"); await loadIntegrasiTab();
+        } catch (e) { setMsg("tkMsg", e.message, "err"); }
+      };
+
     </script>
   </body>
 </html>

@@ -55,7 +55,7 @@ async function journalIdBySource(db: Queryable, companyId: string, source: strin
   return r.rows[0]?.id ?? null;
 }
 
-async function itemAverage(db: Queryable, companyId: string, itemId: string): Promise<bigint> {
+export async function itemAverage(db: Queryable, companyId: string, itemId: string): Promise<bigint> {
   const r = await db.query<{ qty: string; value: string }>(
     `SELECT COALESCE(SUM(CASE WHEN type = 'OUT' THEN -qty ELSE qty END),0) AS qty,
             COALESCE(SUM(CASE WHEN type = 'OUT' THEN -amount ELSE amount END),0) AS value

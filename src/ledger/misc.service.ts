@@ -573,19 +573,38 @@ export async function getDashboard(db: Queryable, companyId: string, asOfRaw?: s
 export async function listAuditLogs(
   db: Queryable,
   companyId: string,
-  q: { entity?: string; action?: string; limit?: string; offset?: string },
+  q: {
+    entity?: string;
+    action?: string;
+    userId?: string;
+    from?: string;
+    to?: string;
+    limit?: string;
+    offset?: string;
+  },
 ) {
   const limitRaw = Number(q.limit ?? 50);
   const offsetRaw = Number(q.offset ?? 0);
   if (!Number.isInteger(limitRaw) || limitRaw < 1) throw new LedgerError("Invalid limit", 400);
   if (!Number.isInteger(offsetRaw) || offsetRaw < 0) throw new LedgerError("Invalid offset", 400);
-  const limit = Math.min(200, limitRaw);
+  const limit = Math.min(500, limitRaw);
   const offset = offsetRaw;
 
   const params: unknown[] = [companyId];
   const where: string[] = ["a.company_id = $1"];
   if (q.entity) { params.push(q.entity); where.push(`a.entity = $${params.length}`); }
   if (q.action) { params.push(q.action); where.push(`a.action = $${params.length}`); }
+  if (q.userId) { params.push(q.userId); where.push(`a.user_id = $${params.length}`); }
+  if (q.from) {
+    if (!isValidDateStr(q.from)) throw new LedgerError("Invalid date", 400);
+    params.push(q.from);
+    where.push(`a.created_at::date >= $${params.length}::date`);
+  }
+  if (q.to) {
+    if (!isValidDateStr(q.to)) throw new LedgerError("Invalid date", 400);
+    params.push(q.to);
+    where.push(`a.created_at::date <= $${params.length}::date`);
+  }
   const cond = where.join(" AND ");
 
   const total = await db.query<{ n: number }>(
@@ -604,17 +623,29 @@ export async function listAuditLogs(
       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
     [...params, limit, offset],
   );
+  const distinct = await db.query<{ entity: string | null; action: string | null }>(
+    `SELECT DISTINCT entity, action FROM audit_log WHERE company_id = $1`,
+    [companyId],
+  );
+  const entities = [...new Set(distinct.rows.map((r) => r.entity).filter((x): x is string => !!x))].sort();
+  const actions = [...new Set(distinct.rows.map((r) => r.action).filter((x): x is string => !!x))].sort();
+
   return {
     data: rows.rows.map((r) => ({
       id: r.id,
       createdAt: r.created_at,
       userId: r.user_id,
       userEmail: r.user_email,
+      userName: r.user_email,
       action: r.action,
       entity: r.entity,
       entityId: r.entity_id,
       detail: r.detail,
     })),
     total: total.rows[0]?.n ?? 0,
+    limit,
+    offset,
+    entities,
+    actions,
   };
 }

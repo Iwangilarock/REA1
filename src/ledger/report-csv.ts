@@ -4,12 +4,15 @@ import {
   agingReceivable,
   assetsByLocation,
   balanceSheet,
+  balanceSheetMulti,
   cashFlow,
   cashFlowDetail,
+  chartReport,
   cashFlowIndirect,
   cogsReport,
   grossProfitByItem,
   incomeStatement,
+  incomeStatementMulti,
   optDate,
   productionCost,
   productionSummary,
@@ -37,12 +40,27 @@ export async function buildReportCsv(
   db: Queryable,
   companyId: string,
   report: string | undefined,
-  q: { asOf?: string; from?: string; to?: string; itemId?: string },
+  q: {
+    asOf?: string;
+    from?: string;
+    to?: string;
+    itemId?: string;
+    granularity?: string;
+    branchId?: string;
+    departmentId?: string;
+    projectId?: string;
+  },
 ): Promise<Table> {
   const asOf = optDate(q.asOf);
   const from = optDate(q.from);
   const to = optDate(q.to);
   const period = { from, to };
+  const filters = {
+    branchId: q.branchId,
+    departmentId: q.departmentId,
+    projectId: q.projectId,
+  };
+  const rangeTag = `${(q.from ?? "").replace(/-/g, "")}-${(q.to ?? "").replace(/-/g, "")}`;
 
   switch (report) {
     case "trial-balance": {
@@ -83,6 +101,73 @@ export async function buildReportCsv(
         filename: `income-statement${suffix([from, to])}.csv`,
         header: ["Kelompok", "Kode Akun", "Nama Akun", "Saldo"],
         rows,
+      };
+    }
+    case "income-statement-multi": {
+      const r = await incomeStatementMulti(db, companyId, q.from, q.to, q.granularity, filters);
+      const labels = r.columns.map((c) => c.label);
+      const rows: Cell[][] = r.lines.map((l) => [
+        l.type,
+        l.code,
+        l.name,
+        ...r.columns.map((c) => l.values[c.key]),
+        l.total,
+      ]);
+      const totalRow = (label: string, t: { values: Record<string, string>; total: string }) => [
+        "TOTAL",
+        "",
+        label,
+        ...r.columns.map((c) => t.values[c.key]),
+        t.total,
+      ];
+      rows.push(totalRow("Pendapatan", r.totals.revenue));
+      rows.push(totalRow("Beban", r.totals.expense));
+      rows.push(totalRow("Laba Bersih", r.totals.netIncome));
+      return {
+        filename: `income-statement-multi-${rangeTag}.csv`,
+        header: ["Tipe", "Kode Akun", "Nama Akun", ...labels, "Total"],
+        rows,
+      };
+    }
+    case "balance-sheet-multi": {
+      const r = await balanceSheetMulti(db, companyId, q.from, q.to, q.granularity, filters);
+      const labels = r.columns.map((c) => c.label);
+      const rows: Cell[][] = [];
+      for (const type of ["ASSET", "LIABILITY", "EQUITY"] as const) {
+        for (const l of r.sections[type].lines) {
+          rows.push([type, l.code, l.name, ...r.columns.map((c) => l.values[c.key])]);
+        }
+      }
+      const totalRow = (label: string, t: { values: Record<string, string> }) => [
+        "TOTAL",
+        "",
+        label,
+        ...r.columns.map((c) => t.values[c.key]),
+      ];
+      rows.push(totalRow("Aset", r.totals.assets));
+      rows.push(totalRow("Liabilitas", r.totals.liabilities));
+      rows.push(totalRow("Ekuitas", r.totals.equity));
+      rows.push(totalRow("Laba Ditahan", r.totals.retainedEarnings));
+      rows.push(totalRow("Total Liabilitas & Ekuitas", r.totals.totalLiabilitiesEquity));
+      rows.push(totalRow("Harta Bersih", r.totals.netWorth));
+      return {
+        filename: `balance-sheet-multi-${rangeTag}.csv`,
+        header: ["Kelompok", "Kode Akun", "Nama Akun", ...labels],
+        rows,
+      };
+    }
+    case "chart": {
+      const r = await chartReport(db, companyId, q.from, q.to, q.granularity, filters);
+      return {
+        filename: `chart-${rangeTag}.csv`,
+        header: ["Periode", "Pendapatan", "Beban", "Laba Bersih", "Harta Bersih"],
+        rows: r.labels.map((label, i) => [
+          label,
+          r.series.revenue[i],
+          r.series.expense[i],
+          r.series.netIncome[i],
+          r.series.netWorth[i],
+        ]),
       };
     }
     case "aging-receivable": {

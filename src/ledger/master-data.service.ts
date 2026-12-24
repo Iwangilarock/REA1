@@ -204,13 +204,17 @@ async function resolveContactCategory(
   return categoryId;
 }
 
-export async function listContacts(db: Queryable, companyId: string, type?: string) {
+export async function listContacts(db: Queryable, companyId: string, type?: string, q?: string) {
   const params: unknown[] = [companyId];
   const where = ["c.company_id = $1"];
   if (type !== undefined && type !== "") {
     if (type !== "CUSTOMER" && type !== "SUPPLIER") throw new LedgerError("Invalid contact type", 400);
     params.push(type);
     where.push(`c.type IN ($${params.length}, 'BOTH')`);
+  }
+  if (q !== undefined && q !== "") {
+    params.push(`%${q}%`);
+    where.push(`(c.name ILIKE $${params.length} OR c.code ILIKE $${params.length} OR c.email ILIKE $${params.length})`);
   }
   const r = await db.query<ContactRow>(
     `SELECT c.id, c.company_id, c.type, c.code, c.name, c.category_id, mc.name AS category_name,

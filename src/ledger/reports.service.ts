@@ -1136,3 +1136,294 @@ export async function incomeStatement(
     },
   };
 }
+
+// -------------------------------------------------- Multi-period reports
+
+export type ReportGranularity = "month" | "quarter" | "year";
+
+export interface PeriodColumn {
+  key: string;
+  label: string;
+  from: string;
+  to: string;
+}
+
+const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+export function requireGranularity(v?: string): ReportGranularity {
+  if (v === undefined || v === "") return "month";
+  if (v === "month" || v === "quarter" || v === "year") return v;
+  throw new LedgerError("Invalid granularity", 400);
+}
+
+export function requireRange(fromRaw?: string, toRaw?: string): { from: string; to: string } {
+  const from = requireDate(fromRaw, "from");
+  const to = requireDate(toRaw, "to");
+  if (from > to) throw new LedgerError("from must be before or equal to to", 400);
+  return { from, to };
+}
+
+function lastDayOfMonth(y: number, m: number): string {
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return `${y}-${String(m).padStart(2, "0")}-${String(last).padStart(2, "0")}`;
+}
+
+export function buildPeriodColumns(from: string, to: string, granularity: ReportGranularity): PeriodColumn[] {
+  const [fy, fm] = from.split("-").map(Number);
+  const [ty, tm] = to.split("-").map(Number);
+  const columns: PeriodColumn[] = [];
+
+  if (granularity === "month") {
+    let y = fy;
+    let m = fm;
+    while (y < ty || (y === ty && m <= tm)) {
+      const start = `${y}-${String(m).padStart(2, "0")}-01`;
+      const end = lastDayOfMonth(y, m);
+      columns.push({
+        key: `${y}-${String(m).padStart(2, "0")}`,
+        label: `${MONTH_SHORT[m - 1]} ${y}`,
+        from: start < from ? from : start,
+        to: end > to ? to : end,
+      });
+      m += 1;
+      if (m > 12) {
+        m = 1;
+        y += 1;
+      }
+    }
+    return columns;
+  }
+
+  if (granularity === "quarter") {
+    let y = fy;
+    let q = Math.floor((fm - 1) / 3) + 1;
+    const tq = Math.floor((tm - 1) / 3) + 1;
+    while (y < ty || (y === ty && q <= tq)) {
+      const sm = (q - 1) * 3 + 1;
+      const em = sm + 2;
+      const start = `${y}-${String(sm).padStart(2, "0")}-01`;
+      const end = lastDayOfMonth(y, em);
+      columns.push({
+        key: `${y}-Q${q}`,
+        label: `Q${q} ${y}`,
+        from: start < from ? from : start,
+        to: end > to ? to : end,
+      });
+      q += 1;
+      if (q > 4) {
+        q = 1;
+        y += 1;
+      }
+    }
+    return columns;
+  }
+
+  for (let y = fy; y <= ty; y++) {
+    const start = `${y}-01-01`;
+    const end = `${y}-12-31`;
+    columns.push({
+      key: `${y}`,
+      label: `${y}`,
+      from: start < from ? from : start,
+      to: end > to ? to : end,
+    });
+  }
+  return columns;
+}
+
+function emptyValues(columns: PeriodColumn[]): Record<string, bigint> {
+  const values: Record<string, bigint> = {};
+  for (const c of columns) values[c.key] = 0n;
+  return values;
+}
+
+function formatValues(columns: PeriodColumn[], values: Record<string, bigint>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const c of columns) out[c.key] = fmt(values[c.key] ?? 0n);
+  return out;
+}
+
+function sumValues(columns: PeriodColumn[], values: Record<string, bigint>): bigint {
+  let total = 0n;
+  for (const c of columns) total += values[c.key] ?? 0n;
+  return total;
+}
+
+export async function incomeStatementMulti(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  granularityRaw?: string,
+  filters?: DimensionFilters,
+) {
+  const { from, to } = requireRange(fromRaw, toRaw);
+  const granularity = requireGranularity(granularityRaw);
+  const columns = buildPeriodColumns(from, to, granularity);
+
+  type LineAcc = { type: "REVENUE" | "EXPENSE"; accountId: string; code: string; name: string; values: Record<string, bigint> };
+  const lineMap = new Map<string, LineAcc>();
+  const revValues = emptyValues(columns);
+  const expValues = emptyValues(columns);
+  const netValues = emptyValues(columns);
+
+  for (const col of columns) {
+    const single = await incomeStatement(db, companyId, col.from, col.to, filters);
+    revValues[col.key] = dec(single.revenue);
+    expValues[col.key] = dec(single.expense);
+    netValues[col.key] = dec(single.netIncome);
+    for (const type of ["REVENUE", "EXPENSE"] as const) {
+      for (const l of single.lines[type]) {
+        const mapKey = `${type}:${l.accountId}`;
+        let acc = lineMap.get(mapKey);
+        if (!acc) {
+          acc = { type, accountId: l.accountId, code: l.code, name: l.name, values: emptyValues(columns) };
+          lineMap.set(mapKey, acc);
+        }
+        acc.values[col.key] = dec(l.balance);
+      }
+    }
+  }
+
+  const ordered = [...lineMap.values()].sort((a, b) => {
+    if (a.type !== b.type) return a.type === "REVENUE" ? -1 : 1;
+    return a.code.localeCompare(b.code);
+  });
+  const lines = ordered
+    .filter((l) => columns.some((c) => (l.values[c.key] ?? 0n) !== 0n))
+    .map((l) => ({
+      type: l.type,
+      accountId: l.accountId,
+      code: l.code,
+      name: l.name,
+      values: formatValues(columns, l.values),
+      total: fmt(sumValues(columns, l.values)),
+    }));
+
+  const pack = (values: Record<string, bigint>) => ({
+    values: formatValues(columns, values),
+    total: fmt(sumValues(columns, values)),
+  });
+
+  return {
+    from,
+    to,
+    granularity,
+    columns,
+    lines,
+    totals: {
+      revenue: pack(revValues),
+      expense: pack(expValues),
+      netIncome: pack(netValues),
+    },
+  };
+}
+
+export async function balanceSheetMulti(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  granularityRaw?: string,
+  filters?: DimensionFilters,
+) {
+  const { from, to } = requireRange(fromRaw, toRaw);
+  const granularity = requireGranularity(granularityRaw);
+  const columns = buildPeriodColumns(from, to, granularity);
+
+  type SectionType = "ASSET" | "LIABILITY" | "EQUITY";
+  type LineAcc = { accountId: string; code: string; name: string; values: Record<string, bigint> };
+  const sectionLines: Record<SectionType, Map<string, LineAcc>> = {
+    ASSET: new Map(),
+    LIABILITY: new Map(),
+    EQUITY: new Map(),
+  };
+  const totalsAcc = {
+    assets: emptyValues(columns),
+    liabilities: emptyValues(columns),
+    equity: emptyValues(columns),
+    retainedEarnings: emptyValues(columns),
+    totalLiabilitiesEquity: emptyValues(columns),
+    netWorth: emptyValues(columns),
+  };
+
+  for (const col of columns) {
+    const bs = await balanceSheet(db, companyId, col.to, filters);
+    totalsAcc.assets[col.key] = dec(bs.assets);
+    totalsAcc.liabilities[col.key] = dec(bs.liabilities);
+    totalsAcc.equity[col.key] = dec(bs.equity);
+    totalsAcc.retainedEarnings[col.key] = dec(bs.retainedEarnings);
+    totalsAcc.totalLiabilitiesEquity[col.key] = dec(bs.totalLiabilitiesEquity);
+    totalsAcc.netWorth[col.key] = dec(bs.assets) - dec(bs.liabilities);
+    for (const type of ["ASSET", "LIABILITY", "EQUITY"] as const) {
+      for (const l of bs.lines[type]) {
+        let acc = sectionLines[type].get(l.accountId);
+        if (!acc) {
+          acc = { accountId: l.accountId, code: l.code, name: l.name, values: emptyValues(columns) };
+          sectionLines[type].set(l.accountId, acc);
+        }
+        acc.values[col.key] = dec(l.balance);
+      }
+    }
+  }
+
+  const sectionOut = (type: SectionType) => {
+    const lines = [...sectionLines[type].values()]
+      .sort((a, b) => a.code.localeCompare(b.code))
+      .map((l) => ({
+        accountId: l.accountId,
+        code: l.code,
+        name: l.name,
+        values: formatValues(columns, l.values),
+      }));
+    return {
+      lines,
+      totals: { values: formatValues(columns, totalsAcc[type === "ASSET" ? "assets" : type === "LIABILITY" ? "liabilities" : "equity"]) },
+    };
+  };
+
+  const pack = (values: Record<string, bigint>) => ({ values: formatValues(columns, values) });
+
+  return {
+    from,
+    to,
+    granularity,
+    columns: columns.map((c) => ({ key: c.key, label: c.label, asOf: c.to })),
+    sections: {
+      ASSET: sectionOut("ASSET"),
+      LIABILITY: sectionOut("LIABILITY"),
+      EQUITY: sectionOut("EQUITY"),
+    },
+    totals: {
+      assets: pack(totalsAcc.assets),
+      liabilities: pack(totalsAcc.liabilities),
+      equity: pack(totalsAcc.equity),
+      retainedEarnings: pack(totalsAcc.retainedEarnings),
+      totalLiabilitiesEquity: pack(totalsAcc.totalLiabilitiesEquity),
+      netWorth: pack(totalsAcc.netWorth),
+    },
+  };
+}
+
+export async function chartReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  granularityRaw?: string,
+  filters?: DimensionFilters,
+) {
+  const inc = await incomeStatementMulti(db, companyId, fromRaw, toRaw, granularityRaw, filters);
+  const bs = await balanceSheetMulti(db, companyId, fromRaw, toRaw, granularityRaw, filters);
+  const keys = inc.columns.map((c) => c.key);
+  return {
+    labels: inc.columns.map((c) => c.label),
+    keys,
+    series: {
+      revenue: keys.map((k) => inc.totals.revenue.values[k]),
+      expense: keys.map((k) => inc.totals.expense.values[k]),
+      netIncome: keys.map((k) => inc.totals.netIncome.values[k]),
+      netWorth: keys.map((k) => bs.totals.netWorth.values[k]),
+    },
+  };
+}

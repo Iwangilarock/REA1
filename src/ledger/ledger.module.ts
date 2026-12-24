@@ -21,6 +21,8 @@ import { MonthEndController } from "./month-end.controller.js";
 import { DimensionsController } from "./dimensions.controller.js";
 import { AccessController } from "./access.controller.js";
 import { ApprovalController } from "./approval.controller.js";
+import { ContractorController } from "./contractor.controller.js";
+import { IntegrationsController } from "./integrations.controller.js";
 
 @Module({
   controllers: [
@@ -46,6 +48,8 @@ import { ApprovalController } from "./approval.controller.js";
     DimensionsController,
     AccessController,
     ApprovalController,
+    ContractorController,
+    IntegrationsController,
   ],
 })
 export class LedgerModule {}

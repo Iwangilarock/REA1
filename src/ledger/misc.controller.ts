@@ -1,5 +1,6 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req } from "@nestjs/common";
-import type { Request } from "express";
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, Res } from "@nestjs/common";
+import type { Request, Response } from "express";
+import { toCsv } from "./report-csv.js";
 import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
@@ -175,11 +176,49 @@ export class MiscController {
     @Req() req: Request,
     @Query("entity") entity?: string,
     @Query("action") action?: string,
+    @Query("userId") userId?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
     @Query("limit") limit?: string,
     @Query("offset") offset?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "settings");
-    return listAuditLogs(db, ctx.companyId, { entity, action, limit, offset });
+    return listAuditLogs(db, ctx.companyId, { entity, action, userId, from, to, limit, offset });
+  }
+
+  @Get("audit-logs/export")
+  async exportAuditLogs(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("entity") entity?: string,
+    @Query("action") action?: string,
+    @Query("userId") userId?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "settings");
+    const logs = await listAuditLogs(db, ctx.companyId, {
+      entity,
+      action,
+      userId,
+      from,
+      to,
+      limit: "500",
+      offset: "0",
+    });
+    const rows = logs.data.map((l) => [
+      l.createdAt === null || l.createdAt === undefined ? "" : String(l.createdAt),
+      l.userEmail ?? "",
+      l.entity,
+      l.action,
+      l.entityId ?? "",
+      JSON.stringify(l.detail ?? {}),
+    ]);
+    const filename = `audit-logs-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}.csv`;
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.status(200).send(toCsv(["Waktu", "Pengguna", "Modul/Entity", "Aksi", "Entity ID", "Detail"], rows));
   }
 }

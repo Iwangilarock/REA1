@@ -53,10 +53,14 @@ export class MasterDataController {
   }
 
   @Get("contacts")
-  async listContacts(@Req() req: Request, @Query("type") type?: string) {
+  async listContacts(
+    @Req() req: Request,
+    @Query("type") type?: string,
+    @Query("q") q?: string,
+  ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "masters");
-    return listContacts(db, ctx.companyId, type);
+    return listContacts(db, ctx.companyId, type, q);
   }
 
   @Post("contacts")

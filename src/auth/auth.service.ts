@@ -2,6 +2,7 @@ import { randomUUID, scrypt as scryptCb, createHash, timingSafeEqual } from "nod
 import { promisify } from "node:util";
 import type { Queryable } from "../db.js";
 import { LedgerError, seedDefaultBankAccounts, seedDefaultCoa } from "../ledger.js";
+import { generateTotpSecret, otpauthUri, verifyTotp } from "./totp.js";
 
 const scrypt = promisify(scryptCb) as (
   password: string,
@@ -75,7 +76,7 @@ export async function register(
 
 export async function login(
   db: Queryable,
-  input: { email: string; password: string; companyId?: string },
+  input: { email: string; password: string; companyId?: string; code?: string; totp?: string },
 ): Promise<AuthResult> {
   const email = input.email.trim().toLowerCase();
   const rows = await db.query<{ id: string; email: string; password_hash: string }>(
@@ -85,6 +86,17 @@ export async function login(
   const user = rows.rows[0];
   if (!user || !(await verifyPassword(input.password, user.password_hash))) {
     throw new LedgerError("Invalid credentials", 401);
+  }
+
+  const twofa = await db.query<{ secret: string; enabled: boolean }>(
+    `SELECT secret, enabled FROM user_2fa WHERE user_id = $1`,
+    [user.id],
+  );
+  const tf = twofa.rows[0];
+  if (tf && tf.enabled) {
+    const code = input.code ?? input.totp;
+    if (!code) throw new LedgerError("2FA code required", 401);
+    if (!verifyTotp(tf.secret, String(code))) throw new LedgerError("Invalid 2FA code", 401);
   }
 
   const m = await db.query<{ company_id: string; name: string; role: Role }>(
@@ -130,7 +142,30 @@ export async function authenticate(db: Queryable, bearer: string | undefined, co
     [hashToken(token)],
   );
   const session = rows.rows[0];
-  if (!session) throw new LedgerError("Invalid token", 401);
+  if (!session) {
+    const apiRows = await db.query<{
+      id: string;
+      name: string;
+      company_id: string;
+      created_by: string | null;
+    }>(
+      `SELECT id, name, company_id, created_by FROM api_tokens
+        WHERE token_hash = $1 AND is_active = true`,
+      [hashToken(token)],
+    );
+    const apiToken = apiRows.rows[0];
+    if (!apiToken) throw new LedgerError("Invalid token", 401);
+    if (!companyId) throw new LedgerError("Missing X-Company-Id header", 400);
+    if (apiToken.company_id !== companyId) throw new LedgerError("Token not valid for company", 403);
+    await db.query(`UPDATE api_tokens SET last_used_at = now() WHERE id = $1`, [apiToken.id]);
+    return {
+      userId: apiToken.created_by ?? "",
+      email: `api:${apiToken.name}`,
+      companyId,
+      role: "OWNER",
+      groupId: null,
+    };
+  }
 
   if (!companyId) throw new LedgerError("Missing X-Company-Id header", 400);
   const m = await db.query<{ role: Role; group_id: string | null }>(
@@ -181,4 +216,50 @@ export async function requireModulePermission(
     if (allowed.rows.length) return;
   }
   throw new LedgerError(`Forbidden: no ${module} permission for operator`, 403);
+}
+
+// ---------------------------------------------------------------- 2FA
+
+export async function setup2fa(db: Queryable, userId: string, email: string) {
+  const secret = generateTotpSecret();
+  await db.query(
+    `INSERT INTO user_2fa (user_id, secret, enabled, backup_codes, updated_at)
+     VALUES ($1,$2,false,'[]'::jsonb,now())
+     ON CONFLICT (user_id) DO UPDATE SET secret = EXCLUDED.secret, enabled = false,
+       backup_codes = '[]'::jsonb, updated_at = now()`,
+    [userId, secret],
+  );
+  return { secret, otpauthUri: otpauthUri({ secret, email }) };
+}
+
+export async function enable2fa(db: Queryable, userId: string, code: string | undefined) {
+  const r = await db.query<{ secret: string }>(
+    `SELECT secret FROM user_2fa WHERE user_id = $1`,
+    [userId],
+  );
+  const row = r.rows[0];
+  if (!row) throw new LedgerError("2FA not set up", 400);
+  if (!verifyTotp(row.secret, code ?? "")) throw new LedgerError("Invalid 2FA code", 400);
+  await db.query(`UPDATE user_2fa SET enabled = true, updated_at = now() WHERE user_id = $1`, [userId]);
+  return { enabled: true };
+}
+
+export async function disable2fa(db: Queryable, userId: string, code: string | undefined) {
+  const r = await db.query<{ secret: string; enabled: boolean }>(
+    `SELECT secret, enabled FROM user_2fa WHERE user_id = $1`,
+    [userId],
+  );
+  const row = r.rows[0];
+  if (!row || !row.enabled) throw new LedgerError("2FA is not enabled", 400);
+  if (!verifyTotp(row.secret, code ?? "")) throw new LedgerError("Invalid 2FA code", 400);
+  await db.query(`UPDATE user_2fa SET enabled = false, updated_at = now() WHERE user_id = $1`, [userId]);
+  return { enabled: false };
+}
+
+export async function get2faStatus(db: Queryable, userId: string) {
+  const r = await db.query<{ enabled: boolean }>(
+    `SELECT enabled FROM user_2fa WHERE user_id = $1`,
+    [userId],
+  );
+  return { enabled: Boolean(r.rows[0]?.enabled) };
 }
