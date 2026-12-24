@@ -4,6 +4,7 @@ import { getDb } from "../db.js";
 import { authenticate } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
 import { agingPayable, agingReceivable, cashFlow, salesByCustomer } from "./reports.service.js";
+import { budgetVariance } from "./misc.service.js";
 
 async function ctxOf(req: Request) {
   const db = await getDb();
@@ -35,5 +36,11 @@ export class ReportsController {
   async salesByCustomer(@Req() req: Request, @Query("from") from?: string, @Query("to") to?: string) {
     const { db, ctx } = await ctxOf(req);
     return salesByCustomer(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/budget-variance")
+  async budgetVariance(@Req() req: Request, @Query("period") period?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return budgetVariance(db, ctx.companyId, period);
   }
 }

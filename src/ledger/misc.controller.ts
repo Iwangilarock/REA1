@@ -1,0 +1,170 @@
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req } from "@nestjs/common";
+import type { Request } from "express";
+import { getDb } from "../db.js";
+import { authenticate, requireWrite } from "../auth/auth.service.js";
+import { header } from "../auth/auth.controller.js";
+import {
+  createPaymentTerm,
+  listPaymentTerms,
+  updatePaymentTerm,
+} from "./settings.service.js";
+import {
+  acceptQuotation,
+  convertQuotation,
+  createQuotation,
+  deleteBudget,
+  getDashboard,
+  getQuotation,
+  listAuditLogs,
+  listBudgets,
+  listQuotations,
+  updateQuotation,
+  upsertBudget,
+  voidQuotation,
+} from "./misc.service.js";
+
+async function ctxOf(req: Request) {
+  const db = await getDb();
+  const ctx = await authenticate(db, req.headers.authorization, header(req, "x-company-id"));
+  return { db, ctx };
+}
+
+@Controller("api/v1")
+export class MiscController {
+  @Post("payment-terms")
+  async createPaymentTerm(@Req() req: Request, @Body() body: { name?: string; days?: number | string }) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return createPaymentTerm(db, ctx, body);
+  }
+
+  @Get("payment-terms")
+  async listPaymentTerms(@Req() req: Request) {
+    const { db, ctx } = await ctxOf(req);
+    return listPaymentTerms(db, ctx.companyId);
+  }
+
+  @Patch("payment-terms/:id")
+  async updatePaymentTerm(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() body: { name?: string; days?: number | string; isActive?: boolean },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return updatePaymentTerm(db, ctx, id, body);
+  }
+
+  @Post("quotations")
+  async createQuotation(
+    @Req() req: Request,
+    @Body()
+    body: {
+      date: string;
+      validUntil?: string;
+      customerId?: string;
+      customerName?: string;
+      memo?: string;
+      taxAmount?: string | number;
+      lines: { description?: string; qty: string | number; unitPrice: string | number; itemId?: string }[];
+    },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return createQuotation(db, ctx, body);
+  }
+
+  @Get("quotations")
+  async listQuotations(@Req() req: Request, @Query("status") status?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return listQuotations(db, ctx.companyId, status);
+  }
+
+  @Get("quotations/:id")
+  async getQuotation(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    return getQuotation(db, ctx.companyId, id);
+  }
+
+  @Patch("quotations/:id")
+  async updateQuotation(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body()
+    body: {
+      date?: string;
+      validUntil?: string | null;
+      customerId?: string | null;
+      customerName?: string;
+      memo?: string;
+      taxAmount?: string | number;
+      lines?: { description?: string; qty: string | number; unitPrice: string | number; itemId?: string }[];
+    },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return updateQuotation(db, ctx, id, body);
+  }
+
+  @Post("quotations/:id/accept")
+  async acceptQuotation(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return acceptQuotation(db, ctx, id);
+  }
+
+  @Post("quotations/:id/void")
+  async voidQuotation(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return voidQuotation(db, ctx, id);
+  }
+
+  @Post("quotations/:id/convert")
+  async convertQuotation(@Req() req: Request, @Param("id") id: string, @Body() body: { date?: string }) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return convertQuotation(db, ctx, id, body);
+  }
+
+  @Post("budgets")
+  async upsertBudget(
+    @Req() req: Request,
+    @Body() body: { accountId?: string; period?: string; amount?: string | number; memo?: string },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return upsertBudget(db, ctx, body);
+  }
+
+  @Get("budgets")
+  async listBudgets(@Req() req: Request, @Query("period") period?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return listBudgets(db, ctx.companyId, period);
+  }
+
+  @Delete("budgets/:id")
+  async deleteBudget(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return deleteBudget(db, ctx, id);
+  }
+
+  @Get("dashboard")
+  async dashboard(@Req() req: Request, @Query("asOf") asOf?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return getDashboard(db, ctx.companyId, asOf);
+  }
+
+  @Get("audit-logs")
+  async auditLogs(
+    @Req() req: Request,
+    @Query("entity") entity?: string,
+    @Query("action") action?: string,
+    @Query("limit") limit?: string,
+    @Query("offset") offset?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return listAuditLogs(db, ctx.companyId, { entity, action, limit, offset });
+  }
+}

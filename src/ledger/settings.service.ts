@@ -1,4 +1,5 @@
 import type { Queryable } from "../db.js";
+import { randomUUID } from "node:crypto";
 import { audit, dec, fmt, LedgerError } from "../ledger.js";
 
 interface SettingsRow {
@@ -114,4 +115,101 @@ export async function updateSettings(
     detail: { fiscalYearStartMonth, taxEnabled, taxRate: fmt(taxRate) },
   });
   return getSettings(db, ctx.companyId);
+}
+
+// --------------------------------------------------------- Payment terms
+
+interface PaymentTermRow {
+  id: string;
+  company_id: string;
+  name: string;
+  days: number;
+  is_active: boolean;
+  created_at: string | Date;
+}
+
+function paymentTermJson(r: PaymentTermRow) {
+  return {
+    id: r.id,
+    name: r.name,
+    days: Number(r.days),
+    isActive: Boolean(r.is_active),
+    createdAt: r.created_at,
+  };
+}
+
+export async function listPaymentTerms(db: Queryable, companyId: string) {
+  const r = await db.query<PaymentTermRow>(
+    `SELECT id, company_id, name, days, is_active, created_at
+       FROM payment_terms WHERE company_id = $1 ORDER BY days, name`,
+    [companyId],
+  );
+  return { data: r.rows.map(paymentTermJson) };
+}
+
+export async function createPaymentTerm(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  body: { name?: string; days?: number | string },
+) {
+  const name = String(body?.name ?? "").trim();
+  if (!name) throw new LedgerError("name required", 400);
+  const days = Number(body?.days);
+  if (!Number.isInteger(days) || days < 0) throw new LedgerError("days must be a non-negative integer", 400);
+  const dup = await db.query(`SELECT 1 FROM payment_terms WHERE company_id = $1 AND name = $2`, [ctx.companyId, name]);
+  if (dup.rows.length) throw new LedgerError("Payment term name already exists", 400);
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO payment_terms (id, company_id, name, days) VALUES ($1,$2,$3,$4)`,
+    [id, ctx.companyId, name, days],
+  );
+  await audit(db, {
+    companyId: ctx.companyId, userId: ctx.userId, action: "CREATE", entity: "payment_term", entityId: id,
+    detail: { name, days },
+  });
+  const r = await db.query<PaymentTermRow>(
+    `SELECT id, company_id, name, days, is_active, created_at FROM payment_terms WHERE id = $1`,
+    [id],
+  );
+  return paymentTermJson(r.rows[0]);
+}
+
+export async function updatePaymentTerm(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+  body: { name?: string; days?: number | string; isActive?: boolean },
+) {
+  const cur = await db.query<PaymentTermRow>(
+    `SELECT id, company_id, name, days, is_active, created_at FROM payment_terms WHERE id = $1 AND company_id = $2`,
+    [id, ctx.companyId],
+  );
+  const row = cur.rows[0];
+  if (!row) throw new LedgerError("Payment term not found", 404);
+  const b = body ?? {};
+  let name = row.name;
+  if (b.name !== undefined) {
+    name = String(b.name ?? "").trim();
+    if (!name) throw new LedgerError("name required", 400);
+    const dup = await db.query(
+      `SELECT 1 FROM payment_terms WHERE company_id = $1 AND name = $2 AND id <> $3`,
+      [ctx.companyId, name, id],
+    );
+    if (dup.rows.length) throw new LedgerError("Payment term name already exists", 400);
+  }
+  let days = Number(row.days);
+  if (b.days !== undefined) {
+    days = Number(b.days);
+    if (!Number.isInteger(days) || days < 0) throw new LedgerError("days must be a non-negative integer", 400);
+  }
+  const isActive = b.isActive === undefined ? Boolean(row.is_active) : Boolean(b.isActive);
+  await db.query(
+    `UPDATE payment_terms SET name = $1, days = $2, is_active = $3 WHERE id = $4 AND company_id = $5`,
+    [name, days, isActive, id, ctx.companyId],
+  );
+  await audit(db, {
+    companyId: ctx.companyId, userId: ctx.userId, action: "UPDATE", entity: "payment_term", entityId: id,
+    detail: { name, days, isActive },
+  });
+  return paymentTermJson({ ...row, name, days, is_active: isActive });
 }

@@ -25,10 +25,10 @@ export async function agingReceivable(db: Queryable, companyId: string, asOfRaw:
   const asOf = asOfRaw;
 
   const r = await db.query<{
-    id: string; number: string; customer_name: string; date: string | Date;
+    id: string; number: string; customer_name: string; date: string | Date; due_date: string | Date | null;
     total: string; tax_amount: string; paid: string; returned: string; applied: string;
   }>(
-    `SELECT si.id, si.number, si.customer_name, si.date, si.total, si.tax_amount,
+    `SELECT si.id, si.number, si.customer_name, si.date, si.due_date, si.total, si.tax_amount,
             COALESCE((SELECT SUM(sr.amount) FROM sales_receipts sr
                        WHERE sr.company_id = si.company_id AND sr.invoice_id = si.id
                          AND sr.status = 'POSTED'), 0) AS paid,
@@ -46,17 +46,20 @@ export async function agingReceivable(db: Queryable, companyId: string, asOfRaw:
 
   const totals = { current: 0n, d1_30: 0n, d31_60: 0n, d61_90: 0n, over_90: 0n };
   const rows: {
-    invoice_id: string; number: string; customer_name: string; date: string;
-    receivable: string; paid: string; outstanding: string; days: number; bucket: string;
+    invoice_id: string; number: string; customer_name: string; date: string; invoice_date: string;
+    due_date: string; receivable: string; paid: string; outstanding: string; days: number; bucket: string;
   }[] = [];
 
   for (const inv of r.rows) {
     const date = inv.date instanceof Date ? inv.date.toISOString().slice(0, 10) : String(inv.date).slice(0, 10);
+    const dueDate = inv.due_date
+      ? (inv.due_date instanceof Date ? inv.due_date.toISOString().slice(0, 10) : String(inv.due_date).slice(0, 10))
+      : date;
     const receivable = dec(inv.total) + dec(inv.tax_amount);
     const paid = dec(inv.paid);
     const outstanding = receivable - paid - dec(inv.returned) - dec(inv.applied);
     if (outstanding <= 0n) continue;
-    const days = daysBetween(date, asOf);
+    const days = daysBetween(dueDate, asOf);
     let bucket: string;
     if (days <= 0) { bucket = "CURRENT"; totals.current += outstanding; }
     else if (days <= 30) { bucket = "1_30"; totals.d1_30 += outstanding; }
@@ -68,6 +71,8 @@ export async function agingReceivable(db: Queryable, companyId: string, asOfRaw:
       number: inv.number,
       customer_name: inv.customer_name,
       date,
+      invoice_date: date,
+      due_date: dueDate,
       receivable: fmt(receivable),
       paid: fmt(paid),
       outstanding: fmt(outstanding),
@@ -97,10 +102,10 @@ export async function agingPayable(db: Queryable, companyId: string, asOfRaw: st
   const asOf = asOfRaw;
 
   const r = await db.query<{
-    id: string; number: string; supplier_name: string; date: string | Date;
+    id: string; number: string; supplier_name: string; date: string | Date; due_date: string | Date | null;
     total: string; tax_amount: string; paid: string; returned: string; applied: string;
   }>(
-    `SELECT pi.id, pi.number, pi.supplier_name, pi.date, pi.total, pi.tax_amount,
+    `SELECT pi.id, pi.number, pi.supplier_name, pi.date, pi.due_date, pi.total, pi.tax_amount,
             COALESCE((SELECT SUM(pp.amount) FROM purchase_payments pp
                        WHERE pp.company_id = pi.company_id AND pp.invoice_id = pi.id
                          AND pp.status = 'POSTED'), 0) AS paid,
@@ -118,17 +123,20 @@ export async function agingPayable(db: Queryable, companyId: string, asOfRaw: st
 
   const totals = { current: 0n, d1_30: 0n, d31_60: 0n, d61_90: 0n, over_90: 0n };
   const rows: {
-    invoice_id: string; number: string; supplier_name: string; date: string;
-    payable: string; paid: string; outstanding: string; days: number; bucket: string;
+    invoice_id: string; number: string; supplier_name: string; date: string; invoice_date: string;
+    due_date: string; payable: string; paid: string; outstanding: string; days: number; bucket: string;
   }[] = [];
 
   for (const inv of r.rows) {
     const date = inv.date instanceof Date ? inv.date.toISOString().slice(0, 10) : String(inv.date).slice(0, 10);
+    const dueDate = inv.due_date
+      ? (inv.due_date instanceof Date ? inv.due_date.toISOString().slice(0, 10) : String(inv.due_date).slice(0, 10))
+      : date;
     const payable = dec(inv.total) + dec(inv.tax_amount);
     const paid = dec(inv.paid);
     const outstanding = payable - paid - dec(inv.returned) - dec(inv.applied);
     if (outstanding <= 0n) continue;
-    const days = daysBetween(date, asOf);
+    const days = daysBetween(dueDate, asOf);
     let bucket: string;
     if (days <= 0) { bucket = "CURRENT"; totals.current += outstanding; }
     else if (days <= 30) { bucket = "1_30"; totals.d1_30 += outstanding; }
@@ -140,6 +148,8 @@ export async function agingPayable(db: Queryable, companyId: string, asOfRaw: st
       number: inv.number,
       supplier_name: inv.supplier_name,
       date,
+      invoice_date: date,
+      due_date: dueDate,
       payable: fmt(payable),
       paid: fmt(paid),
       outstanding: fmt(outstanding),

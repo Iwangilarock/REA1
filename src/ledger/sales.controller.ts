@@ -120,6 +120,8 @@ export class SalesController {
       soId?: string;
       taxAmount?: string | number;
       memo?: string;
+      paymentTermId?: string;
+      dueDate?: string;
       lines: SalesLineInput[];
     },
   ) {

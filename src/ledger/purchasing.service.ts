@@ -7,6 +7,7 @@ import {
   resolveItemId,
   resolveWarehouseId,
 } from "./inventory.service.js";
+import { resolveDueDate } from "./terms.js";
 
 const SCALE = 10000n;
 
@@ -501,8 +502,10 @@ async function getInvoiceRow(db: Queryable, companyId: string, id: string) {
   const r = await db.query<{
     id: string; number: string; date: string; supplier_name: string; po_id: string | null;
     status: string; tax_amount: string; total: string; journal_id: string; memo: string; created_at: string;
+    due_date: string | null; payment_term_id: string | null;
   }>(
-    `SELECT id, number, date, supplier_name, po_id, status, tax_amount, total, journal_id, memo, created_at
+    `SELECT id, number, date, supplier_name, po_id, status, tax_amount, total, journal_id, memo, created_at,
+            due_date, payment_term_id
        FROM purchase_invoices WHERE id = $1 AND company_id = $2`,
     [id, companyId],
   );
@@ -520,10 +523,13 @@ export async function createPurchaseInvoice(
     poId?: string;
     taxAmount?: string | number;
     memo?: string;
+    paymentTermId?: string;
+    dueDate?: string;
     lines: PurchaseLineInput[];
   },
 ) {
   if (!body?.date || !body?.supplierName) throw new LedgerError("date and supplierName required", 400);
+  const due = await resolveDueDate(db, ctx.companyId, body.date, body.paymentTermId, body.dueDate);
   const lines = normalizeLines(body.lines);
   const total = lines.reduce((acc, l) => acc + l.amount, 0n);
   let tax = 0n;
@@ -571,11 +577,13 @@ export async function createPurchaseInvoice(
   const id = randomUUID();
   await db.query(
     `INSERT INTO purchase_invoices
-       (id, company_id, number, date, supplier_name, po_id, status, tax_amount, total, journal_id, memo)
-     VALUES ($1,$2,$3,$4,$5,$6,'POSTED',$7,$8,$9,$10)`,
+       (id, company_id, number, date, supplier_name, po_id, status, tax_amount, total, journal_id, memo,
+        due_date, payment_term_id)
+     VALUES ($1,$2,$3,$4,$5,$6,'POSTED',$7,$8,$9,$10,$11,$12)`,
     [
       id, ctx.companyId, number, body.date, body.supplierName,
       body.poId ?? null, fmt(tax), fmt(total), journal.id, body.memo ?? "",
+      due.dueDate, due.paymentTermId,
     ],
   );
   for (const l of lines) {
@@ -601,6 +609,8 @@ export async function createPurchaseInvoice(
     date: body.date,
     poId: body.poId ?? null,
     status: "POSTED",
+    dueDate: due.dueDate,
+    paymentTermId: due.paymentTermId,
     taxAmount: fmt(tax),
     total: fmt(total),
     totalPayable: fmt(total + tax),
@@ -614,7 +624,8 @@ export async function listPurchaseInvoices(db: Queryable, companyId: string) {
     id: string; number: string; date: string; supplier_name: string; po_id: string | null;
     status: string; tax_amount: string; total: string; journal_id: string; memo: string; created_at: string;
   }>(
-    `SELECT id, number, date, supplier_name, po_id, status, tax_amount, total, journal_id, memo, created_at
+    `SELECT id, number, date, supplier_name, po_id, status, tax_amount, total, journal_id, memo, created_at,
+            due_date, payment_term_id
        FROM purchase_invoices WHERE company_id = $1
       ORDER BY date DESC, number DESC`,
     [companyId],
