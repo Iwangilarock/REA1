@@ -42,10 +42,10 @@ Di menu-tree: widget upcoming-events, top-expense, sales, recently-transaction, 
 ### 3. Perusahaan — SEBAGIAN
 - Mata Uang — **ADA** (F8: currencies, kurs).
 - Cabang — **BELUM**.
-- Pajak (master pajak, akun pajak, PPN/PPh, tarif, kena pajak) — **SEBAGIAN** (F10: `taxes` PPN_OUT/PPN_IN/PPH21/PPH23, PPN di faktur/retur, `tax-invoice-serials` NSFP sederhana, `tax-invoices` keluaran/masukan + void, laporan `reports/vat-return`; BELUM: e-Faktur CTAS/Legacy, email faktur pajak, PPNBM, PPh 23 potong, SPT 21/23/15, 1721.).
+- Pajak (master pajak, akun pajak, PPN/PPh, tarif, kena pajak) — **SEBAGIAN** (F10: `taxes` PPN_OUT/PPN_IN/PPH21/PPH23, PPN di faktur/retur, `tax-invoice-serials` NSFP sederhana, `tax-invoices` keluaran/masukan + void, laporan `reports/vat-return`; F20: bukti potong PPh 23 `pph23-withholdings` WITHHELD/RECEIVED + void, `reports/pph23-return` + `.csv`, `reports/pph21-summary` + `.csv`; BELUM: e-Faktur CTAS/Legacy, email faktur pajak, PPNBM, SPT 15/1721/ePPh, 1721-A1, e-Bupot upload).
 - Syarat Pembayaran (payment term) — **ADA** (F14: `payment-terms`, dropdown faktur jual/beli).
 - Pengiriman / FOB — **BELUM**.
-- Gaji dan Tunjangan / Karyawan — **SEBAGIAN** (F10: `employees`, `payrolls`, `reports/payroll-summary`, PPh 21 tarif % sederhana; BELUM: TER/PTKP, 1721-A1, THR/Desember).
+- Gaji dan Tunjangan / Karyawan — **SEBAGIAN** (F10: `employees`, `payrolls`, `reports/payroll-summary`; F20: `pph21.ts` PTKP 12 status, TER Kategori A/B/C PP 58/2023, progresif Pasal 17 + biaya jabatan 5% maks 6jt; payroll `calculation` RATE/TER/ANNUAL + `pph21_info`; BELUM: 1721-A1, THR/Desember true-up, iuran pensiun/BPJS).
 - Transaksi Berulang (recurring) — **BELUM**.
 - Proses Akhir Bulan (tutup buku, penyusutan via proses, cegah stok minus) — **SEBAGIAN** (depreciation run manual F7; tutup buku/year-end closing **ADA** F17 via `period-closings`).
 - Kontak, Kalender, Log Aktivitas, Transaksi Favorit (memorize), Departemen & Proyek — **BELUM** (audit ada internal).
@@ -54,7 +54,7 @@ Di menu-tree: widget upcoming-events, top-expense, sales, recently-transaction, 
 - Akun Perkiraan (COA) — **ADA** (F1).
 - Jurnal Umum + Histori/Log — **ADA** (jurnal + void/reverse).
 - Pencatatan Beban (expense accrual) — **ADA** (F19: `/accruals` → jurnal Dr beban / Cr 2160 Utang Beban, `/settle` Dr utang / Cr bank, `/void` reversal; laporan `reports/expense-accruals` + umur; auto-jurnal akrual berulang BELUM).
-- Pencatatan Gaji (+PPh 21, THR, karyawan baru, Desember) — **SEBAGIAN** (F10 payrolls + PPh 21 % sederhana; THR/Desember/TER BELUM).
+- Pencatatan Gaji (+PPh 21, THR, karyawan baru, Desember) — **SEBAGIAN** (F20 payrolls mode RATE/TER/ANNUAL; THR/Desember true-up BELUM).
 - Anggaran / Transfer Anggaran / Monitor Anggaran — **SEBAGIAN** (F13: `budgets` + `reports/budget-variance`; transfer anggaran BELUM).
 - Pinjaman Karyawan — **BELUM**.
 - Histori Akun — **SEBAGIAN** (bisa lihat buku besar per akun).

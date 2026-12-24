@@ -979,6 +979,7 @@
             <label>Rekening Bank<select id="prBank"></select></label>
             <label>Bruto (opsional)<input id="prGross" type="number" step="0.01" /></label>
             <label>Tarif PPh21 % (opsional)<input id="prRate" type="number" step="0.01" /></label>
+            <label>Metode<select id="prCalc"><option value="RATE">Tarif (%)</option><option value="TER">TER PP 58/2023</option><option value="ANNUAL">Progresif Setahun</option></select></label>
             <button id="prSave">Proses Payroll</button>
           </div>
           <p id="prMsg" class="msg"></p>
@@ -988,7 +989,37 @@
           </div>
           <p id="prsMsg" class="msg"></p>
           <p id="prsSummary"></p>
-          <table><thead><tr><th>No</th><th>Tanggal</th><th>Periode</th><th>Karyawan</th><th class="num">Bruto</th><th class="num">PPh 21</th><th class="num">Net</th><th>Bank</th><th>Status</th><th></th></tr></thead><tbody id="prBody"></tbody></table>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>Periode</th><th>Karyawan</th><th>Metode</th><th class="num">Bruto</th><th class="num">PPh 21</th><th class="num">Net</th><th>Bank</th><th>Status</th><th></th></tr></thead><tbody id="prBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Bukti Potong PPh 23</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Jenis<select id="p23Type"><option value="WITHHELD">Kita Potong (bayar jasa)</option><option value="RECEIVED">Kita Dipotong (terima pembayaran)</option></select></label>
+            <label>Tanggal<input id="p23Date" type="date" /></label>
+            <label>Nama Lawan<input id="p23Name" /></label>
+            <label>Objek Pajak<input id="p23Object" placeholder="Jasa konsultan" /></label>
+            <label>Dasar (Bruto)<input id="p23Base" type="number" step="0.01" /></label>
+            <label>Tarif %<input id="p23Rate" type="number" step="0.01" /></label>
+            <label>Akun Beban/Pendapatan<select id="p23Acc"></select></label>
+            <label>Bank<select id="p23Bank"></select></label>
+            <label>Catatan<input id="p23Note" /></label>
+            <button id="p23Save">Terbitkan Bukti Potong</button>
+          </div>
+          <p id="p23Msg" class="msg"></p>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>Jenis</th><th>Lawan</th><th>Objek</th><th class="num">Dasar</th><th class="num">Tarif %</th><th class="num">PPh 23</th><th>Status</th><th></th></tr></thead><tbody id="p23Body"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Laporan PPh 21 / PPh 23</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Bulan (YYYY-MM)<input id="p23Month" placeholder="2026-01" /></label>
+            <label>Tahun<input id="p21Year" type="number" /></label>
+            <button id="p23ReportLoad">Tampilkan</button>
+            <button id="p23Csv" class="ghost">CSV PPh 23</button>
+            <button id="p21Csv" class="ghost">CSV PPh 21</button>
+          </div>
+          <p id="p23RepMsg" class="msg"></p>
+          <p id="p23Summary"></p>
+          <table><thead><tr><th>Jenis</th><th>Lawan</th><th>Objek</th><th class="num">Jml</th><th class="num">Dasar</th><th class="num">PPh 23</th></tr></thead><tbody id="p23RepBody"></tbody></table>
+          <p id="p21Summary" style="margin-top:10px"></p>
+          <table><thead><tr><th>Karyawan</th><th>NPWP</th><th>PTKP</th><th class="num">Bulan</th><th class="num">Bruto</th><th class="num">PPh 21</th><th class="num">Neto</th></tr></thead><tbody id="p21RepBody"></tbody></table>
         </section>
       </section>
     </main>
@@ -2721,7 +2752,31 @@
           const banks = await api("/bank-accounts");
           cashState.banks = banks.data || [];
           $("prBank").innerHTML = bankOptions($("prBank").value, true);
+          $("p23Bank").innerHTML = bankOptions($("p23Bank").value, true);
         } catch (e) { setMsg("prMsg", e.message, "err"); }
+        if (!$("p23Date").value) $("p23Date").value = today;
+        if (!$("p23Month").value) $("p23Month").value = today.slice(0, 7);
+        if (!$("p21Year").value) $("p21Year").value = today.slice(0, 4);
+        try {
+          const accs = (await api("/accounts")).data || [];
+          const fill = (id, type, sel) => {
+            const cur = $(id).value;
+            $(id).innerHTML = accs.filter((a) => a.type === type).map((a) => `<option value="${a.id}">${a.code} · ${a.name}</option>`).join("");
+            if (cur) $(id).value = cur;
+          };
+          fill("p23Acc", $("p23Type").value === "WITHHELD" ? "EXPENSE" : "REVENUE");
+        } catch (e) { setMsg("p23Msg", e.message, "err"); }
+        try {
+          const r = await api("/pph23-withholdings");
+          $("p23Body").innerHTML = (r.data || []).map((x) => `<tr><td>${x.number}</td><td>${x.date}</td>
+            <td>${x.type === "WITHHELD" ? "Dipotong" : "Dikenakan"}</td><td>${x.counterpartName}</td><td>${x.taxObject}</td>
+            <td class="num">${money(x.baseAmount)}</td><td class="num">${money(x.rate)}</td><td class="num">${money(x.amount)}</td><td>${x.status}</td>
+            <td>${x.status === "POSTED" ? `<button class="ghost p23Void" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
+          $("p23Body").querySelectorAll(".p23Void").forEach((b) => b.onclick = async () => {
+            try { await api(`/pph23-withholdings/${b.dataset.id}/void`, { method: "POST", body: "{}" }); setMsg("p23Msg", "Bukti potong di-void", "ok"); await loadTaxTab(); }
+            catch (e2) { setMsg("p23Msg", e2.message, "err"); }
+          });
+        } catch (e) { setMsg("p23Msg", e.message, "err"); }
         try {
           const t = await api("/taxes");
           $("taxBody").innerHTML = (t.data || []).map((x) => `<tr><td>${x.code}</td><td>${x.name}</td><td>${x.kind}</td>
@@ -2805,6 +2860,7 @@
           const body = { employeeId: $("prEmp").value, date: $("prDate").value, period: $("prPeriod").value, bankAccountId: $("prBank").value };
           if ($("prGross").value) body.gross = $("prGross").value;
           if ($("prRate").value) body.pph21Rate = $("prRate").value;
+          if ($("prCalc").value !== "RATE") body.calculation = $("prCalc").value;
           const r = await api("/payrolls", { method: "POST", body: JSON.stringify(body) });
           setMsg("prMsg", `${r.number} diposting · bruto ${money(r.gross)} · PPh21 ${money(r.pph21)} · net ${money(r.net)}`, "ok");
           $("prGross").value = ""; $("prRate").value = "";
@@ -3052,6 +3108,56 @@
           await loadMasterTab();
         } catch (e) { setMsg("acMsg", e.message, "err"); }
       };
+
+      // ---------------------------------------------- PPh 23 & laporan PPh (F20)
+      $("p23Type").onchange = async () => {
+        try {
+          const accs = (await api("/accounts")).data || [];
+          const type = $("p23Type").value === "WITHHELD" ? "EXPENSE" : "REVENUE";
+          $("p23Acc").innerHTML = accs.filter((a) => a.type === type).map((a) => `<option value="${a.id}">${a.code} · ${a.name}</option>`).join("");
+        } catch (e) { setMsg("p23Msg", e.message, "err"); }
+      };
+      $("p23Save").onclick = async () => {
+        try {
+          const body = { date: $("p23Date").value, type: $("p23Type").value, counterpartName: $("p23Name").value, taxObject: $("p23Object").value, baseAmount: $("p23Base").value, bankAccountId: $("p23Bank").value, note: $("p23Note").value };
+          if ($("p23Rate").value) body.rate = $("p23Rate").value;
+          if ($("p23Type").value === "WITHHELD") body.expenseAccountId = $("p23Acc").value; else body.revenueAccountId = $("p23Acc").value;
+          const r = await api("/pph23-withholdings", { method: "POST", body: JSON.stringify(body) });
+          setMsg("p23Msg", `${r.number} terbit · PPh 23 ${money(r.amount)}`, "ok");
+          $("p23Name").value = ""; $("p23Object").value = ""; $("p23Base").value = "";
+          await loadTaxTab();
+        } catch (e) { setMsg("p23Msg", e.message, "err"); }
+      };
+      $("p23ReportLoad").onclick = async () => {
+        try {
+          const m = $("p23Month").value, y = $("p21Year").value;
+          const r = await api(`/reports/pph23-return?month=${m}`);
+          $("p23Summary").innerHTML = `SPT Masa PPh 23 ${r.month} · Dasar <b>${money(r.totals.baseAmount)}</b> · PPh 23 <b>${money(r.totals.amount)}</b> (dipotong ${money(r.totals.withheld.amount)} · dipotong pihak lain ${money(r.totals.received.amount)})`;
+          $("p23RepBody").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.type === "WITHHELD" ? "Dipotong" : "Dikenakan"}</td><td>${x.counterpartName}</td><td>${x.taxObject}</td><td class="num">${x.count}</td><td class="num">${money(x.baseAmount)}</td><td class="num">${money(x.amount)}</td></tr>`).join("");
+          const r21 = await api(`/reports/pph21-summary?year=${y}`);
+          $("p21Summary").innerHTML = `Rekap PPh 21 ${r21.year} · Bruto <b>${money(r21.total.gross)}</b> · PPh 21 <b>${money(r21.total.pph21)}</b> · Neto <b>${money(r21.total.net)}</b>`;
+          $("p21RepBody").innerHTML = (r21.rows || []).map((x) => `<tr><td>${x.employeeName}</td><td>${x.npwp || ""}</td><td>${x.ptkpStatus || ""}</td><td class="num">${x.months}</td><td class="num">${money(x.gross)}</td><td class="num">${money(x.pph21)}</td><td class="num">${money(x.net)}</td></tr>`).join("");
+          setMsg("p23RepMsg", "Laporan dimuat", "ok");
+        } catch (e) { setMsg("p23RepMsg", e.message, "err"); }
+      };
+      async function downloadAuthed(url, msgId) {
+        try {
+          const headers = {};
+          if (state.token) headers.Authorization = "Bearer " + state.token;
+          if (state.companyId) headers["X-Company-Id"] = state.companyId;
+          const res = await fetch("/api/v1" + url, { headers });
+          if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.message || d.error || res.statusText); }
+          const cd = res.headers.get("Content-Disposition") || "";
+          const name = (cd.match(/filename="([^"]+)"/) || [])[1] || "laporan.csv";
+          const blob = await res.blob();
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+          setMsg(msgId, "CSV " + name, "ok");
+        } catch (e) { setMsg(msgId, e.message, "err"); }
+      }
+      $("p23Csv").onclick = () => downloadAuthed(`/reports/pph23-return.csv?month=${encodeURIComponent($("p23Month").value)}`, "p23RepMsg");
+      $("p21Csv").onclick = () => downloadAuthed(`/reports/pph21-summary.csv?year=${encodeURIComponent($("p21Year").value)}`, "p23RepMsg");
     </script>
   </body>
 </html>
