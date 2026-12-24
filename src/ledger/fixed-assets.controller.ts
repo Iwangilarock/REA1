@@ -8,8 +8,10 @@ import {
   createFixedAsset,
   disposeFixedAsset,
   getFixedAsset,
+  listAssetMovements,
   listDepreciationRuns,
   listFixedAssets,
+  moveFixedAsset,
   voidDepreciationRun,
   voidFixedAsset,
 } from "./fixed-assets.service.js";
@@ -37,6 +39,7 @@ export class FixedAssetsController {
       accumAccountId?: string;
       deprAccountId?: string;
       creditAccountId?: string;
+      location?: string;
       memo?: string;
     },
   ) {
@@ -55,6 +58,23 @@ export class FixedAssetsController {
   async getFixedAsset(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
     return getFixedAsset(db, ctx.companyId, id);
+  }
+
+  @Post("fixed-assets/:id/move")
+  async moveFixedAsset(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() body: { date: string; toLocation: string; memo?: string },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return moveFixedAsset(db, ctx, id, body);
+  }
+
+  @Get("fixed-assets/:id/movements")
+  async listAssetMovements(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    return listAssetMovements(db, ctx.companyId, id);
   }
 
   @Post("fixed-assets/:id/dispose")

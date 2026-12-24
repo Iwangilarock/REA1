@@ -313,7 +313,29 @@ export async function createWorkOrder(
   return { id, number, moId: mo.id, itemId: mo.item_id, qty: fmt(qty), date: body.date, status: "OPEN", received_qty: "0.0000", memo: body.memo ?? "" };
 }
 
-export async function listWorkOrders(db: Queryable, companyId: string) {
+function optDate(v: string | undefined): string | undefined {
+  if (v === undefined || v === "") return undefined;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new LedgerError("Invalid date", 400);
+  const d = new Date(`${v}T00:00:00Z`);
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v) {
+    throw new LedgerError("Invalid date", 400);
+  }
+  return v;
+}
+
+export async function listWorkOrders(
+  db: Queryable,
+  companyId: string,
+  filters: { status?: string; itemId?: string; from?: string; to?: string } = {},
+) {
+  const params: unknown[] = [companyId];
+  const where = ["wo.company_id = $1"];
+  if (filters.status) { params.push(filters.status); where.push(`wo.status = $${params.length}`); }
+  if (filters.itemId) { params.push(filters.itemId); where.push(`wo.item_id = $${params.length}`); }
+  const from = optDate(filters.from);
+  const to = optDate(filters.to);
+  if (from) { params.push(from); where.push(`wo.date >= $${params.length}`); }
+  if (to) { params.push(to); where.push(`wo.date <= $${params.length}`); }
   const r = await db.query(
     `SELECT wo.id, wo.number, wo.mo_id, mo.number AS mo_number, wo.item_id, i.code AS item_code,
             i.name AS item_name, wo.qty, wo.date, wo.status, wo.received_qty, wo.variance_amount,
@@ -321,10 +343,70 @@ export async function listWorkOrders(db: Queryable, companyId: string) {
        FROM work_orders wo
        JOIN manufacturing_orders mo ON mo.id = wo.mo_id
        JOIN items i ON i.id = wo.item_id
-      WHERE wo.company_id = $1 ORDER BY wo.date DESC, wo.number DESC`,
-    [companyId],
+      WHERE ${where.join(" AND ")} ORDER BY wo.date DESC, wo.number DESC`,
+    params,
   );
   return { data: r.rows };
+}
+
+export async function getWorkOrderHistory(db: Queryable, companyId: string, id: string) {
+  const wo = await getWoRow(db, companyId, id);
+  const item = await db.query<{ code: string; name: string }>(
+    `SELECT code, name FROM items WHERE id = $1 AND company_id = $2`,
+    [wo.item_id, companyId],
+  );
+  const issues = await db.query<{ id: string; number: string; date: string; total_cost: string; status: string }>(
+    `SELECT id, number, date::text AS date, total_cost, status FROM material_issues
+      WHERE company_id = $1 AND wo_id = $2 ORDER BY date, number`,
+    [companyId, id],
+  );
+  const allocations = await db.query<{ id: string; number: string; date: string; amount: string; status: string }>(
+    `SELECT id, number, date::text AS date, amount, status FROM cost_allocations
+      WHERE company_id = $1 AND wo_id = $2 ORDER BY date, number`,
+    [companyId, id],
+  );
+  const receipts = await db.query<{
+    id: string; number: string; date: string; qty: string; unit_cost: string; amount: string; status: string;
+  }>(
+    `SELECT id, number, date::text AS date, qty, unit_cost, amount, status FROM finished_goods_receipts
+      WHERE company_id = $1 AND wo_id = $2 ORDER BY date, number`,
+    [companyId, id],
+  );
+
+  const typeOrder: Record<string, number> = { MATERIAL_ISSUE: 0, COST_ALLOCATION: 1, FINISHED_GOODS: 2 };
+  const timeline: { type: string; number: string; date: string; amount: string }[] = [
+    { type: "WO_CREATED", number: wo.number, date: wo.date, amount: "0.0000" },
+    ...issues.rows.map((m) => ({ type: "MATERIAL_ISSUE", number: m.number, date: m.date, amount: fmt(dec(m.total_cost)) })),
+    ...allocations.rows.map((a) => ({ type: "COST_ALLOCATION", number: a.number, date: a.date, amount: fmt(dec(a.amount)) })),
+    ...receipts.rows.map((f) => ({ type: "FINISHED_GOODS", number: f.number, date: f.date, amount: fmt(dec(f.amount)) })),
+  ];
+  timeline.sort((a, b) => {
+    if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+    const ta = a.type === "WO_CREATED" ? -1 : typeOrder[a.type];
+    const tb = b.type === "WO_CREATED" ? -1 : typeOrder[b.type];
+    return ta - tb;
+  });
+
+  return {
+    id: wo.id,
+    number: wo.number,
+    status: wo.status,
+    itemCode: item.rows[0]?.code ?? "",
+    itemName: item.rows[0]?.name ?? "",
+    qty: fmt(dec(wo.qty)),
+    receivedQty: fmt(dec(wo.received_qty)),
+    materialIssues: issues.rows.map((m) => ({
+      id: m.id, number: m.number, date: m.date, totalCost: fmt(dec(m.total_cost)), status: m.status,
+    })),
+    costAllocations: allocations.rows.map((a) => ({
+      id: a.id, number: a.number, date: a.date, amount: fmt(dec(a.amount)), status: a.status,
+    })),
+    finishedGoods: receipts.rows.map((f) => ({
+      id: f.id, number: f.number, date: f.date, qty: fmt(dec(f.qty)), unitCost: fmt(dec(f.unit_cost)),
+      amount: fmt(dec(f.amount)), status: f.status,
+    })),
+    timeline,
+  };
 }
 
 export async function getWorkOrder(db: Queryable, companyId: string, id: string) {

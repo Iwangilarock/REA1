@@ -158,6 +158,7 @@ export async function createFixedAsset(
     accumAccountId?: string;
     deprAccountId?: string;
     creditAccountId?: string;
+    location?: string;
     memo?: string;
   },
 ) {
@@ -178,6 +179,7 @@ export async function createFixedAsset(
   const deprAccountId = await resolveAccount(db, ctx.companyId, body.deprAccountId, "6300");
   const creditAccountId = await resolveAccount(db, ctx.companyId, body.creditAccountId, "1110");
 
+  const location = typeof body.location === "string" ? body.location.trim() : "";
   const number = await nextNumber(db, ctx.companyId, "FA", "fixed_assets");
   const id = randomUUID();
   const journal = await postJournal(db, {
@@ -194,11 +196,11 @@ export async function createFixedAsset(
   await db.query(
     `INSERT INTO fixed_assets
        (id, company_id, number, name, acquisition_date, cost, salvage_value, useful_life_months, method,
-        asset_account_id, accum_account_id, depr_account_id, journal_id, status, memo)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'ACTIVE',$14)`,
+        asset_account_id, accum_account_id, depr_account_id, journal_id, status, memo, location)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'ACTIVE',$14,$15)`,
     [
       id, ctx.companyId, number, String(body.name).trim(), acquisitionDate, fmt(cost), fmt(salvage),
-      usefulLifeMonths, method, assetAccountId, accumAccountId, deprAccountId, journal.id, body.memo ?? "",
+      usefulLifeMonths, method, assetAccountId, accumAccountId, deprAccountId, journal.id, body.memo ?? "", location,
     ],
   );
   await audit(db, {
@@ -226,6 +228,7 @@ export async function createFixedAsset(
     status: "ACTIVE",
     months_depreciated: 0,
     memo: body.memo ?? "",
+    location,
   };
 }
 
@@ -234,7 +237,7 @@ export async function listFixedAssets(db: Queryable, companyId: string) {
     `SELECT fa.id, fa.number, fa.name, fa.acquisition_date, fa.cost, fa.salvage_value,
             fa.useful_life_months, fa.method, fa.asset_account_id, fa.accum_account_id,
             fa.depr_account_id, fa.journal_id, fa.status, fa.months_depreciated,
-            fa.disposal_date, fa.disposal_proceeds, fa.disposal_gain_loss, fa.memo, fa.created_at,
+            fa.disposal_date, fa.disposal_proceeds, fa.disposal_gain_loss, fa.memo, fa.location, fa.created_at,
             COALESCE((SELECT SUM(l.amount) FROM depreciation_run_lines l
                         JOIN depreciation_runs dr ON dr.id = l.run_id
                        WHERE l.asset_id = fa.id AND l.company_id = fa.company_id
@@ -260,7 +263,7 @@ export async function getFixedAsset(db: Queryable, companyId: string, id: string
     `SELECT fa.id, fa.number, fa.name, fa.acquisition_date, fa.cost, fa.salvage_value,
             fa.useful_life_months, fa.method, fa.asset_account_id, fa.accum_account_id,
             fa.depr_account_id, fa.journal_id, fa.status, fa.months_depreciated,
-            fa.disposal_date, fa.disposal_proceeds, fa.disposal_gain_loss, fa.memo, fa.created_at,
+            fa.disposal_date, fa.disposal_proceeds, fa.disposal_gain_loss, fa.memo, fa.location, fa.created_at,
             COALESCE((SELECT SUM(l.amount) FROM depreciation_run_lines l
                         JOIN depreciation_runs dr ON dr.id = l.run_id
                        WHERE l.asset_id = fa.id AND l.company_id = fa.company_id
@@ -610,4 +613,77 @@ export async function voidFixedAsset(
     detail: { number: fa.number, reversal: reversalNumber },
   });
   return { id, number: fa.number, status: "VOID", reversalNumber };
+}
+
+// --------------------------------------------------- Location & movements
+
+export async function moveFixedAsset(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+  body: { date?: string; toLocation?: string; memo?: string },
+) {
+  const date = validDate(body?.date, "date");
+  const r = await db.query<{ id: string; number: string; status: string; location: string }>(
+    `SELECT id, number, status, location FROM fixed_assets WHERE id = $1 AND company_id = $2`,
+    [id, ctx.companyId],
+  );
+  const fa = r.rows[0];
+  if (!fa) throw new LedgerError("Fixed asset not found", 404);
+  if (fa.status !== "ACTIVE") throw new LedgerError("Only active assets can be moved", 400);
+  const toLocation = typeof body?.toLocation === "string" ? body.toLocation.trim() : "";
+  if (!toLocation) throw new LedgerError("toLocation required", 400);
+  if (toLocation === fa.location) throw new LedgerError("toLocation must differ from current location", 400);
+  const movementId = randomUUID();
+  await db.query(`UPDATE fixed_assets SET location = $1 WHERE id = $2 AND company_id = $3`, [
+    toLocation, id, ctx.companyId,
+  ]);
+  await db.query(
+    `INSERT INTO asset_movements (id, company_id, asset_id, date, from_location, to_location, memo)
+     VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+    [movementId, ctx.companyId, id, date, fa.location, toLocation, body.memo ?? ""],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "MOVE",
+    entity: "fixed_asset",
+    entityId: id,
+    detail: { number: fa.number, fromLocation: fa.location, toLocation, date },
+  });
+  return {
+    assetId: id,
+    number: fa.number,
+    date,
+    fromLocation: fa.location,
+    toLocation,
+    memo: body.memo ?? "",
+    location: toLocation,
+  };
+}
+
+export async function listAssetMovements(db: Queryable, companyId: string, assetId: string) {
+  const fa = await db.query<{ id: string }>(
+    `SELECT id FROM fixed_assets WHERE id = $1 AND company_id = $2`,
+    [assetId, companyId],
+  );
+  if (!fa.rows.length) throw new LedgerError("Fixed asset not found", 404);
+  const r = await db.query<{
+    id: string; date: string; from_location: string; to_location: string; memo: string; created_at: string;
+  }>(
+    `SELECT id, date::text AS date, from_location, to_location, memo, created_at
+       FROM asset_movements WHERE company_id = $1 AND asset_id = $2
+      ORDER BY date DESC, created_at DESC`,
+    [companyId, assetId],
+  );
+  return {
+    data: r.rows.map((m) => ({
+      id: m.id,
+      date: m.date,
+      fromLocation: m.from_location,
+      toLocation: m.to_location,
+      memo: m.memo,
+      createdAt: m.created_at,
+    })),
+  };
 }

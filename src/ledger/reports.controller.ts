@@ -3,7 +3,15 @@ import type { Request } from "express";
 import { getDb } from "../db.js";
 import { authenticate } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
-import { agingPayable, agingReceivable, cashFlow, salesByCustomer } from "./reports.service.js";
+import {
+  agingPayable,
+  agingReceivable,
+  assetsByLocation,
+  cashFlow,
+  productionCost,
+  productionSummary,
+  salesByCustomer,
+} from "./reports.service.js";
 import { budgetVariance } from "./misc.service.js";
 
 async function ctxOf(req: Request) {
@@ -36,6 +44,29 @@ export class ReportsController {
   async salesByCustomer(@Req() req: Request, @Query("from") from?: string, @Query("to") to?: string) {
     const { db, ctx } = await ctxOf(req);
     return salesByCustomer(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/production-cost")
+  async productionCost(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("itemId") itemId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return productionCost(db, ctx.companyId, from, to, itemId);
+  }
+
+  @Get("reports/production-summary")
+  async productionSummary(@Req() req: Request, @Query("from") from?: string, @Query("to") to?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return productionSummary(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/assets-by-location")
+  async assetsByLocation(@Req() req: Request) {
+    const { db, ctx } = await ctxOf(req);
+    return assetsByLocation(db, ctx.companyId);
   }
 
   @Get("reports/budget-variance")

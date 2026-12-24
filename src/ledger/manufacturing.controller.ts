@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Req } from "@nestjs/common";
+import { Body, Controller, Get, Param, Post, Query, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { getDb } from "../db.js";
 import { authenticate, requireWrite } from "../auth/auth.service.js";
@@ -15,6 +15,7 @@ import {
   getBom,
   getManufacturingOrder,
   getWorkOrder,
+  getWorkOrderHistory,
   listBoms,
   listCostAllocations,
   listFinishedGoodsReceipts,
@@ -110,15 +111,27 @@ export class ManufacturingController {
   }
 
   @Get("work-orders")
-  async listWorkOrders(@Req() req: Request) {
+  async listWorkOrders(
+    @Req() req: Request,
+    @Query("status") status?: string,
+    @Query("itemId") itemId?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
     const { db, ctx } = await ctxOf(req);
-    return listWorkOrders(db, ctx.companyId);
+    return listWorkOrders(db, ctx.companyId, { status, itemId, from, to });
   }
 
   @Get("work-orders/:id")
   async getWorkOrder(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
     return getWorkOrder(db, ctx.companyId, id);
+  }
+
+  @Get("work-orders/:id/history")
+  async getWorkOrderHistory(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    return getWorkOrderHistory(db, ctx.companyId, id);
   }
 
   @Post("work-orders/:id/close")

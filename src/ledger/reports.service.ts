@@ -1,5 +1,6 @@
 import type { Queryable } from "../db.js";
 import { dec, fmt, LedgerError } from "../ledger.js";
+import { divAmount } from "./inventory.service.js";
 
 function isValidDate(s: string | undefined): s is string {
   if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
@@ -307,5 +308,202 @@ export async function salesByCustomer(db: Queryable, companyId: string, fromRaw?
     to,
     rows: rows.map(({ _total, ...rest }) => rest),
     grand_total: fmt(grand),
+  };
+}
+
+function optDate(v: string | undefined): string | undefined {
+  if (v === undefined || v === "") return undefined;
+  if (!isValidDate(v)) throw new LedgerError("Invalid date", 400);
+  return v;
+}
+
+export async function productionCost(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  itemId?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const params: unknown[] = [companyId];
+  const where = ["wo.company_id = $1", "wo.status <> 'VOID'"];
+  if (from) { params.push(from); where.push(`wo.date >= $${params.length}`); }
+  if (to) { params.push(to); where.push(`wo.date <= $${params.length}`); }
+  if (itemId) { params.push(itemId); where.push(`wo.item_id = $${params.length}`); }
+  const r = await db.query<{
+    id: string; number: string; date: string; status: string; item_code: string; item_name: string;
+    qty: string; received_qty: string; variance_amount: string | null;
+    material_cost: string; allocated_cost: string; finished_qty: string;
+  }>(
+    `SELECT wo.id, wo.number, wo.date::text AS date, wo.status, i.code AS item_code, i.name AS item_name,
+            wo.qty, wo.received_qty, wo.variance_amount,
+            COALESCE((SELECT SUM(mi.total_cost) FROM material_issues mi
+                       WHERE mi.company_id = wo.company_id AND mi.wo_id = wo.id AND mi.status = 'POSTED'), 0) AS material_cost,
+            COALESCE((SELECT SUM(ca.amount) FROM cost_allocations ca
+                       WHERE ca.company_id = wo.company_id AND ca.wo_id = wo.id AND ca.status = 'POSTED'), 0) AS allocated_cost,
+            COALESCE((SELECT SUM(fg.qty) FROM finished_goods_receipts fg
+                       WHERE fg.company_id = wo.company_id AND fg.wo_id = wo.id AND fg.status = 'POSTED'), 0) AS finished_qty
+       FROM work_orders wo
+       JOIN items i ON i.id = wo.item_id
+      WHERE ${where.join(" AND ")}
+      ORDER BY wo.date, wo.number`,
+    params,
+  );
+
+  let tMaterial = 0n, tAlloc = 0n, tTotal = 0n, tFinished = 0n, tReceived = 0n;
+  const rows = r.rows.map((row) => {
+    const materialCost = dec(row.material_cost);
+    const allocatedCost = dec(row.allocated_cost);
+    const totalCost = materialCost + allocatedCost;
+    const receivedQty = dec(row.received_qty);
+    const finishedQty = dec(row.finished_qty);
+    const unitCost = receivedQty > 0n ? divAmount(totalCost, receivedQty) : 0n;
+    tMaterial += materialCost;
+    tAlloc += allocatedCost;
+    tTotal += totalCost;
+    tFinished += finishedQty;
+    tReceived += receivedQty;
+    return {
+      woId: row.id,
+      number: row.number,
+      date: row.date,
+      status: row.status,
+      itemCode: row.item_code,
+      itemName: row.item_name,
+      qty: fmt(dec(row.qty)),
+      receivedQty: fmt(receivedQty),
+      materialCost: fmt(materialCost),
+      allocatedCost: fmt(allocatedCost),
+      totalCost: fmt(totalCost),
+      unitCost: fmt(unitCost),
+      finishedQty: fmt(finishedQty),
+      varianceAmount: fmt(row.variance_amount ? dec(row.variance_amount) : 0n),
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    rows,
+    totals: {
+      materialCost: fmt(tMaterial),
+      allocatedCost: fmt(tAlloc),
+      totalCost: fmt(tTotal),
+      finishedQty: fmt(tFinished),
+      receivedQty: fmt(tReceived),
+    },
+  };
+}
+
+export async function productionSummary(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const params: unknown[] = [companyId];
+  const where = ["wo.company_id = $1", "wo.status <> 'VOID'"];
+  if (from) { params.push(from); where.push(`wo.date >= $${params.length}`); }
+  if (to) { params.push(to); where.push(`wo.date <= $${params.length}`); }
+  const r = await db.query<{
+    item_id: string; code: string; name: string; wo_count: number;
+    qty_planned: string; qty_produced: string;
+    material_cost: string; allocated_cost: string;
+  }>(
+    `SELECT wo.item_id, i.code, i.name, count(*)::int AS wo_count,
+            COALESCE(SUM(wo.qty),0) AS qty_planned,
+            COALESCE(SUM(COALESCE((SELECT SUM(fg.qty) FROM finished_goods_receipts fg
+                                    WHERE fg.company_id = wo.company_id AND fg.wo_id = wo.id AND fg.status = 'POSTED'),0)),0) AS qty_produced,
+            COALESCE(SUM(COALESCE((SELECT SUM(mi.total_cost) FROM material_issues mi
+                                    WHERE mi.company_id = wo.company_id AND mi.wo_id = wo.id AND mi.status = 'POSTED'),0)),0) AS material_cost,
+            COALESCE(SUM(COALESCE((SELECT SUM(ca.amount) FROM cost_allocations ca
+                                    WHERE ca.company_id = wo.company_id AND ca.wo_id = wo.id AND ca.status = 'POSTED'),0)),0) AS allocated_cost
+       FROM work_orders wo
+       JOIN items i ON i.id = wo.item_id
+      WHERE ${where.join(" AND ")}
+      GROUP BY wo.item_id, i.code, i.name
+      ORDER BY i.code`,
+    params,
+  );
+
+  let tPlanned = 0n, tProduced = 0n, tCost = 0n;
+  const rows = r.rows.map((row) => {
+    const qtyPlanned = dec(row.qty_planned);
+    const qtyProduced = dec(row.qty_produced);
+    const totalCost = dec(row.material_cost) + dec(row.allocated_cost);
+    const unitCost = qtyProduced > 0n ? divAmount(totalCost, qtyProduced) : 0n;
+    tPlanned += qtyPlanned;
+    tProduced += qtyProduced;
+    tCost += totalCost;
+    return {
+      itemId: row.item_id,
+      code: row.code,
+      name: row.name,
+      woCount: Number(row.wo_count),
+      qtyPlanned: fmt(qtyPlanned),
+      qtyProduced: fmt(qtyProduced),
+      totalCost: fmt(totalCost),
+      unitCost: fmt(unitCost),
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    rows,
+    totals: {
+      qtyPlanned: fmt(tPlanned),
+      qtyProduced: fmt(tProduced),
+      totalCost: fmt(tCost),
+    },
+  };
+}
+
+export async function assetsByLocation(db: Queryable, companyId: string) {
+  const r = await db.query<{
+    location: string; id: string; cost: string; accumulated: string;
+  }>(
+    `SELECT fa.location, fa.id, fa.cost,
+            COALESCE((SELECT SUM(l.amount) FROM depreciation_run_lines l
+                        JOIN depreciation_runs dr ON dr.id = l.run_id
+                       WHERE l.asset_id = fa.id AND l.company_id = fa.company_id
+                         AND dr.status = 'POSTED'), 0) AS accumulated
+       FROM fixed_assets fa
+      WHERE fa.company_id = $1 AND fa.status = 'ACTIVE'
+      ORDER BY fa.location, fa.name`,
+    [companyId],
+  );
+  const groups = new Map<string, { count: number; cost: bigint; accum: bigint }>();
+  let tCount = 0, tCost = 0n, tAccum = 0n;
+  for (const row of r.rows) {
+    const cost = dec(row.cost);
+    const accum = dec(row.accumulated);
+    const g = groups.get(row.location) ?? { count: 0, cost: 0n, accum: 0n };
+    g.count += 1;
+    g.cost += cost;
+    g.accum += accum;
+    groups.set(row.location, g);
+    tCount += 1;
+    tCost += cost;
+    tAccum += accum;
+  }
+  const rows = [...groups.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([location, g]) => ({
+      location,
+      count: g.count,
+      cost: fmt(g.cost),
+      accumulatedDepreciation: fmt(g.accum),
+      bookValue: fmt(g.cost - g.accum),
+    }));
+  return {
+    rows,
+    totals: {
+      count: tCount,
+      cost: fmt(tCost),
+      accumulatedDepreciation: fmt(tAccum),
+      bookValue: fmt(tCost - tAccum),
+    },
   };
 }
