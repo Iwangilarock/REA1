@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Post, Query, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { getDb } from "../db.js";
-import { authenticate, requireWrite } from "../auth/auth.service.js";
+import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
 import {
   applyPurchaseDownPayment,
@@ -51,6 +51,7 @@ export class DownPaymentsController {
   @Get("sales-down-payments")
   async listSalesDps(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
     return listSalesDownPayments(db, ctx.companyId);
   }
 
@@ -61,6 +62,7 @@ export class DownPaymentsController {
     body: { date: string; customerName: string; amount: string | number; bankAccountId?: string; memo?: string },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
     requireWrite(ctx);
     return createSalesDownPayment(db, ctx, body);
   }
@@ -68,12 +70,14 @@ export class DownPaymentsController {
   @Get("sales-down-payments/:id")
   async getSalesDp(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
     return getSalesDownPayment(db, ctx.companyId, id);
   }
 
   @Post("sales-down-payments/:id/void")
   async voidSalesDp(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
     requireWrite(ctx);
     return voidSalesDownPayment(db, ctx, id);
   }
@@ -85,6 +89,7 @@ export class DownPaymentsController {
     @Body() body: { invoiceId: string; date?: string; amount?: string | number },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
     requireWrite(ctx);
     return applySalesDownPayment(db, ctx, id, body);
   }
@@ -92,6 +97,7 @@ export class DownPaymentsController {
   @Get("purchase-down-payments")
   async listPurchaseDps(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     return listPurchaseDownPayments(db, ctx.companyId);
   }
 
@@ -102,6 +108,7 @@ export class DownPaymentsController {
     body: { date: string; supplierName: string; amount: string | number; bankAccountId?: string; memo?: string },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     requireWrite(ctx);
     return createPurchaseDownPayment(db, ctx, body);
   }
@@ -109,12 +116,14 @@ export class DownPaymentsController {
   @Get("purchase-down-payments/:id")
   async getPurchaseDp(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     return getPurchaseDownPayment(db, ctx.companyId, id);
   }
 
   @Post("purchase-down-payments/:id/void")
   async voidPurchaseDp(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     requireWrite(ctx);
     return voidPurchaseDownPayment(db, ctx, id);
   }
@@ -126,6 +135,7 @@ export class DownPaymentsController {
     @Body() body: { invoiceId: string; date?: string; amount?: string | number },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     requireWrite(ctx);
     return applyPurchaseDownPayment(db, ctx, id, body);
   }
@@ -133,12 +143,14 @@ export class DownPaymentsController {
   @Get("sales-returns")
   async listSalesReturns(@Req() req: Request, @Query("invoiceId") invoiceId?: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
     return listSalesReturns(db, ctx.companyId, invoiceId);
   }
 
   @Post("sales-returns")
   async createSalesReturn(@Req() req: Request, @Body() body: ReturnBody) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
     requireWrite(ctx);
     return createSalesReturn(db, ctx, body);
   }
@@ -146,12 +158,14 @@ export class DownPaymentsController {
   @Get("sales-returns/:id")
   async getSalesReturn(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
     return getSalesReturn(db, ctx.companyId, id);
   }
 
   @Post("sales-returns/:id/void")
   async voidSalesReturn(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
     requireWrite(ctx);
     return voidSalesReturn(db, ctx, id);
   }
@@ -159,12 +173,14 @@ export class DownPaymentsController {
   @Get("purchase-returns")
   async listPurchaseReturns(@Req() req: Request, @Query("invoiceId") invoiceId?: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     return listPurchaseReturns(db, ctx.companyId, invoiceId);
   }
 
   @Post("purchase-returns")
   async createPurchaseReturn(@Req() req: Request, @Body() body: ReturnBody) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     requireWrite(ctx);
     return createPurchaseReturn(db, ctx, body);
   }
@@ -172,12 +188,14 @@ export class DownPaymentsController {
   @Get("purchase-returns/:id")
   async getPurchaseReturn(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     return getPurchaseReturn(db, ctx.companyId, id);
   }
 
   @Post("purchase-returns/:id/void")
   async voidPurchaseReturn(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     requireWrite(ctx);
     return voidPurchaseReturn(db, ctx, id);
   }

@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { getDb } from "../db.js";
-import { authenticate, requireWrite } from "../auth/auth.service.js";
+import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
 import {
   createAccrual,
@@ -28,12 +28,14 @@ export class MasterDataController {
   @Get("categories")
   async listCategories(@Req() req: Request, @Query("kind") kind?: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "masters");
     return listCategories(db, ctx.companyId, kind);
   }
 
   @Post("categories")
   async createCategory(@Req() req: Request, @Body() body: { kind?: string; name?: string }) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "masters");
     requireWrite(ctx);
     return createCategory(db, ctx, body ?? {});
   }
@@ -45,6 +47,7 @@ export class MasterDataController {
     @Body() body: { name?: string; isActive?: boolean },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "masters");
     requireWrite(ctx);
     return updateCategory(db, ctx, id, body ?? {});
   }
@@ -52,6 +55,7 @@ export class MasterDataController {
   @Get("contacts")
   async listContacts(@Req() req: Request, @Query("type") type?: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "masters");
     return listContacts(db, ctx.companyId, type);
   }
 
@@ -71,6 +75,7 @@ export class MasterDataController {
     },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "masters");
     requireWrite(ctx);
     return createContact(db, ctx, body ?? {});
   }
@@ -93,6 +98,7 @@ export class MasterDataController {
     },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "masters");
     requireWrite(ctx);
     return updateContact(db, ctx, id, body ?? {});
   }
@@ -100,6 +106,7 @@ export class MasterDataController {
   @Get("accruals")
   async listAccruals(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "masters");
     return listAccruals(db, ctx.companyId);
   }
 
@@ -117,6 +124,7 @@ export class MasterDataController {
     },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "masters");
     requireWrite(ctx);
     return createAccrual(db, ctx, body ?? {});
   }
@@ -129,6 +137,7 @@ export class MasterDataController {
     @Body() body: { date?: string; bankAccountId?: string },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "masters");
     requireWrite(ctx);
     return settleAccrual(db, ctx, id, body ?? {});
   }
@@ -137,6 +146,7 @@ export class MasterDataController {
   @HttpCode(200)
   async voidAccrual(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "masters");
     requireWrite(ctx);
     return voidAccrual(db, ctx, id);
   }
@@ -148,6 +158,7 @@ export class MasterDataController {
     @Query("asOf") asOf?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "masters");
     return expenseAccrualReport(db, ctx.companyId, { status, asOf });
   }
 }

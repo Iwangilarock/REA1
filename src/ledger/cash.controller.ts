@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Patch, Post, Query, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { getDb } from "../db.js";
-import { authenticate, requireWrite } from "../auth/auth.service.js";
+import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
 import {
   createBankAccount,
@@ -27,6 +27,7 @@ export class CashController {
   @Get("bank-accounts")
   async listBankAccounts(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "cash");
     return listBankAccounts(db, ctx.companyId);
   }
 
@@ -36,6 +37,7 @@ export class CashController {
     @Body() body: { name: string; accountId: string; kind: "CASH" | "BANK"; accountNumber?: string },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "cash");
     requireWrite(ctx);
     return createBankAccount(db, ctx, body);
   }
@@ -47,6 +49,7 @@ export class CashController {
     @Body() body: { name?: string; accountNumber?: string | null; isActive?: boolean },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "cash");
     requireWrite(ctx);
     return updateBankAccount(db, ctx, id, body);
   }
@@ -66,6 +69,7 @@ export class CashController {
     },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "cash");
     requireWrite(ctx);
     return createReceipt(db, ctx, body);
   }
@@ -85,6 +89,7 @@ export class CashController {
     },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "cash");
     requireWrite(ctx);
     return createPayment(db, ctx, body);
   }
@@ -96,6 +101,7 @@ export class CashController {
     body: { fromBankAccountId: string; toBankAccountId: string; date: string; amount: string; memo?: string },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "cash");
     requireWrite(ctx);
     return createTransfer(db, ctx, body);
   }
@@ -111,12 +117,14 @@ export class CashController {
     @Query("limit") limit?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "cash");
     return listTransactions(db, ctx.companyId, { bankAccountId, type, from, to, page, limit });
   }
 
   @Post("cash-transactions/:id/void")
   async voidTransaction(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "cash");
     requireWrite(ctx);
     return voidTransaction(db, ctx, id);
   }
@@ -127,6 +135,7 @@ export class CashController {
     @Body() body: { bankAccountId: string; statementDate: string; statementBalance: string },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "cash");
     requireWrite(ctx);
     return reconcile(db, ctx, body);
   }
@@ -134,6 +143,7 @@ export class CashController {
   @Get("bank-reconciliations")
   async listReconciliations(@Req() req: Request, @Query("bankAccountId") bankAccountId?: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "cash");
     return listReconciliations(db, ctx.companyId, bankAccountId);
   }
 }

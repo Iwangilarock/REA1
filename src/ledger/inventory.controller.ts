@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Patch, Post, Put, Query, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { getDb } from "../db.js";
-import { authenticate, requireWrite } from "../auth/auth.service.js";
+import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
 import {
   countStockOpname,
@@ -42,6 +42,7 @@ export class InventoryController {
     body: { code: string; name: string; unit?: string; sellingPrice?: string | number; costMethod?: string; minQty?: string | number; categoryId?: string | null; brand?: string },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
     requireWrite(ctx);
     return createItem(db, ctx, body);
   }
@@ -49,12 +50,14 @@ export class InventoryController {
   @Get("items")
   async listItems(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
     return listItems(db, ctx.companyId);
   }
 
   @Get("items/:id")
   async getItem(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
     const row = await getItemRow(db, ctx.companyId, id);
     return { ...row, categoryId: row.category_id, categoryName: row.category_name, brand: row.brand };
   }
@@ -67,6 +70,7 @@ export class InventoryController {
     body: { code?: string; name?: string; unit?: string; sellingPrice?: string | number; costMethod?: string; minQty?: string | number; isActive?: boolean; categoryId?: string | null; brand?: string },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
     requireWrite(ctx);
     return updateItem(db, ctx, id, body);
   }
@@ -79,6 +83,7 @@ export class InventoryController {
     body: { code?: string; name?: string; unit?: string; sellingPrice?: string | number; costMethod?: string; minQty?: string | number; isActive?: boolean; categoryId?: string | null; brand?: string },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
     requireWrite(ctx);
     return updateItem(db, ctx, id, body);
   }
@@ -86,6 +91,7 @@ export class InventoryController {
   @Post("warehouses")
   async createWarehouse(@Req() req: Request, @Body() body: { name: string }) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
     requireWrite(ctx);
     return createWarehouse(db, ctx, body);
   }
@@ -93,6 +99,7 @@ export class InventoryController {
   @Get("warehouses")
   async listWarehouses(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
     return listWarehouses(db, ctx.companyId);
   }
 
@@ -103,6 +110,7 @@ export class InventoryController {
     @Body() body: { name?: string; isActive?: boolean },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
     requireWrite(ctx);
     return updateWarehouse(db, ctx, id, body);
   }
@@ -121,6 +129,7 @@ export class InventoryController {
     },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
     requireWrite(ctx);
     return createItemAdjustment(db, ctx, body);
   }
@@ -133,18 +142,21 @@ export class InventoryController {
     @Query("date") date?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
     return stockReport(db, ctx.companyId, { itemId, warehouseId, date });
   }
 
   @Get("items/:id/layers")
   async getItemLayers(@Req() req: Request, @Param("id") id: string, @Query("warehouseId") warehouseId?: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
     return getItemLayers(db, ctx.companyId, id, warehouseId);
   }
 
   @Get("item-locations")
   async listItemLocations(@Req() req: Request, @Query("itemId") itemId?: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
     return listItemLocations(db, ctx.companyId, itemId);
   }
 
@@ -155,6 +167,7 @@ export class InventoryController {
     body: { date: string; itemId: string; fromWarehouseId: string; toWarehouseId: string; qty: string | number; memo?: string },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
     requireWrite(ctx);
     return createItemTransfer(db, ctx, body);
   }
@@ -166,12 +179,14 @@ export class InventoryController {
     @Query("warehouseId") warehouseId?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
     return listItemTransfers(db, ctx.companyId, { itemId, warehouseId });
   }
 
   @Post("item-transfers/:id/void")
   async voidItemTransfer(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
     requireWrite(ctx);
     return voidItemTransfer(db, ctx, id);
   }
@@ -182,6 +197,7 @@ export class InventoryController {
     @Body() body: { date: string; warehouseId: string; memo?: string; itemIds?: string[] },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
     requireWrite(ctx);
     return createStockOpname(db, ctx, body);
   }
@@ -189,12 +205,14 @@ export class InventoryController {
   @Get("stock-opnames")
   async listStockOpnames(@Req() req: Request, @Query("status") status?: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
     return listStockOpnames(db, ctx.companyId, { status });
   }
 
   @Get("stock-opnames/:id")
   async getStockOpname(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
     return getStockOpname(db, ctx.companyId, id);
   }
 
@@ -205,6 +223,7 @@ export class InventoryController {
     @Body() body: { lines: { itemId: string; countedQty: string | number }[] },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
     requireWrite(ctx);
     return countStockOpname(db, ctx, id, body);
   }
@@ -212,6 +231,7 @@ export class InventoryController {
   @Post("stock-opnames/:id/post")
   async postStockOpname(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
     requireWrite(ctx);
     return postStockOpname(db, ctx, id);
   }
@@ -219,6 +239,7 @@ export class InventoryController {
   @Post("stock-opnames/:id/void")
   async voidStockOpname(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
     requireWrite(ctx);
     return voidStockOpname(db, ctx, id);
   }
@@ -226,12 +247,14 @@ export class InventoryController {
   @Get("reports/stock-minimum")
   async stockMinimum(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
     return stockMinimumReport(db, ctx.companyId);
   }
 
   @Get("reports/stock-low")
   async stockLow(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
     return stockMinimumReport(db, ctx.companyId);
   }
 }

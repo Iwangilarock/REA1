@@ -80,6 +80,7 @@
           <button data-tab="lain">Lain-lain</button>
           <button data-tab="master">Master &amp; Akrual</button>
           <button data-tab="recurring">Berulang &amp; Tutup Buku</button>
+          <button data-tab="dimensi">Dimensi &amp; Akses</button>
         </div>
 
         <section id="tab-coa" class="card">
@@ -104,7 +105,7 @@
             <label>Memo<input id="jMemo" placeholder="Memo" /></label>
           </div>
           <table class="lines">
-            <thead><tr><th>Akun</th><th class="num">Debit</th><th class="num">Kredit</th><th></th></tr></thead>
+            <thead><tr><th>Akun</th><th>Cabang</th><th>Dept</th><th>Proyek</th><th class="num">Debit</th><th class="num">Kredit</th><th></th></tr></thead>
             <tbody id="lineBody"></tbody>
           </table>
           <div class="row" style="margin-top:8px">
@@ -768,6 +769,9 @@
 
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Laba Rugi (pakai rentang tanggal di atas)</h3>
           <div class="row" style="margin-bottom:8px">
+            <label>Cabang<select id="isBranch" data-q="branchId"></select></label>
+            <label>Dept<select id="isDept" data-q="departmentId"></select></label>
+            <label>Proyek<select id="isPrj" data-q="projectId"></select></label>
             <button id="isLoad">Tampil</button>
             <button id="isCsv" class="ghost">Unduh CSV</button>
           </div>
@@ -1111,6 +1115,98 @@
           <table><thead><tr><th>Langkah</th><th>Status</th><th>Detail</th></tr></thead><tbody id="meStepsBody"></tbody></table>
         </section>
 
+        <section id="tab-dimensi" class="card hidden">
+          <h3 style="font-size:14px;color:var(--mut)">Cabang</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Nama<input id="dimBrName" /></label>
+            <label>Telepon<input id="dimBrPhone" /></label>
+            <label style="flex:1">Alamat<input id="dimBrAddr" /></label>
+            <button id="dimBrSave">Simpan</button>
+            <button id="dimBrCancel" class="ghost hidden">Batal Edit</button>
+          </div>
+          <p id="dimBrMsg" class="msg"></p>
+          <table><thead><tr><th>Nama</th><th>Telepon</th><th>Alamat</th><th>Status</th><th></th></tr></thead><tbody id="dimBrBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Departemen</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Nama<input id="dimDepName" /></label>
+            <label style="flex:1">Deskripsi<input id="dimDepDesc" /></label>
+            <label>Induk<select id="dimDepParent"></select></label>
+            <button id="dimDepSave">Simpan</button>
+            <button id="dimDepCancel" class="ghost hidden">Batal Edit</button>
+          </div>
+          <p id="dimDepMsg" class="msg"></p>
+          <table><thead><tr><th>Nama</th><th>Deskripsi</th><th>Induk</th><th>Status</th><th></th></tr></thead><tbody id="dimDepBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Proyek</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Nama<input id="dimPrjName" /></label>
+            <label>Induk<select id="dimPrjParent"></select></label>
+            <label>Pelanggan<input id="dimPrjCustomer" /></label>
+            <label>No. Kontrak<input id="dimPrjContract" /></label>
+            <label>Mulai<input id="dimPrjStart" type="date" /></label>
+            <label>Selesai<input id="dimPrjEnd" type="date" /></label>
+            <label>% Selesai<input id="dimPrjPct" type="number" step="0.01" value="0" style="width:90px" /></label>
+            <label style="flex:1">Alamat<input id="dimPrjAddr" /></label>
+            <button id="dimPrjSave">Simpan</button>
+            <button id="dimPrjCancel" class="ghost hidden">Batal Edit</button>
+          </div>
+          <p id="dimPrjMsg" class="msg"></p>
+          <table><thead><tr><th>Nama</th><th>Induk</th><th>Pelanggan</th><th>No. Kontrak</th><th>Mulai</th><th>Selesai</th><th class="num">%</th><th></th></tr></thead><tbody id="dimPrjBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Laporan per Dimensi</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Dimensi<select id="dimRepDim"><option value="branch">Cabang</option><option value="department">Departemen</option><option value="project">Proyek</option></select></label>
+            <label>Dari<input id="dimRepFrom" type="date" /></label>
+            <label>s/d<input id="dimRepTo" type="date" /></label>
+            <button id="dimRepLoad">Tampil Laba Rugi</button>
+            <button id="dimRepBal" class="ghost">Tampil Mutasi Saldo</button>
+          </div>
+          <p id="dimRepMsg" class="msg"></p>
+          <table><thead><tr><th>Dimensi</th><th class="num">Pendapatan</th><th class="num">HPP</th><th class="num">Beban</th><th class="num">Laba Kotor</th><th class="num">Laba Bersih</th></tr></thead><tbody id="dimPlBody"></tbody></table>
+          <table style="margin-top:8px"><thead><tr><th>Dimensi</th><th class="num">Debit</th><th class="num">Kredit</th><th class="num">Net</th></tr></thead><tbody id="dimBalBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Grup Akses</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Nama<input id="dimGrpName" /></label>
+            <label><input id="dimGrpOver" type="checkbox" /> Boleh melebihi anggaran</label>
+            <button id="dimGrpSave">Simpan</button>
+            <button id="dimGrpCancel" class="ghost hidden">Batal Edit</button>
+          </div>
+          <p id="dimGrpMsg" class="msg"></p>
+          <table><thead><tr><th>Nama</th><th>Over Budget</th><th>Status</th><th></th></tr></thead><tbody id="dimGrpBody"></tbody></table>
+          <div id="dimPermBox" class="hidden" style="margin-top:10px">
+            <h4 style="font-size:13px;color:var(--mut)">Izin modul: <span id="dimPermName"></span></h4>
+            <div id="dimPermChecks" class="row" style="gap:10px"></div>
+            <button id="dimPermSave" style="margin-top:8px">Simpan Izin</button>
+            <p id="dimPermMsg" class="msg"></p>
+          </div>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Pengguna</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Email<input id="dimUsrEmail" /></label>
+            <label>Peran<select id="dimUsrRole"><option value="ADMIN">ADMIN</option><option value="OPERATOR">OPERATOR</option><option value="VIEWER">VIEWER</option></select></label>
+            <label>Grup<select id="dimUsrGroup"></select></label>
+            <label>Cabang (pilih banyak)<select id="dimUsrBranches" multiple size="2" style="min-width:150px"></select></label>
+            <button id="dimUsrSave">Simpan</button>
+            <button id="dimUsrCancel" class="ghost hidden">Batal Edit</button>
+          </div>
+          <p id="dimUsrMsg" class="msg"></p>
+          <table><thead><tr><th>Email</th><th>Peran</th><th>Grup</th><th>Cabang</th><th></th></tr></thead><tbody id="dimUsrBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Persetujuan (Approval) Jurnal</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label><input id="dimAppEnabled" type="checkbox" /> Aktifkan persetujuan jurnal untuk operator</label>
+            <button id="dimAppSave">Simpan</button>
+            <label>Status<select id="dimAppFilter"><option value="">Semua</option><option value="PENDING">PENDING</option><option value="APPROVED">APPROVED</option><option value="REJECTED">REJECTED</option></select></label>
+            <button id="dimAppLoad" class="ghost">Muat</button>
+            <label>Catatan<input id="dimAppNote" /></label>
+            <button id="dimAppBatch" class="ghost">Setujui Terpilih</button>
+          </div>
+          <p id="dimAppMsg" class="msg"></p>
+          <table><thead><tr><th></th><th>Tanggal</th><th>Pemohon</th><th>Status</th><th>Memo</th><th>Diputus</th><th>Catatan</th><th></th></tr></thead><tbody id="dimAppBody"></tbody></table>
+        </section>
+
         <section id="tab-lain" class="card hidden">
           <h3 style="font-size:14px;color:var(--mut)">Dashboard</h3>
           <div class="row" style="margin-bottom:8px">
@@ -1224,7 +1320,9 @@
       }
       async function loadIncomeStatement() {
         try {
-          const r = await api(`/reports/income-statement?from=${$("cfFrom").value}&to=${$("cfTo").value}`);
+          const q = new URLSearchParams({ from: $("cfFrom").value, to: $("cfTo").value });
+          ["isBranch", "isDept", "isPrj"].forEach((id) => { const el = $(id); if (el && el.value) q.set(el.dataset.q, el.value); });
+          const r = await api(`/reports/income-statement?${q.toString()}`);
           const line = (sign) => (l) => `<tr><td>${l.code}</td><td>${l.name}</td><td class="num">${money(sign * Number(l.balance))}</td></tr>`;
           $("isBody").innerHTML = `<tr><td colspan="3" style="font-weight:600">PENDAPATAN</td></tr>` + (r.lines.REVENUE || []).map(line(-1)).join("")
             + `<tr><td colspan="2" style="font-weight:600">Total Pendapatan</td><td class="num"><b>${money(r.revenue)}</b></td></tr>`
@@ -1286,7 +1384,7 @@
 
       document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => {
         document.querySelectorAll("[data-tab]").forEach((x) => x.classList.toggle("active", x === b));
-        ["coa", "journal", "tb", "ledger", "cash", "pembelian", "penjualan", "persediaan", "manufaktur", "aset", "valas", "laporan", "pengaturan", "pajak", "dp", "lain", "master", "recurring"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
+        ["coa", "journal", "tb", "ledger", "cash", "pembelian", "penjualan", "persediaan", "manufaktur", "aset", "valas", "laporan", "pengaturan", "pajak", "dp", "lain", "master", "recurring", "dimensi"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
         if (b.dataset.tab === "tb") loadTrialBalance();
         if (b.dataset.tab === "ledger") loadLedgerAccounts();
         if (b.dataset.tab === "cash") loadCashTab();
@@ -1303,6 +1401,8 @@
         if (b.dataset.tab === "lain") loadMiscTab();
         if (b.dataset.tab === "master") loadMasterTab();
         if (b.dataset.tab === "recurring") loadRecurringTab();
+        if (b.dataset.tab === "journal") loadDimMasters();
+        if (b.dataset.tab === "dimensi") loadDimensiTab();
       });
 
       // ---------------------------------------------- Lain-lain (F13)
@@ -1466,11 +1566,14 @@
       function renderLineRows() {
         const body = $("lineBody");
         if (body.children.length === 0) { addLine(); addLine(); }
-        [...body.querySelectorAll("select")].forEach((s) => { s.innerHTML = accountOptions(s.value); });
+        [...body.querySelectorAll(".lineAcc")].forEach((s) => { s.innerHTML = accountOptions(s.value); });
       }
       function addLine() {
         const tr = document.createElement("tr");
-        tr.innerHTML = `<td><select>${accountOptions("")}</select></td>
+        tr.innerHTML = `<td><select class="lineAcc">${accountOptions("")}</select></td>
+          <td><select class="lineBranch">${dimOptions(state.branches)}</select></td>
+          <td><select class="lineDept">${dimOptions(state.departments)}</select></td>
+          <td><select class="lineProject">${dimOptions(state.projects)}</select></td>
           <td><input class="num" type="number" step="0.01" value="0" /></td>
           <td><input class="num" type="number" step="0.01" value="0" /></td>
           <td><button class="ghost" data-del>×</button></td>`;
@@ -1482,12 +1585,15 @@
       $("jPost").onclick = async () => {
         try {
           const lines = [...$("lineBody").querySelectorAll("tr")].map((tr) => ({
-            accountId: tr.querySelector("select").value,
+            accountId: tr.querySelector(".lineAcc").value,
             debit: tr.querySelectorAll("input")[0].value,
             credit: tr.querySelectorAll("input")[1].value,
+            branchId: tr.querySelector(".lineBranch").value || null,
+            departmentId: tr.querySelector(".lineDept").value || null,
+            projectId: tr.querySelector(".lineProject").value || null,
           })).filter((l) => l.accountId);
-          await api("/journals", { method: "POST", body: JSON.stringify({ date: $("jDate").value, memo: $("jMemo").value, lines }) });
-          setMsg("jMsg", "Jurnal terposting", "ok");
+          const res = await api("/journals", { method: "POST", body: JSON.stringify({ date: $("jDate").value, memo: $("jMemo").value, lines }) });
+          setMsg("jMsg", res && res.approvalId ? "Diajukan untuk persetujuan (" + res.status + ")" : "Jurnal terposting", "ok");
           $("lineBody").innerHTML = ""; addLine(); addLine();
           await loadJournals();
         } catch (e) { setMsg("jMsg", e.message, "err"); }
@@ -1509,9 +1615,9 @@
       async function showJournalDetail(id) {
         try {
           const j = await api("/journals/" + id);
-          const lines = j.lines.map((l) => `<tr><td>${l.code} ${l.name}</td><td class="num">${money(l.debit)}</td><td class="num">${money(l.credit)}</td></tr>`).join("");
+          const lines = j.lines.map((l) => `<tr><td>${l.code} ${l.name}</td><td>${dimSummary(l)}</td><td class="num">${money(l.debit)}</td><td class="num">${money(l.credit)}</td></tr>`).join("");
           $("jDetail").innerHTML = `<h3 style="font-size:14px;color:var(--mut)">${j.number} · ${String(j.date).slice(0, 10)} · ${j.status}</h3>
-            <table><thead><tr><th>Akun</th><th class="num">Debit</th><th class="num">Kredit</th></tr></thead>
+            <table><thead><tr><th>Akun</th><th>Dimensi</th><th class="num">Debit</th><th class="num">Kredit</th></tr></thead>
             <tbody>${lines}</tbody>
             <tfoot><tr><th>Total</th><th class="num">${money(j.totalDebit)}</th><th class="num">${money(j.totalCredit)}</th></tr></tfoot></table>`;
           $("jDetail").classList.remove("hidden");
@@ -3320,6 +3426,280 @@
           $("meStepsBody").innerHTML = (r.steps || []).map((x) => `<tr><td>${x.name}</td><td>${x.status}</td><td>${x.message || x.number || ""} ${x.count !== undefined ? "(" + x.count + ")" : ""}</td></tr>`).join("");
         } catch (e) { setMsg("meMsg", e.message, "err"); $("meStepsBody").innerHTML = ""; }
       };
+
+      // ---------------------------------------------- Dimensi & Akses (F22)
+      state.branches = []; state.departments = []; state.projects = [];
+      let dimGroups = []; let dimUsers = []; let dimPermGroupId = null;
+      const dimEditing = { branch: null, dept: null, proj: null, group: null, user: null };
+      const PERM_LABELS = { journals: "Jurnal", sales: "Penjualan", purchasing: "Pembelian", cash: "Kas & Bank", inventory: "Persediaan", manufacturing: "Manufaktur", "fixed-assets": "Aset Tetap", tax: "Pajak", payroll: "Payroll", settings: "Pengaturan", masters: "Master", reports: "Laporan", budgets: "Anggaran", "period-closing": "Tutup Buku", recurring: "Berulang", numbering: "Penomoran", "month-end": "Akhir Bulan", fx: "Valas" };
+
+      function dimOptions(list, sel) {
+        return `<option value="">—</option>` + (list || []).map((x) => `<option value="${x.id}" ${x.id === sel ? "selected" : ""}>${x.name}</option>`).join("");
+      }
+      function dimName(list, id) { if (!id) return ""; const x = (list || []).find((y) => y.id === id); return x ? x.name : ""; }
+      function dimSummary(l) {
+        return [dimName(state.branches, l.branchId), dimName(state.departments, l.departmentId), dimName(state.projects, l.projectId)].filter(Boolean).join(" / ");
+      }
+      function syncJournalDimSelects() {
+        [...$("lineBody").querySelectorAll("tr")].forEach((tr) => {
+          [[".lineBranch", state.branches], [".lineDept", state.departments], [".lineProject", state.projects]].forEach(([sel, list]) => {
+            const el = tr.querySelector(sel);
+            if (el) { const v = el.value; el.innerHTML = dimOptions(list, v); el.value = v; }
+          });
+        });
+      }
+      function renderDimMasters() {
+        $("dimBrBody").innerHTML = state.branches.map((x) => `<tr><td>${x.name}</td><td>${x.phone || ""}</td><td>${x.address || ""}</td><td>${x.isActive ? "AKTIF" : "NONAKTIF"}</td>
+          <td><button class="ghost" data-br-edit="${x.id}">Edit</button> <button class="ghost" data-br-del="${x.id}">Hapus</button></td></tr>`).join("");
+        $("dimDepBody").innerHTML = state.departments.map((x) => `<tr><td>${x.name}</td><td>${x.description || ""}</td><td>${dimName(state.departments, x.parentId)}</td><td>${x.isActive ? "AKTIF" : "NONAKTIF"}</td>
+          <td><button class="ghost" data-dep-edit="${x.id}">Edit</button> <button class="ghost" data-dep-del="${x.id}">Hapus</button></td></tr>`).join("");
+        $("dimPrjBody").innerHTML = state.projects.map((x) => `<tr><td>${x.name}</td><td>${dimName(state.projects, x.parentId)}</td><td>${x.customerName || ""}</td><td>${x.contractNo || ""}</td><td>${x.startDate || ""}</td><td>${x.endDate || ""}</td><td class="num">${x.completionPct || 0}</td>
+          <td><button class="ghost" data-prj-edit="${x.id}">Edit</button> <button class="ghost" data-prj-del="${x.id}">Hapus</button></td></tr>`).join("");
+        $("dimDepParent").innerHTML = dimOptions(state.departments);
+        $("dimPrjParent").innerHTML = dimOptions(state.projects);
+        $("dimUsrGroup").innerHTML = `<option value="">— tanpa grup —</option>` + dimGroups.map((g) => `<option value="${g.id}">${g.name}</option>`).join("");
+        $("dimUsrBranches").innerHTML = state.branches.map((b) => `<option value="${b.id}">${b.name}</option>`).join("");
+        if ($("isBranch")) {
+          $("isBranch").innerHTML = dimOptions(state.branches);
+          $("isDept").innerHTML = dimOptions(state.departments);
+          $("isPrj").innerHTML = dimOptions(state.projects);
+        }
+        $("dimBrBody").querySelectorAll("[data-br-edit]").forEach((b) => b.onclick = () => {
+          const x = state.branches.find((y) => y.id === b.dataset.brEdit);
+          dimEditing.branch = x.id; $("dimBrName").value = x.name; $("dimBrPhone").value = x.phone || ""; $("dimBrAddr").value = x.address || "";
+          $("dimBrCancel").classList.remove("hidden");
+        });
+        $("dimBrBody").querySelectorAll("[data-br-del]").forEach((b) => b.onclick = async () => {
+          if (!confirm("Hapus cabang ini?")) return;
+          try { await api("/branches/" + b.dataset.brDel, { method: "DELETE" }); setMsg("dimBrMsg", "Cabang dihapus", "ok"); await loadDimMasters(); }
+          catch (e) { setMsg("dimBrMsg", e.message, "err"); }
+        });
+        $("dimDepBody").querySelectorAll("[data-dep-edit]").forEach((b) => b.onclick = () => {
+          const x = state.departments.find((y) => y.id === b.dataset.depEdit);
+          dimEditing.dept = x.id; $("dimDepName").value = x.name; $("dimDepDesc").value = x.description || ""; $("dimDepParent").value = x.parentId || "";
+          $("dimDepCancel").classList.remove("hidden");
+        });
+        $("dimDepBody").querySelectorAll("[data-dep-del]").forEach((b) => b.onclick = async () => {
+          if (!confirm("Hapus departemen ini?")) return;
+          try { await api("/departments/" + b.dataset.depDel, { method: "DELETE" }); setMsg("dimDepMsg", "Departemen dihapus", "ok"); await loadDimMasters(); }
+          catch (e) { setMsg("dimDepMsg", e.message, "err"); }
+        });
+        $("dimPrjBody").querySelectorAll("[data-prj-edit]").forEach((b) => b.onclick = () => {
+          const x = state.projects.find((y) => y.id === b.dataset.prjEdit);
+          dimEditing.proj = x.id; $("dimPrjName").value = x.name; $("dimPrjParent").value = x.parentId || ""; $("dimPrjCustomer").value = x.customerName || "";
+          $("dimPrjContract").value = x.contractNo || ""; $("dimPrjStart").value = x.startDate || ""; $("dimPrjEnd").value = x.endDate || "";
+          $("dimPrjPct").value = x.completionPct || 0; $("dimPrjAddr").value = x.address || "";
+          $("dimPrjCancel").classList.remove("hidden");
+        });
+        $("dimPrjBody").querySelectorAll("[data-prj-del]").forEach((b) => b.onclick = async () => {
+          if (!confirm("Hapus proyek ini?")) return;
+          try { await api("/projects/" + b.dataset.prjDel, { method: "DELETE" }); setMsg("dimPrjMsg", "Proyek dihapus", "ok"); await loadDimMasters(); }
+          catch (e) { setMsg("dimPrjMsg", e.message, "err"); }
+        });
+      }
+      async function loadDimMasters() {
+        try {
+          const [b, d, p] = await Promise.all([api("/branches"), api("/departments"), api("/projects")]);
+          state.branches = b.data || []; state.departments = d.data || []; state.projects = p.data || [];
+        } catch (e) { /* master opsional */ }
+        if ($("dimBrBody")) renderDimMasters();
+        syncJournalDimSelects();
+      }
+      $("dimBrSave").onclick = async () => {
+        try {
+          const body = { name: $("dimBrName").value, phone: $("dimBrPhone").value, address: $("dimBrAddr").value };
+          if (dimEditing.branch) await api("/branches/" + dimEditing.branch, { method: "PUT", body: JSON.stringify(body) });
+          else await api("/branches", { method: "POST", body: JSON.stringify(body) });
+          dimEditing.branch = null; $("dimBrCancel").classList.add("hidden"); $("dimBrName").value = ""; $("dimBrPhone").value = ""; $("dimBrAddr").value = "";
+          setMsg("dimBrMsg", "Cabang tersimpan", "ok"); await loadDimMasters();
+        } catch (e) { setMsg("dimBrMsg", e.message, "err"); }
+      };
+      $("dimBrCancel").onclick = () => { dimEditing.branch = null; $("dimBrName").value = ""; $("dimBrPhone").value = ""; $("dimBrAddr").value = ""; $("dimBrCancel").classList.add("hidden"); };
+      $("dimDepSave").onclick = async () => {
+        try {
+          const body = { name: $("dimDepName").value, description: $("dimDepDesc").value, parentId: $("dimDepParent").value || null };
+          if (dimEditing.dept) await api("/departments/" + dimEditing.dept, { method: "PUT", body: JSON.stringify(body) });
+          else await api("/departments", { method: "POST", body: JSON.stringify(body) });
+          dimEditing.dept = null; $("dimDepCancel").classList.add("hidden"); $("dimDepName").value = ""; $("dimDepDesc").value = ""; $("dimDepParent").value = "";
+          setMsg("dimDepMsg", "Departemen tersimpan", "ok"); await loadDimMasters();
+        } catch (e) { setMsg("dimDepMsg", e.message, "err"); }
+      };
+      $("dimDepCancel").onclick = () => { dimEditing.dept = null; $("dimDepName").value = ""; $("dimDepDesc").value = ""; $("dimDepParent").value = ""; $("dimDepCancel").classList.add("hidden"); };
+      $("dimPrjSave").onclick = async () => {
+        try {
+          const body = { name: $("dimPrjName").value, parentId: $("dimPrjParent").value || null, customerName: $("dimPrjCustomer").value, contractNo: $("dimPrjContract").value,
+            startDate: $("dimPrjStart").value || null, endDate: $("dimPrjEnd").value || null, completionPct: $("dimPrjPct").value || "0", address: $("dimPrjAddr").value };
+          if (dimEditing.proj) await api("/projects/" + dimEditing.proj, { method: "PUT", body: JSON.stringify(body) });
+          else await api("/projects", { method: "POST", body: JSON.stringify(body) });
+          dimEditing.proj = null; $("dimPrjCancel").classList.add("hidden");
+          ["dimPrjName", "dimPrjCustomer", "dimPrjContract", "dimPrjStart", "dimPrjEnd", "dimPrjAddr"].forEach((id) => $(id).value = ""); $("dimPrjPct").value = "0"; $("dimPrjParent").value = "";
+          setMsg("dimPrjMsg", "Proyek tersimpan", "ok"); await loadDimMasters();
+        } catch (e) { setMsg("dimPrjMsg", e.message, "err"); }
+      };
+      $("dimPrjCancel").onclick = () => { dimEditing.proj = null; ["dimPrjName", "dimPrjCustomer", "dimPrjContract", "dimPrjStart", "dimPrjEnd", "dimPrjAddr"].forEach((id) => $(id).value = ""); $("dimPrjPct").value = "0"; $("dimPrjParent").value = ""; $("dimPrjCancel").classList.add("hidden"); };
+
+      $("dimRepLoad").onclick = async () => {
+        try {
+          const q = new URLSearchParams({ dimension: $("dimRepDim").value });
+          if ($("dimRepFrom").value) q.set("from", $("dimRepFrom").value);
+          if ($("dimRepTo").value) q.set("to", $("dimRepTo").value);
+          const r = await api("/reports/profit-loss-by-dimension?" + q.toString());
+          $("dimPlBody").innerHTML = r.rows.map((x) => `<tr><td>${x.dimensionName}</td><td class="num">${money(x.revenue)}</td><td class="num">${money(x.cogs)}</td><td class="num">${money(x.expenses)}</td><td class="num">${money(x.grossProfit)}</td><td class="num">${money(x.netProfit)}</td></tr>`).join("")
+            + `<tr><td><b>Total</b></td><td class="num"><b>${money(r.totals.revenue)}</b></td><td class="num"><b>${money(r.totals.cogs)}</b></td><td class="num"><b>${money(r.totals.expenses)}</b></td><td class="num"><b>${money(r.totals.grossProfit)}</b></td><td class="num"><b>${money(r.totals.netProfit)}</b></td></tr>`;
+          setMsg("dimRepMsg", `Laba rugi per ${r.dimension} dimuat`, "ok");
+        } catch (e) { setMsg("dimRepMsg", e.message, "err"); }
+      };
+      $("dimRepBal").onclick = async () => {
+        try {
+          const q = new URLSearchParams({ dimension: $("dimRepDim").value });
+          if ($("dimRepFrom").value) q.set("from", $("dimRepFrom").value);
+          if ($("dimRepTo").value) q.set("to", $("dimRepTo").value);
+          const r = await api("/reports/balance-by-dimension?" + q.toString());
+          $("dimBalBody").innerHTML = r.rows.map((x) => `<tr><td>${x.dimensionName}</td><td class="num">${money(x.totalDebit)}</td><td class="num">${money(x.totalCredit)}</td><td class="num">${money(x.net)}</td></tr>`).join("")
+            + `<tr><td><b>Total</b></td><td class="num"><b>${money(r.totals.totalDebit)}</b></td><td class="num"><b>${money(r.totals.totalCredit)}</b></td><td class="num"><b>${money(r.totals.net)}</b></td></tr>`;
+          setMsg("dimRepMsg", `Mutasi saldo per ${r.dimension} dimuat`, "ok");
+        } catch (e) { setMsg("dimRepMsg", e.message, "err"); }
+      };
+
+      async function loadDimGroups() {
+        try {
+          const r = await api("/access-groups");
+          dimGroups = r.data || [];
+          $("dimGrpBody").innerHTML = dimGroups.map((g) => `<tr><td>${g.name}</td><td>${g.allowOverBudget ? "YA" : "TIDAK"}</td><td>${g.isActive ? "AKTIF" : "NONAKTIF"}</td>
+            <td><button class="ghost" data-grp-edit="${g.id}">Edit</button>
+            <button class="ghost" data-grp-perm="${g.id}">Izin</button>
+            <button class="ghost" data-grp-del="${g.id}">Hapus</button></td></tr>`).join("");
+          $("dimGrpBody").querySelectorAll("[data-grp-edit]").forEach((b) => b.onclick = () => {
+            const g = dimGroups.find((x) => x.id === b.dataset.grpEdit);
+            dimEditing.group = g.id; $("dimGrpName").value = g.name; $("dimGrpOver").checked = !!g.allowOverBudget;
+            $("dimGrpCancel").classList.remove("hidden");
+          });
+          $("dimGrpBody").querySelectorAll("[data-grp-del]").forEach((b) => b.onclick = async () => {
+            if (!confirm("Hapus grup akses ini?")) return;
+            try { await api("/access-groups/" + b.dataset.grpDel, { method: "DELETE" }); setMsg("dimGrpMsg", "Grup dihapus", "ok"); await loadDimGroups(); }
+            catch (e) { setMsg("dimGrpMsg", e.message, "err"); }
+          });
+          $("dimGrpBody").querySelectorAll("[data-grp-perm]").forEach((b) => b.onclick = () => loadGroupPerms(b.dataset.grpPerm));
+        } catch (e) { setMsg("dimGrpMsg", e.message, "err"); }
+      }
+      async function loadGroupPerms(groupId) {
+        try {
+          const g = dimGroups.find((x) => x.id === groupId);
+          const r = await api(`/access-groups/${groupId}/permissions`);
+          dimPermGroupId = groupId;
+          $("dimPermName").textContent = g ? g.name : groupId;
+          $("dimPermChecks").innerHTML = Object.keys(PERM_LABELS).map((k) => `<label style="white-space:nowrap"><input type="checkbox" class="dimPermChk" data-key="${k}" ${r.permissions[k] ? "checked" : ""} /> ${PERM_LABELS[k]}</label>`).join("");
+          $("dimPermBox").classList.remove("hidden");
+          setMsg("dimPermMsg", "", "");
+        } catch (e) { setMsg("dimGrpMsg", e.message, "err"); }
+      }
+      $("dimGrpSave").onclick = async () => {
+        try {
+          const body = { name: $("dimGrpName").value, allowOverBudget: $("dimGrpOver").checked };
+          if (dimEditing.group) await api("/access-groups/" + dimEditing.group, { method: "PUT", body: JSON.stringify(body) });
+          else await api("/access-groups", { method: "POST", body: JSON.stringify(body) });
+          dimEditing.group = null; $("dimGrpCancel").classList.add("hidden"); $("dimGrpName").value = ""; $("dimGrpOver").checked = false;
+          setMsg("dimGrpMsg", "Grup akses tersimpan", "ok"); await loadDimGroups(); renderDimMasters();
+        } catch (e) { setMsg("dimGrpMsg", e.message, "err"); }
+      };
+      $("dimGrpCancel").onclick = () => { dimEditing.group = null; $("dimGrpName").value = ""; $("dimGrpOver").checked = false; $("dimGrpCancel").classList.add("hidden"); };
+      $("dimPermSave").onclick = async () => {
+        if (!dimPermGroupId) return;
+        try {
+          const permissions = {};
+          $("dimPermChecks").querySelectorAll(".dimPermChk").forEach((c) => { permissions[c.dataset.key] = c.checked; });
+          await api(`/access-groups/${dimPermGroupId}/permissions`, { method: "PUT", body: JSON.stringify({ permissions }) });
+          setMsg("dimPermMsg", "Izin grup tersimpan", "ok");
+        } catch (e) { setMsg("dimPermMsg", e.message, "err"); }
+      };
+
+      async function loadDimUsers() {
+        if (!state.companyId) return;
+        try {
+          const r = await api(`/companies/${state.companyId}/users`);
+          dimUsers = r.data || [];
+          $("dimUsrBody").innerHTML = dimUsers.map((u) => {
+            const g = dimGroups.find((x) => x.id === u.groupId);
+            return `<tr><td>${u.email}</td><td>${u.role}</td><td>${g ? g.name : ""}</td><td>${(u.branchIds || []).map((id) => dimName(state.branches, id) || id).join(", ")}</td>
+              <td><button class="ghost" data-usr-edit="${u.id}">Edit</button> <button class="ghost" data-usr-del="${u.id}">Hapus</button></td></tr>`;
+          }).join("");
+          $("dimUsrBody").querySelectorAll("[data-usr-edit]").forEach((b) => b.onclick = () => {
+            const u = dimUsers.find((x) => x.id === b.dataset.usrEdit);
+            dimEditing.user = u.id; $("dimUsrEmail").value = u.email; $("dimUsrEmail").disabled = true;
+            $("dimUsrRole").value = u.role === "OWNER" ? "ADMIN" : u.role; $("dimUsrGroup").value = u.groupId || "";
+            [...$("dimUsrBranches").options].forEach((o) => { o.selected = (u.branchIds || []).includes(o.value); });
+            $("dimUsrCancel").classList.remove("hidden");
+          });
+          $("dimUsrBody").querySelectorAll("[data-usr-del]").forEach((b) => b.onclick = async () => {
+            if (!confirm("Hapus pengguna ini dari perusahaan?")) return;
+            try { await api(`/companies/${state.companyId}/users/${b.dataset.usrDel}`, { method: "DELETE" }); setMsg("dimUsrMsg", "Pengguna dihapus", "ok"); await loadDimUsers(); }
+            catch (e) { setMsg("dimUsrMsg", e.message, "err"); }
+          });
+        } catch (e) { setMsg("dimUsrMsg", e.message, "err"); }
+      }
+      $("dimUsrSave").onclick = async () => {
+        try {
+          const selectedBranches = [...$("dimUsrBranches").selectedOptions].map((o) => o.value);
+          const body = { role: $("dimUsrRole").value, groupId: $("dimUsrGroup").value || null, branchIds: selectedBranches };
+          if (dimEditing.user) await api(`/companies/${state.companyId}/users/${dimEditing.user}`, { method: "PUT", body: JSON.stringify(body) });
+          else await api(`/companies/${state.companyId}/users`, { method: "POST", body: JSON.stringify({ email: $("dimUsrEmail").value, ...body }) });
+          dimEditing.user = null; $("dimUsrCancel").classList.add("hidden"); $("dimUsrEmail").value = ""; $("dimUsrEmail").disabled = false;
+          [...$("dimUsrBranches").options].forEach((o) => { o.selected = false; }); $("dimUsrGroup").value = "";
+          setMsg("dimUsrMsg", "Pengguna tersimpan", "ok"); await loadDimUsers();
+        } catch (e) { setMsg("dimUsrMsg", e.message, "err"); }
+      };
+      $("dimUsrCancel").onclick = () => { dimEditing.user = null; $("dimUsrEmail").value = ""; $("dimUsrEmail").disabled = false; [...$("dimUsrBranches").options].forEach((o) => { o.selected = false; }); $("dimUsrGroup").value = ""; $("dimUsrCancel").classList.add("hidden"); };
+
+      async function loadDimApproval() {
+        try {
+          const st = await api("/approval-setting");
+          $("dimAppEnabled").checked = !!st.enabled;
+          const q = $("dimAppFilter").value ? `?status=${encodeURIComponent($("dimAppFilter").value)}` : "";
+          const r = await api("/approvals" + q);
+          $("dimAppBody").innerHTML = (r.data || []).map((x) => {
+            const p = x.payload || {};
+            const date = String(p.date || p.entityDate || "").slice(0, 10);
+            return `<tr><td>${x.status === "PENDING" ? `<input type="checkbox" class="dimAppChk" value="${x.id}" />` : ""}</td>
+              <td>${date}</td><td>${x.requestedByEmail || ""}</td><td>${x.status}</td><td>${p.memo || ""}</td>
+              <td>${x.decidedByEmail || ""} ${x.decidedAt ? String(x.decidedAt).slice(0, 16).replace("T", " ") : ""}</td><td>${x.decisionNote || ""}</td>
+              <td>${x.status === "PENDING" ? `<button class="ghost" data-app-ok="${x.id}">Setujui</button> <button class="ghost" data-app-no="${x.id}">Tolak</button>` : (x.journalId ? `Jurnal ${x.journalId.slice(0, 8)}` : "")}</td></tr>`;
+          }).join("");
+          $("dimAppBody").querySelectorAll("[data-app-ok]").forEach((b) => b.onclick = async () => {
+            try { await api(`/approvals/${b.dataset.appOk}/approve`, { method: "POST", body: JSON.stringify({ note: $("dimAppNote").value }) }); setMsg("dimAppMsg", "Disetujui, jurnal diposting", "ok"); await loadDimApproval(); }
+            catch (e) { setMsg("dimAppMsg", e.message, "err"); }
+          });
+          $("dimAppBody").querySelectorAll("[data-app-no]").forEach((b) => b.onclick = async () => {
+            try { await api(`/approvals/${b.dataset.appNo}/reject`, { method: "POST", body: JSON.stringify({ note: $("dimAppNote").value }) }); setMsg("dimAppMsg", "Ditolak", "ok"); await loadDimApproval(); }
+            catch (e) { setMsg("dimAppMsg", e.message, "err"); }
+          });
+        } catch (e) { setMsg("dimAppMsg", e.message, "err"); }
+      }
+      $("dimAppSave").onclick = async () => {
+        try {
+          const r = await api("/approval-setting", { method: "PUT", body: JSON.stringify({ enabled: $("dimAppEnabled").checked }) });
+          setMsg("dimAppMsg", `Persetujuan ${r.enabled ? "AKTIF" : "NONAKTIF"}`, "ok");
+        } catch (e) { setMsg("dimAppMsg", e.message, "err"); }
+      };
+      $("dimAppLoad").onclick = () => loadDimApproval();
+      $("dimAppBatch").onclick = async () => {
+        const ids = [...$("dimAppBody").querySelectorAll(".dimAppChk:checked")].map((c) => c.value);
+        if (!ids.length) { setMsg("dimAppMsg", "Pilih minimal satu pengajuan PENDING", "err"); return; }
+        try {
+          const r = await api("/approvals/batch-approve", { method: "POST", body: JSON.stringify({ ids }) });
+          setMsg("dimAppMsg", `Disetujui ${r.approved} · dilewati ${r.skipped}` + ((r.failures || []).length ? " · gagal: " + r.failures.map((f) => f.message).join("; ") : ""), (r.failures || []).length ? "err" : "ok");
+          await loadDimApproval();
+        } catch (e) { setMsg("dimAppMsg", e.message, "err"); }
+      };
+
+      async function loadDimensiTab() {
+        if (!$("dimRepFrom").value) $("dimRepFrom").value = todayStr().slice(0, 8) + "01";
+        if (!$("dimRepTo").value) $("dimRepTo").value = todayStr();
+        await loadDimMasters();
+        await loadDimGroups();
+        renderDimMasters();
+        await loadDimUsers();
+        await loadDimApproval();
+      }
     </script>
   </body>
 </html>

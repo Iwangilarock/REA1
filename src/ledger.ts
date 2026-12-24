@@ -46,6 +46,9 @@ export interface JournalLineInput {
   accountId: string;
   debit?: string | number | bigint;
   credit?: string | number | bigint;
+  branchId?: string | null;
+  departmentId?: string | null;
+  projectId?: string | null;
 }
 
 export interface PostJournalInput {
@@ -168,6 +171,13 @@ export async function getClosedThroughDate(db: Queryable, companyId: string): Pr
   return `${period}-${String(last).padStart(2, "0")}`;
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function normalizeDimensionId(v: string | null | undefined): string | null {
+  if (v === undefined || v === null || v === "") return null;
+  return String(v);
+}
+
 export async function postJournal(db: Queryable, input: PostJournalInput): Promise<PostJournalResult> {
   if (input.allowClosed !== true) {
     const closedThrough = await getClosedThroughDate(db, input.companyId);
@@ -186,10 +196,39 @@ export async function postJournal(db: Queryable, input: PostJournalInput): Promi
     if (d === 0n && c === 0n) throw new LedgerError("Line must have debit or credit");
     debit += d;
     credit += c;
-    return { accountId: l.accountId, debit: d, credit: c };
+    return {
+      accountId: l.accountId,
+      debit: d,
+      credit: c,
+      branchId: normalizeDimensionId(l.branchId),
+      departmentId: normalizeDimensionId(l.departmentId),
+      projectId: normalizeDimensionId(l.projectId),
+    };
   });
 
   if (debit !== credit) throw new LedgerError("Journal is not balanced", 400);
+
+  const dimChecks = [
+    { key: "branchId" as const, table: "branches", label: "Branch" },
+    { key: "departmentId" as const, table: "departments", label: "Department" },
+    { key: "projectId" as const, table: "projects", label: "Project" },
+  ];
+  const checked = new Set<string>();
+  for (const l of normalized) {
+    for (const dc of dimChecks) {
+      const id = l[dc.key];
+      if (!id) continue;
+      const cacheKey = `${dc.table}:${id}`;
+      if (checked.has(cacheKey)) continue;
+      if (!UUID_RE.test(id)) throw new LedgerError(`${dc.label} not found`, 400);
+      const found = await db.query(`SELECT id FROM ${dc.table} WHERE id = $1 AND company_id = $2`, [
+        id,
+        input.companyId,
+      ]);
+      if (!found.rows.length) throw new LedgerError(`${dc.label} not found`, 400);
+      checked.add(cacheKey);
+    }
+  }
 
   const number = await nextNumber(db, input.companyId, input.source?.toUpperCase() || "JV", "journals", input.date);
   const id = randomUUID();
@@ -200,9 +239,20 @@ export async function postJournal(db: Queryable, input: PostJournalInput): Promi
   );
   for (const l of normalized) {
     await db.query(
-      `INSERT INTO journal_lines (id, journal_id, company_id, account_id, debit, credit)
-       VALUES ($1,$2,$3,$4,$5,$6)`,
-      [randomUUID(), id, input.companyId, l.accountId, fmt(l.debit), fmt(l.credit)],
+      `INSERT INTO journal_lines (id, journal_id, company_id, account_id, debit, credit,
+                                   branch_id, department_id, project_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [
+        randomUUID(),
+        id,
+        input.companyId,
+        l.accountId,
+        fmt(l.debit),
+        fmt(l.credit),
+        l.branchId,
+        l.departmentId,
+        l.projectId,
+      ],
     );
   }
   return { id, number };
@@ -222,14 +272,25 @@ export async function reverseJournal(
   if (!journal) throw new LedgerError("Journal not found", 404);
   if (journal.status === "VOID") throw new LedgerError("Journal already void");
 
-  const l = await db.query<{ account_id: string; debit: string; credit: string }>(
-    `SELECT account_id, debit, credit FROM journal_lines WHERE journal_id = $1`,
+  const l = await db.query<{
+    account_id: string;
+    debit: string;
+    credit: string;
+    branch_id: string | null;
+    department_id: string | null;
+    project_id: string | null;
+  }>(
+    `SELECT account_id, debit, credit, branch_id, department_id, project_id
+       FROM journal_lines WHERE journal_id = $1`,
     [journalId],
   );
   const lines: JournalLineInput[] = l.rows.map((r) => ({
     accountId: r.account_id,
     debit: r.credit,
     credit: r.debit,
+    branchId: r.branch_id,
+    departmentId: r.department_id,
+    projectId: r.project_id,
   }));
 
   const date =

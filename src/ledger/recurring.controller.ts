@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { getDb } from "../db.js";
-import { authenticate, requireWrite } from "../auth/auth.service.js";
+import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
 import {
   createRecurringTransaction,
@@ -24,12 +24,14 @@ export class RecurringController {
   @Get("recurring-transactions")
   async list(@Req() req: Request, @Query("status") status?: string, @Query("due") due?: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "recurring");
     return listRecurringTransactions(db, ctx.companyId, { status, due });
   }
 
   @Get("recurring-transactions/:id")
   async get(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "recurring");
     return getRecurringTransaction(db, ctx.companyId, id);
   }
 
@@ -48,6 +50,7 @@ export class RecurringController {
     },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "recurring");
     requireWrite(ctx);
     return createRecurringTransaction(db, ctx, body ?? {});
   }
@@ -56,6 +59,7 @@ export class RecurringController {
   @HttpCode(200)
   async runDue(@Req() req: Request, @Body() body: { asOf?: string }) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "recurring");
     requireWrite(ctx);
     return runDueRecurringTransactions(db, ctx, body ?? {});
   }
@@ -64,6 +68,7 @@ export class RecurringController {
   @HttpCode(200)
   async run(@Req() req: Request, @Param("id") id: string, @Body() body: { date?: string }) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "recurring");
     requireWrite(ctx);
     return runRecurringTransaction(db, ctx, id, body ?? {});
   }
@@ -84,6 +89,7 @@ export class RecurringController {
     },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "recurring");
     requireWrite(ctx);
     return updateRecurringTransaction(db, ctx, id, body ?? {});
   }
@@ -91,6 +97,7 @@ export class RecurringController {
   @Delete("recurring-transactions/:id")
   async remove(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "recurring");
     requireWrite(ctx);
     return deleteRecurringTransaction(db, ctx, id);
   }

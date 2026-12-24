@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { getDb } from "../db.js";
-import { authenticate, requireWrite } from "../auth/auth.service.js";
+import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
 import {
   createNumberingFormat,
@@ -22,6 +22,7 @@ export class NumberingController {
   @Get("numbering-formats")
   async list(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "numbering");
     return listNumberingFormats(db, ctx.companyId);
   }
 
@@ -31,6 +32,7 @@ export class NumberingController {
     @Body() body: { prefix?: string; name?: string; pattern?: string; resetPeriod?: string },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "numbering");
     requireWrite(ctx);
     return createNumberingFormat(db, ctx, body ?? {});
   }
@@ -42,6 +44,7 @@ export class NumberingController {
     @Body() body: { name?: string; pattern?: string; resetPeriod?: string; isActive?: boolean },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "numbering");
     requireWrite(ctx);
     return updateNumberingFormat(db, ctx, id, body ?? {});
   }
@@ -49,6 +52,7 @@ export class NumberingController {
   @Delete("numbering-formats/:id")
   async remove(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "numbering");
     requireWrite(ctx);
     return deleteNumberingFormat(db, ctx, id);
   }
@@ -56,6 +60,7 @@ export class NumberingController {
   @Get("numbering-formats/:id/preview")
   async preview(@Req() req: Request, @Param("id") id: string, @Query("date") date?: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "numbering");
     return previewNumberingFormat(db, ctx.companyId, id, date);
   }
 }

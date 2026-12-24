@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Post, Query, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { getDb } from "../db.js";
-import { authenticate, requireWrite } from "../auth/auth.service.js";
+import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
 import {
   closeWorkOrder,
@@ -44,6 +44,7 @@ export class ManufacturingController {
     @Body() body: { itemId: string; qty: string | number; lines: { itemId: string; qty: string | number }[] },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
     requireWrite(ctx);
     return createBom(db, ctx, body);
   }
@@ -51,12 +52,14 @@ export class ManufacturingController {
   @Get("boms")
   async listBoms(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
     return listBoms(db, ctx.companyId);
   }
 
   @Get("boms/:id")
   async getBom(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
     return getBom(db, ctx.companyId, id);
   }
 
@@ -68,6 +71,7 @@ export class ManufacturingController {
     @Body() body: { date: string; bomId: string; qty: string | number; memo?: string },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
     requireWrite(ctx);
     return createManufacturingOrder(db, ctx, body);
   }
@@ -75,18 +79,21 @@ export class ManufacturingController {
   @Get("manufacturing-orders")
   async listManufacturingOrders(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
     return listManufacturingOrders(db, ctx.companyId);
   }
 
   @Get("manufacturing-orders/:id")
   async getManufacturingOrder(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
     return getManufacturingOrder(db, ctx.companyId, id);
   }
 
   @Post("manufacturing-orders/:id/confirm")
   async confirmManufacturingOrder(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
     requireWrite(ctx);
     return confirmManufacturingOrder(db, ctx, id);
   }
@@ -94,6 +101,7 @@ export class ManufacturingController {
   @Post("manufacturing-orders/:id/void")
   async voidManufacturingOrder(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
     requireWrite(ctx);
     return voidManufacturingOrder(db, ctx, id);
   }
@@ -106,6 +114,7 @@ export class ManufacturingController {
     @Body() body: { moId: string; date: string; qty: string | number; memo?: string },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
     requireWrite(ctx);
     return createWorkOrder(db, ctx, body);
   }
@@ -119,24 +128,28 @@ export class ManufacturingController {
     @Query("to") to?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
     return listWorkOrders(db, ctx.companyId, { status, itemId, from, to });
   }
 
   @Get("work-orders/:id")
   async getWorkOrder(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
     return getWorkOrder(db, ctx.companyId, id);
   }
 
   @Get("work-orders/:id/history")
   async getWorkOrderHistory(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
     return getWorkOrderHistory(db, ctx.companyId, id);
   }
 
   @Post("work-orders/:id/close")
   async closeWorkOrder(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
     requireWrite(ctx);
     return closeWorkOrder(db, ctx, id);
   }
@@ -156,6 +169,7 @@ export class ManufacturingController {
     },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
     requireWrite(ctx);
     return createMaterialIssue(db, ctx, body);
   }
@@ -163,12 +177,14 @@ export class ManufacturingController {
   @Get("material-issues")
   async listMaterialIssues(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
     return listMaterialIssues(db, ctx.companyId);
   }
 
   @Post("material-issues/:id/void")
   async voidMaterialIssue(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
     requireWrite(ctx);
     return voidMaterialIssue(db, ctx, id);
   }
@@ -182,6 +198,7 @@ export class ManufacturingController {
     body: { woId: string; date: string; amount: string | number; creditAccountId?: string; memo?: string },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
     requireWrite(ctx);
     return createCostAllocation(db, ctx, body);
   }
@@ -189,12 +206,14 @@ export class ManufacturingController {
   @Get("cost-allocations")
   async listCostAllocations(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
     return listCostAllocations(db, ctx.companyId);
   }
 
   @Post("cost-allocations/:id/void")
   async voidCostAllocation(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
     requireWrite(ctx);
     return voidCostAllocation(db, ctx, id);
   }
@@ -207,6 +226,7 @@ export class ManufacturingController {
     @Body() body: { woId: string; warehouseId: string; date: string; qty: string | number; memo?: string },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
     requireWrite(ctx);
     return createFinishedGoodsReceipt(db, ctx, body);
   }
@@ -214,12 +234,14 @@ export class ManufacturingController {
   @Get("finished-goods-receipts")
   async listFinishedGoodsReceipts(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
     return listFinishedGoodsReceipts(db, ctx.companyId);
   }
 
   @Post("finished-goods-receipts/:id/void")
   async voidFinishedGoodsReceipt(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
     requireWrite(ctx);
     return voidFinishedGoodsReceipt(db, ctx, id);
   }

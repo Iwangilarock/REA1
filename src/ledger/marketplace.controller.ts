@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Post, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { getDb } from "../db.js";
-import { authenticate, requireWrite } from "../auth/auth.service.js";
+import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
 import {
   createMarketplacePayout,
@@ -31,6 +31,7 @@ export class MarketplaceController {
     },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
     requireWrite(ctx);
     return createMarketplacePayout(db, ctx, body);
   }
@@ -38,12 +39,14 @@ export class MarketplaceController {
   @Get("marketplace-payouts")
   async listMarketplacePayouts(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
     return listMarketplacePayouts(db, ctx.companyId);
   }
 
   @Post("marketplace-payouts/:id/void")
   async voidMarketplacePayout(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
     requireWrite(ctx);
     return voidMarketplacePayout(db, ctx, id);
   }

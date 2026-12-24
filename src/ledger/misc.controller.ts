@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { getDb } from "../db.js";
-import { authenticate, requireWrite } from "../auth/auth.service.js";
+import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
 import {
   createPaymentTerm,
@@ -34,6 +34,7 @@ export class MiscController {
   @Post("payment-terms")
   async createPaymentTerm(@Req() req: Request, @Body() body: { name?: string; days?: number | string }) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "settings");
     requireWrite(ctx);
     return createPaymentTerm(db, ctx, body);
   }
@@ -41,6 +42,7 @@ export class MiscController {
   @Get("payment-terms")
   async listPaymentTerms(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "settings");
     return listPaymentTerms(db, ctx.companyId);
   }
 
@@ -51,6 +53,7 @@ export class MiscController {
     @Body() body: { name?: string; days?: number | string; isActive?: boolean },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "settings");
     requireWrite(ctx);
     return updatePaymentTerm(db, ctx, id, body);
   }
@@ -70,6 +73,7 @@ export class MiscController {
     },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
     requireWrite(ctx);
     return createQuotation(db, ctx, body);
   }
@@ -77,12 +81,14 @@ export class MiscController {
   @Get("quotations")
   async listQuotations(@Req() req: Request, @Query("status") status?: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
     return listQuotations(db, ctx.companyId, status);
   }
 
   @Get("quotations/:id")
   async getQuotation(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
     return getQuotation(db, ctx.companyId, id);
   }
 
@@ -102,6 +108,7 @@ export class MiscController {
     },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
     requireWrite(ctx);
     return updateQuotation(db, ctx, id, body);
   }
@@ -109,6 +116,7 @@ export class MiscController {
   @Post("quotations/:id/accept")
   async acceptQuotation(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
     requireWrite(ctx);
     return acceptQuotation(db, ctx, id);
   }
@@ -116,6 +124,7 @@ export class MiscController {
   @Post("quotations/:id/void")
   async voidQuotation(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
     requireWrite(ctx);
     return voidQuotation(db, ctx, id);
   }
@@ -123,6 +132,7 @@ export class MiscController {
   @Post("quotations/:id/convert")
   async convertQuotation(@Req() req: Request, @Param("id") id: string, @Body() body: { date?: string }) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
     requireWrite(ctx);
     return convertQuotation(db, ctx, id, body);
   }
@@ -133,6 +143,7 @@ export class MiscController {
     @Body() body: { accountId?: string; period?: string; amount?: string | number; memo?: string },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "budgets");
     requireWrite(ctx);
     return upsertBudget(db, ctx, body);
   }
@@ -140,12 +151,14 @@ export class MiscController {
   @Get("budgets")
   async listBudgets(@Req() req: Request, @Query("period") period?: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "budgets");
     return listBudgets(db, ctx.companyId, period);
   }
 
   @Delete("budgets/:id")
   async deleteBudget(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "budgets");
     requireWrite(ctx);
     return deleteBudget(db, ctx, id);
   }
@@ -153,6 +166,7 @@ export class MiscController {
   @Get("dashboard")
   async dashboard(@Req() req: Request, @Query("asOf") asOf?: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "reports");
     return getDashboard(db, ctx.companyId, asOf);
   }
 
@@ -165,6 +179,7 @@ export class MiscController {
     @Query("offset") offset?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "settings");
     return listAuditLogs(db, ctx.companyId, { entity, action, limit, offset });
   }
 }

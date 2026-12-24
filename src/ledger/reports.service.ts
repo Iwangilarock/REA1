@@ -976,18 +976,47 @@ export async function grossProfitByItem(db: Queryable, companyId: string, fromRa
   };
 }
 
+export interface DimensionFilters {
+  branchId?: string;
+  departmentId?: string;
+  projectId?: string;
+}
+
+export function dimensionFiltersFromQuery(q: {
+  branchId?: string;
+  departmentId?: string;
+  projectId?: string;
+}): DimensionFilters {
+  return { branchId: q.branchId, departmentId: q.departmentId, projectId: q.projectId };
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 async function loadAccountSums(
   db: Queryable,
   companyId: string,
   from?: string,
   to?: string,
   excludeClose = false,
+  filters?: DimensionFilters,
 ) {
   const params: unknown[] = [companyId];
   const cond = ["jl.company_id = $1"];
   if (excludeClose) cond.push(`j.source <> 'CLOSE'`);
   if (from) { params.push(from); cond.push(`j.date >= $${params.length}`); }
   if (to) { params.push(to); cond.push(`j.date <= $${params.length}`); }
+  const dims: [string, string | undefined][] = [
+    ["jl.branch_id", filters?.branchId],
+    ["jl.department_id", filters?.departmentId],
+    ["jl.project_id", filters?.projectId],
+  ];
+  for (const [col, val] of dims) {
+    if (val !== undefined && val !== "") {
+      if (!UUID_RE.test(val)) throw new LedgerError("Invalid dimension filter", 400);
+      params.push(val);
+      cond.push(`${col} = $${params.length}`);
+    }
+  }
   const accounts = await db.query<{ id: string; code: string; name: string; type: AccountType; normal: string }>(
     `SELECT id, code, name, type, normal FROM accounts WHERE company_id = $1 ORDER BY code`,
     [companyId],
@@ -1025,9 +1054,21 @@ async function loadAccountSums(
   return { lines, totalDebit, totalCredit };
 }
 
-export async function trialBalance(db: Queryable, companyId: string, asOfRaw?: string) {
+export async function trialBalance(
+  db: Queryable,
+  companyId: string,
+  asOfRaw?: string,
+  filters?: DimensionFilters,
+) {
   const asOf = optDate(asOfRaw);
-  const { lines, totalDebit, totalCredit } = await loadAccountSums(db, companyId, undefined, asOf);
+  const { lines, totalDebit, totalCredit } = await loadAccountSums(
+    db,
+    companyId,
+    undefined,
+    asOf,
+    false,
+    filters,
+  );
   return {
     asOf: asOf ?? null,
     lines,
@@ -1037,9 +1078,14 @@ export async function trialBalance(db: Queryable, companyId: string, asOfRaw?: s
   };
 }
 
-export async function balanceSheet(db: Queryable, companyId: string, asOfRaw?: string) {
+export async function balanceSheet(
+  db: Queryable,
+  companyId: string,
+  asOfRaw?: string,
+  filters?: DimensionFilters,
+) {
   const asOf = optDate(asOfRaw);
-  const { lines } = await loadAccountSums(db, companyId, undefined, asOf);
+  const { lines } = await loadAccountSums(db, companyId, undefined, asOf, false, filters);
   const pick = (t: AccountType) => lines.filter((l) => l.type === t);
   const sumType = (t: AccountType) => pick(t).reduce((acc, l) => acc + dec(l.balance), 0n);
   const assets = sumType("ASSET");
@@ -1062,10 +1108,16 @@ export async function balanceSheet(db: Queryable, companyId: string, asOfRaw?: s
   };
 }
 
-export async function incomeStatement(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+export async function incomeStatement(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  filters?: DimensionFilters,
+) {
   const from = optDate(fromRaw);
   const to = optDate(toRaw);
-  const { lines } = await loadAccountSums(db, companyId, from, to, true);
+  const { lines } = await loadAccountSums(db, companyId, from, to, true, filters);
   const revenue = lines
     .filter((l) => l.type === "REVENUE")
     .reduce((acc, l) => acc - dec(l.balance), 0n);

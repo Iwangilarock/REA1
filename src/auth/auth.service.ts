@@ -9,7 +9,7 @@ const scrypt = promisify(scryptCb) as (
   keylen: number,
 ) => Promise<Buffer>;
 
-export type Role = "OWNER" | "ADMIN" | "VIEWER";
+export type Role = "OWNER" | "ADMIN" | "VIEWER" | "OPERATOR";
 
 export function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
@@ -119,6 +119,7 @@ export interface AuthContext {
   email: string;
   companyId: string;
   role: Role;
+  groupId: string | null;
 }
 
 export async function authenticate(db: Queryable, bearer: string | undefined, companyId?: string): Promise<AuthContext> {
@@ -132,16 +133,52 @@ export async function authenticate(db: Queryable, bearer: string | undefined, co
   if (!session) throw new LedgerError("Invalid token", 401);
 
   if (!companyId) throw new LedgerError("Missing X-Company-Id header", 400);
-  const m = await db.query<{ role: Role }>(
-    `SELECT role FROM memberships WHERE company_id = $1 AND user_id = $2`,
+  const m = await db.query<{ role: Role; group_id: string | null }>(
+    `SELECT role, group_id FROM memberships WHERE company_id = $1 AND user_id = $2`,
     [companyId, session.user_id],
   );
   const membership = m.rows[0];
   if (!membership) throw new LedgerError("No access to company", 403);
 
-  return { userId: session.user_id, email: session.email, companyId, role: membership.role };
+  return {
+    userId: session.user_id,
+    email: session.email,
+    companyId,
+    role: membership.role,
+    groupId: membership.group_id ?? null,
+  };
 }
 
 export function requireWrite(ctx: AuthContext): void {
   if (ctx.role === "VIEWER") throw new LedgerError("Viewer cannot write", 403);
+}
+
+export async function requireModulePermission(
+  db: Queryable,
+  ctx: AuthContext,
+  module: string,
+): Promise<void> {
+  if (ctx.role === "OWNER" || ctx.role === "ADMIN" || ctx.role === "VIEWER") return;
+  const groupIds: string[] = [];
+  if (ctx.groupId) groupIds.push(ctx.groupId);
+  const ug = await db.query<{ group_id: string }>(
+    `SELECT group_id FROM user_groups WHERE company_id = $1 AND user_id = $2`,
+    [ctx.companyId, ctx.userId],
+  );
+  for (const r of ug.rows) {
+    if (!groupIds.includes(r.group_id)) groupIds.push(r.group_id);
+  }
+  if (groupIds.length) {
+    const placeholders = groupIds.map((_, i) => `$${i + 3}`).join(",");
+    const allowed = await db.query(
+      `SELECT 1 FROM group_permissions gp
+         JOIN access_groups g ON g.id = gp.group_id
+        WHERE gp.company_id = $1 AND gp.permission = $2 AND gp.allowed = true
+          AND g.is_active = true AND gp.group_id IN (${placeholders})
+        LIMIT 1`,
+      [ctx.companyId, module, ...groupIds],
+    );
+    if (allowed.rows.length) return;
+  }
+  throw new LedgerError(`Forbidden: no ${module} permission for operator`, 403);
 }

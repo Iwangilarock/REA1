@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Post, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { getDb } from "../db.js";
-import { authenticate, requireWrite } from "../auth/auth.service.js";
+import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
 import {
   createDepreciationRun,
@@ -44,6 +44,7 @@ export class FixedAssetsController {
     },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "fixed-assets");
     requireWrite(ctx);
     return createFixedAsset(db, ctx, body);
   }
@@ -51,12 +52,14 @@ export class FixedAssetsController {
   @Get("fixed-assets")
   async listFixedAssets(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "fixed-assets");
     return listFixedAssets(db, ctx.companyId);
   }
 
   @Get("fixed-assets/:id")
   async getFixedAsset(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "fixed-assets");
     return getFixedAsset(db, ctx.companyId, id);
   }
 
@@ -67,6 +70,7 @@ export class FixedAssetsController {
     @Body() body: { date: string; toLocation: string; memo?: string },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "fixed-assets");
     requireWrite(ctx);
     return moveFixedAsset(db, ctx, id, body);
   }
@@ -74,6 +78,7 @@ export class FixedAssetsController {
   @Get("fixed-assets/:id/movements")
   async listAssetMovements(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "fixed-assets");
     return listAssetMovements(db, ctx.companyId, id);
   }
 
@@ -84,6 +89,7 @@ export class FixedAssetsController {
     @Body() body: { date: string; proceeds: string | number; proceedsAccountId?: string },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "fixed-assets");
     requireWrite(ctx);
     return disposeFixedAsset(db, ctx, id, body);
   }
@@ -91,6 +97,7 @@ export class FixedAssetsController {
   @Post("fixed-assets/:id/void")
   async voidFixedAsset(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "fixed-assets");
     requireWrite(ctx);
     return voidFixedAsset(db, ctx, id);
   }
@@ -101,6 +108,7 @@ export class FixedAssetsController {
     @Body() body: { date: string; memo?: string; assetIds?: string[] },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "fixed-assets");
     requireWrite(ctx);
     return createDepreciationRun(db, ctx, body);
   }
@@ -108,12 +116,14 @@ export class FixedAssetsController {
   @Get("depreciation-runs")
   async listDepreciationRuns(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "fixed-assets");
     return listDepreciationRuns(db, ctx.companyId);
   }
 
   @Post("depreciation-runs/:id/void")
   async voidDepreciationRun(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "fixed-assets");
     requireWrite(ctx);
     return voidDepreciationRun(db, ctx, id);
   }

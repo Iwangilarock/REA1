@@ -2,13 +2,16 @@ import { Body, Controller, Get, Param, Patch, Post, Query, Req } from "@nestjs/c
 import { randomUUID } from "node:crypto";
 import type { Request } from "express";
 import { getDb } from "../db.js";
-import { authenticate, requireWrite } from "../auth/auth.service.js";
+import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
 import {
   balanceSheet,
   incomeStatement,
   trialBalance,
+  type DimensionFilters,
 } from "./reports.service.js";
+import { assertBranchAllowed, assertWithinBudget } from "./access.service.js";
+import { createApprovalRequest, needsApproval } from "./approval.service.js";
 import {
   audit,
   dec,
@@ -36,12 +39,21 @@ export class LedgerController {
     body: {
       date: string;
       memo?: string;
-      lines: { accountId?: string; code?: string; debit?: string; credit?: string }[];
+      lines: {
+        accountId?: string;
+        code?: string;
+        debit?: string;
+        credit?: string;
+        branchId?: string | null;
+        departmentId?: string | null;
+        projectId?: string | null;
+      }[];
       source?: string;
     },
   ) {
     const { db, ctx } = await ctxOf(req);
     requireWrite(ctx);
+    await requireModulePermission(db, ctx, "journals");
     if (!body?.date || !Array.isArray(body.lines)) throw new LedgerError("date and lines required", 400);
     const lines: JournalLineInput[] = [];
     for (const l of body.lines) {
@@ -59,6 +71,19 @@ export class LedgerController {
         accountId,
         debit: l.debit ?? "0",
         credit: l.credit ?? "0",
+        branchId: l.branchId ?? null,
+        departmentId: l.departmentId ?? null,
+        projectId: l.projectId ?? null,
+      });
+    }
+    await assertBranchAllowed(db, ctx, lines.map((l) => l.branchId));
+    await assertWithinBudget(db, ctx, body.date, lines);
+    if (await needsApproval(db, ctx)) {
+      return createApprovalRequest(db, ctx, {
+        date: body.date,
+        memo: body.memo,
+        source: body.source ?? "JV",
+        lines,
       });
     }
     const res = await postJournal(db, {
@@ -90,6 +115,7 @@ export class LedgerController {
     @Query("limit") limitQ?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "journals");
     const page = Math.max(1, Number(pageQ) || 1);
     const limit = Math.min(500, Math.max(1, Number(limitQ) || 50));
     const where: string[] = ["j.company_id = $1"];
@@ -123,6 +149,7 @@ export class LedgerController {
   @Get("journals/:id")
   async getJournal(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "journals");
     const j = await db.query(
       `SELECT id, number, date, memo, status, source, created_at
          FROM journals WHERE id = $1 AND company_id = $2`,
@@ -132,8 +159,10 @@ export class LedgerController {
     if (!journal) throw new LedgerError("Journal not found", 404);
     const lines = await db.query<{
       account_id: string; code: string; name: string; debit: string; credit: string;
+      branch_id: string | null; department_id: string | null; project_id: string | null;
     }>(
-      `SELECT jl.account_id, a.code, a.name, jl.debit, jl.credit
+      `SELECT jl.account_id, a.code, a.name, jl.debit, jl.credit,
+              jl.branch_id, jl.department_id, jl.project_id
          FROM journal_lines jl JOIN accounts a ON a.id = jl.account_id
         WHERE jl.journal_id = $1 ORDER BY jl.id`,
       [id],
@@ -149,6 +178,9 @@ export class LedgerController {
         name: l.name,
         debit: fmt(dec(l.debit)),
         credit: fmt(dec(l.credit)),
+        branchId: l.branch_id,
+        departmentId: l.department_id,
+        projectId: l.project_id,
       };
     });
     return {
@@ -163,6 +195,7 @@ export class LedgerController {
   async reverse(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
     requireWrite(ctx);
+    await requireModulePermission(db, ctx, "journals");
     const id = (req.params as Record<string, string>).id;
     const res = await reverseJournal(db, ctx.companyId, id, { userId: ctx.userId });
     return res;
@@ -171,6 +204,7 @@ export class LedgerController {
   @Get("accounts")
   async listAccounts(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "masters");
     const res = await db.query<{
       id: string; code: string; name: string; type: AccountType; normal: string;
       parent_id: string | null; is_active: boolean;
@@ -196,6 +230,7 @@ export class LedgerController {
   ) {
     const { db, ctx } = await ctxOf(req);
     requireWrite(ctx);
+    await requireModulePermission(db, ctx, "masters");
     const cur = await db.query<{ code: string; name: string; type: AccountType; normal: string; parent_id: string | null; is_active: boolean }>(
       `SELECT code, name, type, normal, parent_id, is_active FROM accounts WHERE id = $1 AND company_id = $2`,
       [id, ctx.companyId],
@@ -248,6 +283,7 @@ export class LedgerController {
   ) {
     const { db, ctx } = await ctxOf(req);
     requireWrite(ctx);
+    await requireModulePermission(db, ctx, "masters");
     if (!body?.code || !body?.name || !body?.type) throw new LedgerError("code, name, type required", 400);
     const normal = NORMAL[body.type];
     if (!normal) throw new LedgerError("Invalid account type", 400);
@@ -281,6 +317,7 @@ export class LedgerController {
     @Query("to") to?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "reports");
     if (!accountId) throw new LedgerError("accountId required", 400);
     const acc = await db.query<{ id: string; code: string; name: string; type: AccountType; normal: string }>(
       `SELECT id, code, name, type, normal FROM accounts WHERE id = $1 AND company_id = $2`,
@@ -334,15 +371,31 @@ export class LedgerController {
   }
 
   @Get("reports/trial-balance")
-  async trialBalance(@Req() req: Request, @Query("asOf") asOf?: string) {
+  async trialBalance(
+    @Req() req: Request,
+    @Query("asOf") asOf?: string,
+    @Query("branchId") branchId?: string,
+    @Query("departmentId") departmentId?: string,
+    @Query("projectId") projectId?: string,
+  ) {
     const { db, ctx } = await ctxOf(req);
-    return trialBalance(db, ctx.companyId, asOf);
+    await requireModulePermission(db, ctx, "reports");
+    const filters: DimensionFilters = { branchId, departmentId, projectId };
+    return trialBalance(db, ctx.companyId, asOf, filters);
   }
 
   @Get("reports/balance-sheet")
-  async balanceSheet(@Req() req: Request, @Query("asOf") asOf?: string) {
+  async balanceSheet(
+    @Req() req: Request,
+    @Query("asOf") asOf?: string,
+    @Query("branchId") branchId?: string,
+    @Query("departmentId") departmentId?: string,
+    @Query("projectId") projectId?: string,
+  ) {
     const { db, ctx } = await ctxOf(req);
-    return balanceSheet(db, ctx.companyId, asOf);
+    await requireModulePermission(db, ctx, "reports");
+    const filters: DimensionFilters = { branchId, departmentId, projectId };
+    return balanceSheet(db, ctx.companyId, asOf, filters);
   }
 
   @Get("reports/income-statement")
@@ -350,9 +403,14 @@ export class LedgerController {
     @Req() req: Request,
     @Query("from") from?: string,
     @Query("to") to?: string,
+    @Query("branchId") branchId?: string,
+    @Query("departmentId") departmentId?: string,
+    @Query("projectId") projectId?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
-    return incomeStatement(db, ctx.companyId, from, to);
+    await requireModulePermission(db, ctx, "reports");
+    const filters: DimensionFilters = { branchId, departmentId, projectId };
+    return incomeStatement(db, ctx.companyId, from, to, filters);
   }
 
 }

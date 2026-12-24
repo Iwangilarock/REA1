@@ -33,22 +33,23 @@ Di menu-tree: widget upcoming-events, top-expense, sales, recently-transaction, 
 
 ### 2. Pengaturan — SEBAGIAN
 - Preferensi (17 artikel): fitur per modul, periode, akun default, dll — **SEBAGIAN** (company_settings: pajak, tahun buku, footer).
-- Akses Grup / hak akses — **SEBAGIAN** (role dasar: owner/admin/viewer).
-- Pengguna — **SEBAGIAN**.
+- Akses Grup / hak akses — **ADA** (F22: `access-groups` CRUD + izin per modul 18 kunci via `GET/PUT access-groups/:id/permissions`; pemeriksaan `requireModulePermission` di semua controller; `allowOverBudget` per grup; role OWNER/ADMIN/OPERATOR/VIEWER; UI tab Dimensi & Akses).
+- Pengguna — **ADA** (F22: `GET/POST/PUT/DELETE companies/:companyId/users` dengan role, `groupId`, `branchIds`; pembatasan cabang per user; hanya OWNER/ADMIN yang boleh kelola grup & pengguna).
 - Penomoran (format nomor per dokumen, romawi, counter) — **ADA** (F21: `numbering-formats` + `numbering-counters`, token `{PREFIX}{YYYY}{YY}{MM}{DD}{ROMAN}{SEQ}{SEQ:n}`, reset NONE/YEARLY/MONTHLY, counter per periode, preview, fallback `PREFIX-000000` bila tidak ada format; berlaku untuk semua pemanggil `nextNumber`).
 - Desain Cetakan (40 artikel) — **BELUM**.
-- Penyetuju Transaksi / Approval — **BELUM**.
+- Penyetuju Transaksi / Approval — **ADA** (F22: `approval-setting` toggle, jurnal operator yang dikirim saat approval aktif disimpan sebagai `approvals` PENDING tanpa posting; `approve`/`reject`/`batch-approve`; jurnal baru diposting setelah approve; transaksi tertahan tidak masuk laporan; audit peminta & pemutus; UI di tab Dimensi & Akses).
 
 ### 3. Perusahaan — SEBAGIAN
 - Mata Uang — **ADA** (F8: currencies, kurs).
-- Cabang — **BELUM**.
+- Cabang — **ADA** (F22: `branches` CRUD (nama, telepon, alamat), dimensi `branchId` di jurnal, laporan `reports/profit-loss-by-dimension` & `reports/balance-by-dimension` (dimension=branch|department|project), filter dimensi di trial balance/neraca/laba rugi; cabang yang sudah dipakai tidak bisa dihapus).
 - Pajak (master pajak, akun pajak, PPN/PPh, tarif, kena pajak) — **SEBAGIAN** (F10: `taxes` PPN_OUT/PPN_IN/PPH21/PPH23, PPN di faktur/retur, `tax-invoice-serials` NSFP sederhana, `tax-invoices` keluaran/masukan + void, laporan `reports/vat-return`; F20: bukti potong PPh 23 `pph23-withholdings` WITHHELD/RECEIVED + void, `reports/pph23-return` + `.csv`, `reports/pph21-summary` + `.csv`; BELUM: e-Faktur CTAS/Legacy, email faktur pajak, PPNBM, SPT 15/1721/ePPh, 1721-A1, e-Bupot upload).
 - Syarat Pembayaran (payment term) — **ADA** (F14: `payment-terms`, dropdown faktur jual/beli).
 - Pengiriman / FOB — **BELUM**.
 - Gaji dan Tunjangan / Karyawan — **SEBAGIAN** (F10: `employees`, `payrolls`, `reports/payroll-summary`; F20: `pph21.ts` PTKP 12 status, TER Kategori A/B/C PP 58/2023, progresif Pasal 17 + biaya jabatan 5% maks 6jt; payroll `calculation` RATE/TER/ANNUAL + `pph21_info`; BELUM: 1721-A1, THR/Desember true-up, iuran pensiun/BPJS).
 - Transaksi Berulang (recurring) — **ADA** (F21: `recurring-transactions` template jurnal dengan frekuensi DAILY/WEEKLY/MONTHLY/QUARTERLY/YEARLY + interval, tanggal mulai/akhir, run manual & `run-due` catch-up, jurnal source `REC`, auto-nonaktif setelah `endDate`; UI tab Berulang & Tutup Buku).
 - Proses Akhir Bulan (tutup buku, penyusutan via proses, cegah stok minus) — **ADA** (F17 `period-closings`; F21 `GET /month-end/preview` + `POST /month-end/process`: pra-cek stok minus menolak seluruh proses, urutan tetap recurring → penyusutan → revaluasi kurs → tutup buku, status per langkah DONE/SKIPPED/ERROR).
-- Kontak, Kalender, Log Aktivitas, Transaksi Favorit (memorize), Departemen & Proyek — **BELUM** (audit ada internal).
+- Departemen & Proyek — **ADA** (F22: `departments` & `projects` CRUD dengan induk/hierarki, proyek: no kontrak, pelanggan, kontak, manajer, tgl mulai/selesai, % penyelesaian, alamat; dimensi `departmentId`/`projectId` di jurnal dan laporan per dimensi).
+- Kontak, Kalender, Log Aktivitas, Transaksi Favorit (memorize) — **BELUM** (audit ada internal).
 
 ### 4. Buku Besar — SEBAGIAN
 - Akun Perkiraan (COA) — **ADA** (F1).

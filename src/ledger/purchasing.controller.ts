@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Patch, Post, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { getDb } from "../db.js";
-import { authenticate, requireWrite } from "../auth/auth.service.js";
+import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
 import {
   confirmPurchaseOrder,
@@ -39,6 +39,7 @@ export class PurchasingController {
     @Body() body: { date: string; supplierName: string; memo?: string; lines: PurchaseLineInput[] },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     requireWrite(ctx);
     return createPurchaseOrder(db, ctx, body);
   }
@@ -46,12 +47,14 @@ export class PurchasingController {
   @Get("purchase-orders")
   async listPos(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     return listPurchaseOrders(db, ctx.companyId);
   }
 
   @Get("purchase-orders/:id")
   async getPo(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     return getPurchaseOrder(db, ctx.companyId, id);
   }
 
@@ -62,6 +65,7 @@ export class PurchasingController {
     @Body() body: { date?: string; supplierName?: string; memo?: string; lines?: PurchaseLineInput[] },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     requireWrite(ctx);
     return updatePurchaseOrder(db, ctx, id, body);
   }
@@ -69,6 +73,7 @@ export class PurchasingController {
   @Post("purchase-orders/:id/confirm")
   async confirmPo(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     requireWrite(ctx);
     return confirmPurchaseOrder(db, ctx, id);
   }
@@ -76,6 +81,7 @@ export class PurchasingController {
   @Post("purchase-orders/:id/void")
   async voidPo(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     requireWrite(ctx);
     return voidPurchaseOrder(db, ctx, id);
   }
@@ -87,6 +93,7 @@ export class PurchasingController {
     body: { poId: string; date: string; memo?: string; lines: { poLineId: string; qty: string | number }[] },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     requireWrite(ctx);
     return createGoodsReceipt(db, ctx, body);
   }
@@ -94,18 +101,21 @@ export class PurchasingController {
   @Get("goods-receipts")
   async listGrs(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     return listGoodsReceipts(db, ctx.companyId);
   }
 
   @Get("goods-receipts/:id")
   async getGr(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     return getGoodsReceipt(db, ctx.companyId, id);
   }
 
   @Post("goods-receipts/:id/void")
   async voidGr(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     requireWrite(ctx);
     return voidGoodsReceipt(db, ctx, id);
   }
@@ -124,6 +134,7 @@ export class PurchasingController {
     },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     requireWrite(ctx);
     return createPurchaseInvoice(db, ctx, body);
   }
@@ -131,18 +142,21 @@ export class PurchasingController {
   @Get("purchase-invoices")
   async listPis(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     return listPurchaseInvoices(db, ctx.companyId);
   }
 
   @Get("purchase-invoices/:id")
   async getPi(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     return getPurchaseInvoice(db, ctx.companyId, id);
   }
 
   @Post("purchase-invoices/:id/void")
   async voidPi(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     requireWrite(ctx);
     return voidPurchaseInvoice(db, ctx, id);
   }
@@ -154,6 +168,7 @@ export class PurchasingController {
     body: { invoiceId: string; bankAccountId: string; date: string; amount: string | number; memo?: string },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     requireWrite(ctx);
     return createPurchasePayment(db, ctx, body);
   }
@@ -161,18 +176,21 @@ export class PurchasingController {
   @Get("purchase-payments")
   async listPps(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     return listPurchasePayments(db, ctx.companyId);
   }
 
   @Get("purchase-payments/:id")
   async getPp(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     return getPurchasePayment(db, ctx.companyId, id);
   }
 
   @Post("purchase-payments/:id/void")
   async voidPp(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
     requireWrite(ctx);
     return voidPurchasePayment(db, ctx, id);
   }

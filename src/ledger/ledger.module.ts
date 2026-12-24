@@ -18,6 +18,9 @@ import { MasterDataController } from "./master-data.controller.js";
 import { NumberingController } from "./numbering.controller.js";
 import { RecurringController } from "./recurring.controller.js";
 import { MonthEndController } from "./month-end.controller.js";
+import { DimensionsController } from "./dimensions.controller.js";
+import { AccessController } from "./access.controller.js";
+import { ApprovalController } from "./approval.controller.js";
 
 @Module({
   controllers: [
@@ -40,6 +43,9 @@ import { MonthEndController } from "./month-end.controller.js";
     NumberingController,
     RecurringController,
     MonthEndController,
+    DimensionsController,
+    AccessController,
+    ApprovalController,
   ],
 })
 export class LedgerModule {}

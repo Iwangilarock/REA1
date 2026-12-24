@@ -1,7 +1,7 @@
 import { Controller, Get, HttpCode, Param, Post, Put, Query, Req, Res, Body } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { getDb } from "../db.js";
-import { authenticate, requireWrite } from "../auth/auth.service.js";
+import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
 import { toCsv } from "./report-csv.js";
 import {
@@ -46,6 +46,7 @@ export class TaxController {
   @Get("taxes")
   async list(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
     return listTaxes(db, ctx.companyId);
   }
 
@@ -55,6 +56,7 @@ export class TaxController {
     @Body() body: { code: string; name: string; kind: string; rate?: string | number; accountId?: string },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
     requireWrite(ctx);
     return createTax(db, ctx, body);
   }
@@ -66,6 +68,7 @@ export class TaxController {
     @Body() body: { name?: string; rate?: string | number; isActive?: boolean },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
     requireWrite(ctx);
     return updateTax(db, ctx, id, body);
   }
@@ -73,6 +76,7 @@ export class TaxController {
   @Get("tax-invoice-serials")
   async serials(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
     return listSerials(db, ctx.companyId);
   }
 
@@ -82,6 +86,7 @@ export class TaxController {
     @Body() body: { prefix: string; year: number; startNo: number; endNo: number },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
     requireWrite(ctx);
     return createSerial(db, ctx, body);
   }
@@ -96,6 +101,7 @@ export class TaxController {
     },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
     requireWrite(ctx);
     return createTaxInvoice(db, ctx, body);
   }
@@ -103,12 +109,14 @@ export class TaxController {
   @Get("tax-invoices")
   async listInvoices(@Req() req: Request, @Query("direction") direction?: string, @Query("month") month?: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
     return listTaxInvoices(db, ctx.companyId, direction, month);
   }
 
   @Post("tax-invoices/:id/void")
   async voidInvoice(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
     requireWrite(ctx);
     return voidTaxInvoice(db, ctx, id);
   }
@@ -116,12 +124,14 @@ export class TaxController {
   @Get("reports/vat-return")
   async vat(@Req() req: Request, @Query("month") month?: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
     return vatReturn(db, ctx.companyId, month);
   }
 
   @Get("employees")
   async employees(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
     return listEmployees(db, ctx.companyId);
   }
 
@@ -135,6 +145,7 @@ export class TaxController {
     },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
     requireWrite(ctx);
     return createEmployee(db, ctx, body);
   }
@@ -150,6 +161,7 @@ export class TaxController {
     },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
     requireWrite(ctx);
     return updateEmployee(db, ctx, id, body);
   }
@@ -164,6 +176,7 @@ export class TaxController {
     },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
     requireWrite(ctx);
     return createPayroll(db, ctx, body);
   }
@@ -171,12 +184,14 @@ export class TaxController {
   @Get("payrolls")
   async payrolls(@Req() req: Request, @Query("period") period?: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
     return listPayrolls(db, ctx.companyId, period);
   }
 
   @Post("payrolls/:id/void")
   async voidPayroll(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
     requireWrite(ctx);
     return voidPayroll(db, ctx, id);
   }
@@ -184,6 +199,7 @@ export class TaxController {
   @Get("reports/payroll-summary")
   async summary(@Req() req: Request, @Query("period") period?: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
     return payrollSummary(db, ctx.companyId, period);
   }
 
@@ -194,12 +210,14 @@ export class TaxController {
     @Query("type") type?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
     return listPph23Withholdings(db, ctx.companyId, { month, type });
   }
 
   @Get("pph23-withholdings/:id")
   async pph23Get(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
     return getPph23Withholding(db, ctx.companyId, id);
   }
 
@@ -222,6 +240,7 @@ export class TaxController {
     },
   ) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
     requireWrite(ctx);
     return createPph23Withholding(db, ctx, body);
   }
@@ -230,6 +249,7 @@ export class TaxController {
   @HttpCode(200)
   async pph23Void(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
     requireWrite(ctx);
     return voidPph23Withholding(db, ctx, id);
   }
@@ -237,12 +257,14 @@ export class TaxController {
   @Get("reports/pph23-return")
   async pph23Report(@Req() req: Request, @Query("month") month?: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
     return pph23Return(db, ctx.companyId, month);
   }
 
   @Get("reports/pph23-return.csv")
   async pph23ReportCsv(@Req() req: Request, @Res() res: Response, @Query("month") month?: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
     const table = await pph23ReturnCsv(db, ctx.companyId, month);
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
@@ -252,12 +274,14 @@ export class TaxController {
   @Get("reports/pph21-summary")
   async pph21Report(@Req() req: Request, @Query("year") year?: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
     return pph21Summary(db, ctx.companyId, year);
   }
 
   @Get("reports/pph21-summary.csv")
   async pph21ReportCsv(@Req() req: Request, @Res() res: Response, @Query("year") year?: string) {
     const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
     const table = await pph21SummaryCsv(db, ctx.companyId, year);
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);

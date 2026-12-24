@@ -2,7 +2,7 @@ import { Controller, Get, Query, Req, Res } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { buildReportCsv, toCsv } from "./report-csv.js";
 import { getDb } from "../db.js";
-import { authenticate } from "../auth/auth.service.js";
+import { authenticate, requireModulePermission } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
 import {
   agingPayable,
@@ -18,10 +18,12 @@ import {
   salesByCustomer,
 } from "./reports.service.js";
 import { budgetVariance } from "./misc.service.js";
+import { balanceByDimension, profitLossByDimension } from "./dimension-reports.service.js";
 
 async function ctxOf(req: Request) {
   const db = await getDb();
   const ctx = await authenticate(db, req.headers.authorization, header(req, "x-company-id"));
+  await requireModulePermission(db, ctx, "reports");
   return { db, ctx };
 }
 
@@ -119,5 +121,27 @@ export class ReportsController {
   async budgetVariance(@Req() req: Request, @Query("period") period?: string) {
     const { db, ctx } = await ctxOf(req);
     return budgetVariance(db, ctx.companyId, period);
+  }
+
+  @Get("reports/profit-loss-by-dimension")
+  async profitLossByDimension(
+    @Req() req: Request,
+    @Query("dimension") dimension?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return profitLossByDimension(db, ctx.companyId, dimension, from, to);
+  }
+
+  @Get("reports/balance-by-dimension")
+  async balanceByDimension(
+    @Req() req: Request,
+    @Query("dimension") dimension?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return balanceByDimension(db, ctx.companyId, dimension, from, to);
   }
 }
