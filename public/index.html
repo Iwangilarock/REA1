@@ -795,6 +795,15 @@
             <button class="ghost" data-csv="production-summary" data-range="1">Ringkasan Produksi</button>
           </div>
           <p id="csvMsg" class="msg"></p>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Tutup Buku Periode</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Periode<input id="clPeriod" type="month" /></label>
+            <label style="flex:1 1 200px">Memo<input id="clMemo" /></label>
+            <button id="clSave">Tutup Buku</button>
+          </div>
+          <p id="clMsg" class="msg"></p>
+          <table><thead><tr><th>Periode</th><th>Jurnal</th><th class="num">Pendapatan</th><th class="num">Beban</th><th class="num">Laba Bersih</th><th>Memo</th><th></th></tr></thead><tbody id="clBody"></tbody></table>
         </section>
 
         <section id="tab-pengaturan" class="card hidden">
@@ -1089,7 +1098,7 @@
             + `<tr><td colspan="2">Total Liabilitas</td><td class="num"><b>${money(r.liabilities)}</b></td></tr>`
             + `<tr><td colspan="3" style="font-weight:600">EKUITAS</td></tr>` + (r.lines.EQUITY || []).map(line(-1)).join("")
             + `<tr><td colspan="2">Laba Ditahan (berjalan)</td><td class="num">${money(r.retainedEarnings)}</td></tr>`
-            + `<tr><td colspan="2">Total Ekuitas</td><td class="num"><b>${money(r.equity)}</b></td></tr>`
+            + `<tr><td colspan="2">Total Ekuitas</td><td class="num"><b>${money(Number(r.equity) + Number(r.retainedEarnings))}</b></td></tr>`
             + `<tr><td colspan="2"><b>Total Liabilitas + Ekuitas</b></td><td class="num"><b>${money(r.totalLiabilitiesEquity)}</b></td></tr>`;
           setMsg("bsMsg", `Per ${r.asOf} · seimbang: ${r.balanced ? "ya" : "TIDAK"}`, r.balanced ? "ok" : "err");
         } catch (e) { setMsg("bsMsg", e.message, "err"); }
@@ -2497,6 +2506,7 @@
         if (!$("scFrom").value) { $("scFrom").value = today.slice(0, 8) + "01"; $("scTo").value = today; }
         if (!$("bsDate").value) $("bsDate").value = today;
         if (!$("tbAsOf").value) $("tbAsOf").value = today;
+        loadClosings();
         if (!$("setFyMonth").options.length) {
           const names = ["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
           $("setFyMonth").innerHTML = names.map((n, i) => `<option value="${i + 1}">${i + 1} — ${n}</option>`).join("");
@@ -2603,6 +2613,31 @@
           downloadCsv(b.dataset.csv, params, "csvMsg");
         };
       });
+
+      async function loadClosings() {
+        try {
+          const r = await api("/period-closings");
+          const rows = r.rows || [];
+          $("clBody").innerHTML = rows.length ? rows.map((c, i) => `<tr><td>${c.period}</td><td>${c.journalNumber || "-"}</td><td class="num">${money(c.totalRevenue)}</td><td class="num">${money(c.totalExpense)}</td><td class="num">${money(c.netIncome)}</td><td>${c.memo || ""}</td><td>${i === 0 ? `<button class="ghost" onclick="clReopen('${c.id}')">Buka Lagi</button>` : ""}</td></tr>`).join("")
+            : `<tr><td colspan="7">Belum ada periode ditutup</td></tr>`;
+        } catch (e) { setMsg("clMsg", e.message, "err"); }
+      }
+      window.clReopen = async (id) => {
+        if (!confirm("Buka kembali closing terakhir? Jurnal closing akan di-VOID.")) return;
+        try {
+          await api(`/period-closings/${id}`, { method: "DELETE" });
+          setMsg("clMsg", "Closing dibuka kembali", "ok");
+          await loadClosings();
+        } catch (e) { setMsg("clMsg", e.message, "err"); }
+      };
+      $("clSave").onclick = async () => {
+        try {
+          const r = await api("/period-closings", { method: "POST", body: JSON.stringify({ period: $("clPeriod").value, memo: $("clMemo").value }) });
+          setMsg("clMsg", `Periode ${r.period} ditutup · laba bersih ${money(r.netIncome)} → Laba Ditahan`, "ok");
+          $("clMemo").value = "";
+          await loadClosings();
+        } catch (e) { setMsg("clMsg", e.message, "err"); }
+      };
 
       async function loadSettingsTab() {
         if (!$("setFyMonth").options.length) {
