@@ -66,7 +66,7 @@ Di menu-tree: widget upcoming-events, top-expense, sales, recently-transaction, 
 - SmartLink e-Banking / VA / e-Payment — **BELUM** (integrasi pihak ketiga; di luar inti).
 
 ### 6. Penjualan — SEBAGIAN
-- Pelanggan, Kategori Pelanggan — **SEBAGIAN** (pelanggan = nama teks bebas di dokumen; master pelanggan & kategori **BELUM**).
+- Pelanggan, Kategori Pelanggan — **SEBAGIAN** (F19: master `contacts` CUSTOMER/SUPPLIER/BOTH + `master_categories`; dokumen penjualan masih `customerName` teks bebas, belum pakai contactId).
 - Penawaran Penjualan (quotation) — **ADA** (F13: `quotations`, accept/convert ke SO, void).
 - Pesanan Penjualan (SO, dengan DP) — **ADA** (SO; DP kaitan **BELUM**).
 - Pengiriman Pesanan (DO) — **ADA**.
@@ -80,7 +80,7 @@ Di menu-tree: widget upcoming-events, top-expense, sales, recently-transaction, 
 - Checkin, Trade Portal — **BELUM**.
 
 ### 7. Pembelian — SEBAGIAN
-- Pemasok, Kategori Pemasok — **SEBAGIAN** (pemasok = nama teks bebas di dokumen; master pemasok & kategori **BELUM**).
+- Pemasok, Kategori Pemasok — **SEBAGIAN** (F19: master `contacts` type SUPPLIER/BOTH + kategori kind SUPPLIER; dokumen pembelian masih `supplierName` teks).
 - Pesanan Pembelian (PO) — **ADA**.
 - Penerimaan Barang — **ADA**.
 - Uang Muka Pembelian (DP, partial, dari PO, barang, saldo awal) — **SEBAGIAN** (F12: `purchase-down-payments` + `apply` + void; saldo awal & DP dengan barang BELUM).
@@ -91,7 +91,7 @@ Di menu-tree: widget upcoming-events, top-expense, sales, recently-transaction, 
 
 ### 8. Persediaan — SEBAGIAN
 - Barang & Jasa (termasuk jasa, non-persediaan, multi gudang, nomor seri, FIFO/Average, stok minus) — **ADA** (dasar, metode rata-rata; FIFO **BELUM**, nomor seri **BELUM**).
-- Gudang, Satuan Barang, Kategori Barang, Merek Barang — **SEBAGIAN** (gudang ADA F5; satuan = field teks item; kategori barang & merek **BELUM**).
+- Gudang, Satuan Barang, Kategori Barang, Merek Barang — **SEBAGIAN** (F19: `items.categoryId` ke `master_categories` kind ITEM + `items.brand`; gudang F5; satuan teks; CRUD kategori bukan level satuan/merek terpisah).
 - Penyesuaian Persediaan — **ADA** (F5).
 - Permintaan Barang (purchase requisition) — **BELUM** (di menu-tree `purchase-requisition`).
 - Pemindahan Barang (transfer gudang) — **ADA** (F13: `item-transfers` + void, mutasi per gudang; area ini juga dipakai F14 `stock-transfers`? cek route).
