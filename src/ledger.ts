@@ -55,6 +55,7 @@ export interface PostJournalInput {
   source?: string;
   userId?: string | null;
   lines: JournalLineInput[];
+  allowClosed?: boolean;
 }
 
 export interface PostJournalResult {
@@ -76,7 +77,23 @@ export async function nextNumber(
   return `${prefix}-${String(n).padStart(6, "0")}`;
 }
 
+export async function getClosedThroughDate(db: Queryable, companyId: string): Promise<string | null> {
+  const r = await db.query<{ period: string }>(
+    `SELECT max(period) AS period FROM period_closings WHERE company_id = $1`,
+    [companyId],
+  );
+  const period = r.rows[0]?.period;
+  if (!period) return null;
+  const [y, m] = period.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return `${period}-${String(last).padStart(2, "0")}`;
+}
+
 export async function postJournal(db: Queryable, input: PostJournalInput): Promise<PostJournalResult> {
+  if (input.allowClosed !== true) {
+    const closedThrough = await getClosedThroughDate(db, input.companyId);
+    if (closedThrough && input.date <= closedThrough) throw new LedgerError("Period is closed", 409);
+  }
   const lines = input.lines ?? [];
   if (lines.length < 2) throw new LedgerError("Journal requires at least two lines");
 

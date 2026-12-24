@@ -13,6 +13,7 @@ import { ReportsController } from "./reports.controller.js";
 import { TaxController } from "./tax.controller.js";
 import { DownPaymentsController } from "./down-payments.controller.js";
 import { MiscController } from "./misc.controller.js";
+import { PeriodClosingsController } from "./period-closings.controller.js";
 
 @Module({
   controllers: [
@@ -30,6 +31,7 @@ import { MiscController } from "./misc.controller.js";
     TaxController,
     DownPaymentsController,
     MiscController,
+    PeriodClosingsController,
   ],
 })
 export class LedgerModule {}

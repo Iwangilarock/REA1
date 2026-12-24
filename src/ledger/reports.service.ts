@@ -718,6 +718,7 @@ export async function cashFlowIndirect(db: Queryable, companyId: string, fromRaw
        JOIN journals j ON j.id = jl.journal_id AND j.status = 'POSTED'
        JOIN accounts a ON a.id = jl.account_id
       WHERE jl.company_id = $1 AND j.date >= $2 AND j.date <= $3 AND a.type IN ('REVENUE','EXPENSE')
+        AND j.source <> 'CLOSE'
       GROUP BY a.type`,
     [companyId, from, to],
   );
@@ -734,7 +735,8 @@ export async function cashFlowIndirect(db: Queryable, companyId: string, fromRaw
        JOIN journals j ON j.id = jl.journal_id AND j.status = 'POSTED'
        JOIN accounts a ON a.id = jl.account_id
       WHERE jl.company_id = $1 AND j.date >= $2 AND j.date <= $3
-        AND a.type = 'EXPENSE' AND (a.name ILIKE '%penyusutan%' OR a.name ILIKE '%amortisasi%')
+        AND a.type = 'EXPENSE' AND j.source <> 'CLOSE'
+        AND (a.name ILIKE '%penyusutan%' OR a.name ILIKE '%amortisasi%')
       GROUP BY a.id, a.code, a.name
       ORDER BY a.code`,
     [companyId, from, to],
@@ -859,7 +861,7 @@ export async function cogsReport(db: Queryable, companyId: string, fromRaw?: str
        FROM journal_lines jl
        JOIN journals j ON j.id = jl.journal_id AND j.status = 'POSTED'
        JOIN accounts a ON a.id = jl.account_id
-      WHERE jl.company_id = $1 AND a.type = 'EXPENSE'
+      WHERE jl.company_id = $1 AND a.type = 'EXPENSE' AND j.source <> 'CLOSE'
         AND (a.code LIKE '51%' OR a.name ILIKE '%harga pokok penjualan%' OR a.name ILIKE '%hpp%')
         AND j.date >= $2 AND j.date <= $3
       GROUP BY a.id, a.code, a.name
@@ -876,7 +878,7 @@ export async function cogsReport(db: Queryable, companyId: string, fromRaw?: str
        FROM journal_lines jl
        JOIN journals j ON j.id = jl.journal_id AND j.status = 'POSTED'
        JOIN accounts a ON a.id = jl.account_id
-      WHERE jl.company_id = $1 AND a.type = 'REVENUE' AND j.date >= $2 AND j.date <= $3`,
+      WHERE jl.company_id = $1 AND a.type = 'REVENUE' AND j.source <> 'CLOSE' AND j.date >= $2 AND j.date <= $3`,
     [companyId, from, to],
   );
   const revenue = dec(rev.rows[0].c) - dec(rev.rows[0].d);
@@ -979,9 +981,11 @@ async function loadAccountSums(
   companyId: string,
   from?: string,
   to?: string,
+  excludeClose = false,
 ) {
   const params: unknown[] = [companyId];
   const cond = ["jl.company_id = $1"];
+  if (excludeClose) cond.push(`j.source <> 'CLOSE'`);
   if (from) { params.push(from); cond.push(`j.date >= $${params.length}`); }
   if (to) { params.push(to); cond.push(`j.date <= $${params.length}`); }
   const accounts = await db.query<{ id: string; code: string; name: string; type: AccountType; normal: string }>(
@@ -1061,7 +1065,7 @@ export async function balanceSheet(db: Queryable, companyId: string, asOfRaw?: s
 export async function incomeStatement(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
   const from = optDate(fromRaw);
   const to = optDate(toRaw);
-  const { lines } = await loadAccountSums(db, companyId, from, to);
+  const { lines } = await loadAccountSums(db, companyId, from, to, true);
   const revenue = lines
     .filter((l) => l.type === "REVENUE")
     .reduce((acc, l) => acc - dec(l.balance), 0n);

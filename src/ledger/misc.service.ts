@@ -520,7 +520,7 @@ export async function getDashboard(db: Queryable, companyId: string, asOfRaw?: s
        FROM journal_lines jl
        JOIN journals j ON j.id = jl.journal_id AND j.status = 'POSTED'
        JOIN accounts a ON a.id = jl.account_id
-      WHERE jl.company_id = $1 AND j.date >= $2 AND j.date <= $3`,
+      WHERE jl.company_id = $1 AND j.date >= $2 AND j.date <= $3 AND j.source <> 'CLOSE'`,
     [companyId, from, to],
   );
   const revenue = dec(pl.rows[0]?.revenue ?? "0");
