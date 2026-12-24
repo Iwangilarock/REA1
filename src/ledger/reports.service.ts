@@ -1,5 +1,5 @@
 import type { Queryable } from "../db.js";
-import { dec, fmt, LedgerError } from "../ledger.js";
+import { dec, fmt, LedgerError, type AccountType } from "../ledger.js";
 import { divAmount } from "./inventory.service.js";
 
 function isValidDate(s: string | undefined): s is string {
@@ -311,7 +311,7 @@ export async function salesByCustomer(db: Queryable, companyId: string, fromRaw?
   };
 }
 
-function optDate(v: string | undefined): string | undefined {
+export function optDate(v: string | undefined): string | undefined {
   if (v === undefined || v === "") return undefined;
   if (!isValidDate(v)) throw new LedgerError("Invalid date", 400);
   return v;
@@ -970,6 +970,113 @@ export async function grossProfitByItem(db: Queryable, companyId: string, fromRa
       revenue: fmt(tRev),
       cogs: fmt(tCogs),
       grossProfit: fmt(tRev - tCogs),
+    },
+  };
+}
+
+async function loadAccountSums(
+  db: Queryable,
+  companyId: string,
+  from?: string,
+  to?: string,
+) {
+  const params: unknown[] = [companyId];
+  const cond = ["jl.company_id = $1"];
+  if (from) { params.push(from); cond.push(`j.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`j.date <= $${params.length}`); }
+  const accounts = await db.query<{ id: string; code: string; name: string; type: AccountType; normal: string }>(
+    `SELECT id, code, name, type, normal FROM accounts WHERE company_id = $1 ORDER BY code`,
+    [companyId],
+  );
+  const sums = await db.query<{ account_id: string; debit: string; credit: string }>(
+    `SELECT jl.account_id,
+            COALESCE(SUM(jl.debit),0) AS debit,
+            COALESCE(SUM(jl.credit),0) AS credit
+       FROM journal_lines jl
+       JOIN journals j ON j.id = jl.journal_id AND j.status = 'POSTED'
+      WHERE ${cond.join(" AND ")}
+      GROUP BY jl.account_id`,
+    params,
+  );
+  const sumMap = new Map(sums.rows.map((s) => [s.account_id, s]));
+  let totalDebit = 0n;
+  let totalCredit = 0n;
+  const lines = accounts.rows.map((a) => {
+    const s = sumMap.get(a.id);
+    const d = s ? dec(s.debit) : 0n;
+    const c = s ? dec(s.credit) : 0n;
+    const balance = d - c;
+    totalDebit += balance > 0n ? balance : 0n;
+    totalCredit += balance < 0n ? -balance : 0n;
+    return {
+      accountId: a.id,
+      code: a.code,
+      name: a.name,
+      type: a.type,
+      debit: fmt(d),
+      credit: fmt(c),
+      balance: fmt(balance),
+    };
+  });
+  return { lines, totalDebit, totalCredit };
+}
+
+export async function trialBalance(db: Queryable, companyId: string, asOfRaw?: string) {
+  const asOf = optDate(asOfRaw);
+  const { lines, totalDebit, totalCredit } = await loadAccountSums(db, companyId, undefined, asOf);
+  return {
+    asOf: asOf ?? null,
+    lines,
+    totalDebit: fmt(totalDebit),
+    totalCredit: fmt(totalCredit),
+    balanced: totalDebit === totalCredit,
+  };
+}
+
+export async function balanceSheet(db: Queryable, companyId: string, asOfRaw?: string) {
+  const asOf = optDate(asOfRaw);
+  const { lines } = await loadAccountSums(db, companyId, undefined, asOf);
+  const pick = (t: AccountType) => lines.filter((l) => l.type === t);
+  const sumType = (t: AccountType) => pick(t).reduce((acc, l) => acc + dec(l.balance), 0n);
+  const assets = sumType("ASSET");
+  const liabilities = -sumType("LIABILITY");
+  const equity = -sumType("EQUITY");
+  const netIncome = -sumType("REVENUE") - sumType("EXPENSE");
+  return {
+    asOf: asOf ?? null,
+    assets: fmt(assets),
+    liabilities: fmt(liabilities),
+    equity: fmt(equity),
+    retainedEarnings: fmt(netIncome),
+    totalLiabilitiesEquity: fmt(liabilities + equity + netIncome),
+    balanced: assets === liabilities + equity + netIncome,
+    lines: {
+      ASSET: pick("ASSET"),
+      LIABILITY: pick("LIABILITY"),
+      EQUITY: pick("EQUITY"),
+    },
+  };
+}
+
+export async function incomeStatement(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const { lines } = await loadAccountSums(db, companyId, from, to);
+  const revenue = lines
+    .filter((l) => l.type === "REVENUE")
+    .reduce((acc, l) => acc - dec(l.balance), 0n);
+  const expense = lines
+    .filter((l) => l.type === "EXPENSE")
+    .reduce((acc, l) => acc + dec(l.balance), 0n);
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    revenue: fmt(revenue),
+    expense: fmt(expense),
+    netIncome: fmt(revenue - expense),
+    lines: {
+      REVENUE: lines.filter((l) => l.type === "REVENUE"),
+      EXPENSE: lines.filter((l) => l.type === "EXPENSE"),
     },
   };
 }

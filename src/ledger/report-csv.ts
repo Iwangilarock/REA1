@@ -1,0 +1,217 @@
+import type { Queryable } from "../db.js";
+import { LedgerError } from "../ledger.js";
+import {
+  agingReceivable,
+  assetsByLocation,
+  balanceSheet,
+  cashFlow,
+  cashFlowDetail,
+  cashFlowIndirect,
+  cogsReport,
+  grossProfitByItem,
+  incomeStatement,
+  optDate,
+  productionCost,
+  productionSummary,
+  salesByCustomer,
+  trialBalance,
+} from "./reports.service.js";
+
+type Cell = string | number | null | undefined;
+type Table = { filename: string; header: string[]; rows: Cell[][] };
+
+function esc(v: Cell): string {
+  const s = v === null || v === undefined ? "" : String(v);
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+export function toCsv(header: string[], rows: Cell[][]): string {
+  return [header, ...rows].map((r) => r.map(esc).join(",")).join("\r\n") + "\r\n";
+}
+
+function suffix(parts: (string | null | undefined)[]): string {
+  return parts.filter(Boolean).map((p) => `-${p}`).join("");
+}
+
+export async function buildReportCsv(
+  db: Queryable,
+  companyId: string,
+  report: string | undefined,
+  q: { asOf?: string; from?: string; to?: string; itemId?: string },
+): Promise<Table> {
+  const asOf = optDate(q.asOf);
+  const from = optDate(q.from);
+  const to = optDate(q.to);
+  const period = { from, to };
+
+  switch (report) {
+    case "trial-balance": {
+      const r = await trialBalance(db, companyId, q.asOf);
+      return {
+        filename: `trial-balance${suffix([asOf])}.csv`,
+        header: ["Kode Akun", "Nama Akun", "Tipe", "Debit", "Kredit", "Saldo"],
+        rows: r.lines.map((l) => [l.code, l.name, l.type, l.debit, l.credit, l.balance]),
+      };
+    }
+    case "balance-sheet": {
+      const r = await balanceSheet(db, companyId, q.asOf);
+      const rows: Cell[][] = [];
+      for (const [type, lines] of Object.entries(r.lines)) {
+        for (const l of lines) rows.push([type, l.code, l.name, l.balance]);
+      }
+      rows.push(["TOTAL", "", "Aset", r.assets]);
+      rows.push(["TOTAL", "", "Liabilitas", r.liabilities]);
+      rows.push(["TOTAL", "", "Ekuitas", r.equity]);
+      rows.push(["TOTAL", "", "Laba Ditahan", r.retainedEarnings]);
+      rows.push(["TOTAL", "", "Total Liabilitas dan Ekuitas", r.totalLiabilitiesEquity]);
+      return {
+        filename: `balance-sheet${suffix([asOf])}.csv`,
+        header: ["Kelompok", "Kode Akun", "Nama Akun", "Saldo"],
+        rows,
+      };
+    }
+    case "income-statement": {
+      const r = await incomeStatement(db, companyId, q.from, q.to);
+      const rows: Cell[][] = [];
+      for (const [type, lines] of Object.entries(r.lines)) {
+        for (const l of lines) rows.push([type, l.code, l.name, l.balance]);
+      }
+      rows.push(["TOTAL", "", "Pendapatan", r.revenue]);
+      rows.push(["TOTAL", "", "Beban", r.expense]);
+      rows.push(["TOTAL", "", "Laba Bersih", r.netIncome]);
+      return {
+        filename: `income-statement${suffix([from, to])}.csv`,
+        header: ["Kelompok", "Kode Akun", "Nama Akun", "Saldo"],
+        rows,
+      };
+    }
+    case "aging-receivable": {
+      if (!q.asOf) throw new LedgerError("asOf required", 400);
+      const r = await agingReceivable(db, companyId, q.asOf);
+      return {
+        filename: `aging-receivable${suffix([asOf])}.csv`,
+        header: ["Nomor Invoice", "Pelanggan", "Tanggal", "Jatuh Tempo", "Piutang", "Dibayar", "Sisa", "Hari", "Bucket"],
+        rows: r.rows.map((x) => [x.number, x.customer_name, x.date, x.due_date, x.receivable, x.paid, x.outstanding, x.days, x.bucket]),
+      };
+    }
+    case "cash-flow": {
+      const r = await cashFlow(db, companyId, q.from, q.to);
+      if (!from || !to) throw new LedgerError("from required", 400);
+      const rows: Cell[][] = [
+        ["Saldo Awal", r.opening],
+        ["Arus Kas Operasi Masuk", r.operating.in],
+        ["Arus Kas Operasi Keluar", r.operating.out],
+        ["Arus Kas Operasi Bersih", r.operating.net],
+        ["Arus Kas Investasi Masuk", r.investing.in],
+        ["Arus Kas Investasi Keluar", r.investing.out],
+        ["Arus Kas Investasi Bersih", r.investing.net],
+        ["Arus Kas Pendanaan Masuk", r.financing.in],
+        ["Arus Kas Pendanaan Keluar", r.financing.out],
+        ["Arus Kas Pendanaan Bersih", r.financing.net],
+        ["Perubahan Bersih", r.net_change],
+        ["Saldo Akhir", r.closing],
+      ];
+      return {
+        filename: `cash-flow${suffix([from, to])}.csv`,
+        header: ["Komponen", "Jumlah"],
+        rows,
+      };
+    }
+    case "cash-flow-detail": {
+      const r = await cashFlowDetail(db, companyId, q.from, q.to);
+      const rows: Cell[][] = [];
+      for (const cat of ["operating", "investing", "financing"] as const) {
+        const c = r.categories[cat];
+        rows.push([cat, "TOTAL", c.in, c.out, c.net, ""]);
+        for (const i of c.items) rows.push([cat, `${i.accountCode} ${i.accountName}`.trim(), i.in, i.out, i.net, i.journals]);
+      }
+      return {
+        filename: `cash-flow-detail${suffix([from, to])}.csv`,
+        header: ["Kategori", "Akun", "Masuk", "Keluar", "Bersih", "Jumlah Transaksi"],
+        rows,
+      };
+    }
+    case "cash-flow-indirect": {
+      const r = await cashFlowIndirect(db, companyId, q.from, q.to);
+      const rows: Cell[][] = [
+        ["Saldo Awal", r.opening],
+        ["Laba Bersih", r.netProfit],
+        ...r.adjustments.map((a) => [`Penyesuaian: ${a.accountCode} ${a.accountName}`.trim(), a.amount]),
+        ["Total Penyesuaian", r.totalAdjustments],
+        ...r.workingCapital.map((w) => [`Perubahan Modal Kerja: ${w.accountCode} ${w.accountName}`.trim(), w.amount]),
+        ["Total Perubahan Modal Kerja", r.totalWorkingCapital],
+        ["Arus Kas Operasi", r.operatingCash],
+        ["Arus Kas Investasi", r.investing.net],
+        ["Arus Kas Pendanaan", r.financing.net],
+        ["Perubahan Bersih", r.netChange],
+        ["Saldo Akhir", r.closing],
+      ];
+      return {
+        filename: `cash-flow-indirect${suffix([from, to])}.csv`,
+        header: ["Komponen", "Jumlah"],
+        rows,
+      };
+    }
+    case "cogs": {
+      const r = await cogsReport(db, companyId, q.from, q.to);
+      return {
+        filename: `cogs${suffix([from, to])}.csv`,
+        header: ["Komponen", "Jumlah"],
+        rows: [
+          ["Persediaan Awal", r.openingInventory],
+          ["Pembelian", r.purchases],
+          ["Persediaan Akhir", r.closingInventory],
+          ["Harga Pokok Penjualan", r.cogs],
+          ["HPP Formula", r.cogsFormula],
+          ["Penyesuaian", r.adjustments],
+          ["Pendapatan", r.revenue],
+          ["Laba Kotor", r.grossProfit],
+          ["Margin Kotor (%)", r.grossMarginPct],
+          ["Pemakaian Aktual", r.actualUsage],
+        ],
+      };
+    }
+    case "gross-profit-by-item": {
+      const r = await grossProfitByItem(db, companyId, q.from, q.to);
+      return {
+        filename: `gross-profit-by-item${suffix([from, to])}.csv`,
+        header: ["Kode Item", "Nama Item", "Qty Terjual", "Pendapatan", "HPP", "Laba Kotor", "Margin (%)"],
+        rows: r.rows.map((x) => [x.code, x.name, x.qtySold, x.revenue, x.cogs, x.grossProfit, x.grossMarginPct]),
+      };
+    }
+    case "sales-by-customer": {
+      const r = await salesByCustomer(db, companyId, q.from, q.to);
+      return {
+        filename: `sales-by-customer${suffix([from, to])}.csv`,
+        header: ["Pelanggan", "Jumlah Invoice", "Bruto", "Pajak", "Total"],
+        rows: r.rows.map((x) => [x.customer_name, x.invoices, x.gross, x.tax, x.total]),
+      };
+    }
+    case "assets-by-location": {
+      const r = await assetsByLocation(db, companyId);
+      return {
+        filename: `assets-by-location.csv`,
+        header: ["Lokasi", "Jumlah Aset", "Harga Perolehan", "Akumulasi Penyusutan", "Nilai Buku"],
+        rows: r.rows.map((x) => [x.location, x.count, x.cost, x.accumulatedDepreciation, x.bookValue]),
+      };
+    }
+    case "production-cost": {
+      const r = await productionCost(db, companyId, q.from, q.to, q.itemId);
+      return {
+        filename: `production-cost${suffix([from, to])}.csv`,
+        header: ["Nomor WO", "Tanggal", "Status", "Kode Item", "Nama Item", "Qty", "Qty Diterima", "Biaya Material", "Biaya Alokasi", "Total Biaya", "Biaya Satuan", "Qty Jadi", "Selisih"],
+        rows: r.rows.map((x) => [x.number, x.date, x.status, x.itemCode, x.itemName, x.qty, x.receivedQty, x.materialCost, x.allocatedCost, x.totalCost, x.unitCost, x.finishedQty, x.varianceAmount]),
+      };
+    }
+    case "production-summary": {
+      const r = await productionSummary(db, companyId, q.from, q.to);
+      return {
+        filename: `production-summary${suffix([from, to])}.csv`,
+        header: ["Kode Item", "Nama Item", "Jumlah WO", "Qty Rencana", "Qty Produksi", "Total Biaya", "Biaya Satuan"],
+        rows: r.rows.map((x) => [x.code, x.name, x.woCount, x.qtyPlanned, x.qtyProduced, x.totalCost, x.unitCost]),
+      };
+    }
+    default:
+      throw new LedgerError("Unknown report", 400);
+  }
+}

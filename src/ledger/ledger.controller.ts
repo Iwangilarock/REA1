@@ -5,6 +5,11 @@ import { getDb } from "../db.js";
 import { authenticate, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
 import {
+  balanceSheet,
+  incomeStatement,
+  trialBalance,
+} from "./reports.service.js";
+import {
   audit,
   dec,
   fmt,
@@ -329,93 +334,25 @@ export class LedgerController {
   }
 
   @Get("reports/trial-balance")
-  async trialBalance(@Req() req: Request) {
+  async trialBalance(@Req() req: Request, @Query("asOf") asOf?: string) {
     const { db, ctx } = await ctxOf(req);
-    const rows = await db.query<{ id: string; code: string; name: string; type: AccountType; normal: string }>(
-      `SELECT id, code, name, type, normal FROM accounts WHERE company_id = $1 ORDER BY code`,
-      [ctx.companyId],
-    );
-    const sums = await db.query<{ account_id: string; debit: string; credit: string }>(
-      `SELECT jl.account_id,
-              COALESCE(SUM(jl.debit),0) AS debit,
-              COALESCE(SUM(jl.credit),0) AS credit
-         FROM journal_lines jl
-         JOIN journals j ON j.id = jl.journal_id AND j.status = 'POSTED'
-        WHERE jl.company_id = $1
-        GROUP BY jl.account_id`,
-      [ctx.companyId],
-    );
-    const sumMap = new Map(sums.rows.map((s) => [s.account_id, s]));
-    let totalDebit = 0n;
-    let totalCredit = 0n;
-    const lines = rows.rows.map((a) => {
-      const s = sumMap.get(a.id);
-      const d = s ? dec(s.debit) : 0n;
-      const c = s ? dec(s.credit) : 0n;
-      const balance = d - c;
-      totalDebit += balance > 0n ? balance : 0n;
-      totalCredit += balance < 0n ? -balance : 0n;
-      return {
-        accountId: a.id,
-        code: a.code,
-        name: a.name,
-        type: a.type,
-        debit: fmt(d),
-        credit: fmt(c),
-        balance: fmt(balance),
-      };
-    });
-    return {
-      lines,
-      totalDebit: fmt(totalDebit),
-      totalCredit: fmt(totalCredit),
-      balanced: totalDebit === totalCredit,
-    };
+    return trialBalance(db, ctx.companyId, asOf);
   }
 
   @Get("reports/balance-sheet")
-  async balanceSheet(@Req() req: Request) {
+  async balanceSheet(@Req() req: Request, @Query("asOf") asOf?: string) {
     const { db, ctx } = await ctxOf(req);
-    const tb = await this.trialBalance(req);
-    const pick = (t: AccountType) => tb.lines.filter((l) => l.type === t);
-    const sumType = (t: AccountType) =>
-      pick(t).reduce((acc, l) => acc + dec(l.balance), 0n);
-    const assets = sumType("ASSET");
-    const liabilities = -sumType("LIABILITY");
-    const equity = -sumType("EQUITY");
-    const netIncome = -sumType("REVENUE") - sumType("EXPENSE");
-    return {
-      assets: fmt(assets),
-      liabilities: fmt(liabilities),
-      equity: fmt(equity),
-      retainedEarnings: fmt(netIncome),
-      totalLiabilitiesEquity: fmt(liabilities + equity + netIncome),
-      balanced: assets === liabilities + equity + netIncome,
-      lines: {
-        ASSET: pick("ASSET"),
-        LIABILITY: pick("LIABILITY"),
-        EQUITY: pick("EQUITY"),
-      },
-    };
+    return balanceSheet(db, ctx.companyId, asOf);
   }
 
   @Get("reports/income-statement")
-  async incomeStatement(@Req() req: Request) {
-    const tb = await this.trialBalance(req);
-    const revenue = tb.lines
-      .filter((l) => l.type === "REVENUE")
-      .reduce((acc, l) => acc - dec(l.balance), 0n);
-    const expense = tb.lines
-      .filter((l) => l.type === "EXPENSE")
-      .reduce((acc, l) => acc + dec(l.balance), 0n);
-    return {
-      revenue: fmt(revenue),
-      expense: fmt(expense),
-      netIncome: fmt(revenue - expense),
-      lines: {
-        REVENUE: tb.lines.filter((l) => l.type === "REVENUE"),
-        EXPENSE: tb.lines.filter((l) => l.type === "EXPENSE"),
-      },
-    };
+  async incomeStatement(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return incomeStatement(db, ctx.companyId, from, to);
   }
+
 }

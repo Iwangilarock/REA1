@@ -1,5 +1,6 @@
-import { Controller, Get, Query, Req } from "@nestjs/common";
-import type { Request } from "express";
+import { Controller, Get, Query, Req, Res } from "@nestjs/common";
+import type { Request, Response } from "express";
+import { buildReportCsv, toCsv } from "./report-csv.js";
 import { getDb } from "../db.js";
 import { authenticate } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
@@ -95,6 +96,23 @@ export class ReportsController {
   async assetsByLocation(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
     return assetsByLocation(db, ctx.companyId);
+  }
+
+  @Get("reports/export")
+  async export(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("report") report?: string,
+    @Query("asOf") asOf?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("itemId") itemId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await buildReportCsv(db, ctx.companyId, report, { asOf, from, to, itemId });
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
   }
 
   @Get("reports/budget-variance")
