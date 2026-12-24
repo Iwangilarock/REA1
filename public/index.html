@@ -75,6 +75,7 @@
           <button data-tab="valas">Valas &amp; Payout</button>
           <button data-tab="laporan">Laporan</button>
           <button data-tab="pengaturan">Pengaturan</button>
+          <button data-tab="pajak">Pajak &amp; Payroll</button>
         </div>
 
         <section id="tab-coa" class="card">
@@ -668,6 +669,91 @@
           </div>
           <p id="setMsg" class="msg"></p>
         </section>
+
+        <section id="tab-pajak" class="card hidden">
+          <h3 style="font-size:14px;color:var(--mut)">Master Pajak</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Kode<input id="taxCode" /></label>
+            <label>Nama<input id="taxName" /></label>
+            <label>Jenis<select id="taxKind">
+              <option value="PPN_OUT">PPN Keluaran</option>
+              <option value="PPN_IN">PPN Masukan</option>
+              <option value="PPH21">PPh 21</option>
+              <option value="PPH23">PPh 23</option>
+            </select></label>
+            <label>Tarif (%)<input id="taxRate" type="number" step="0.01" /></label>
+            <button id="taxSave">Tambah Pajak</button>
+          </div>
+          <p id="taxMsg" class="msg"></p>
+          <table><thead><tr><th>Kode</th><th>Nama</th><th>Jenis</th><th class="num">Tarif %</th><th>Akun</th><th>Status</th></tr></thead><tbody id="taxBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Serial Faktur Pajak (NSFP)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Prefix<input id="serPrefix" value="FP" /></label>
+            <label>Tahun<input id="serYear" type="number" /></label>
+            <label>Mulai No.<input id="serStart" type="number" /></label>
+            <label>Sampai No.<input id="serEnd" type="number" /></label>
+            <button id="serSave">Tambah Serial</button>
+          </div>
+          <p id="serMsg" class="msg"></p>
+          <table><thead><tr><th>Prefix</th><th>Tahun</th><th class="num">Mulai</th><th class="num">Sampai</th><th class="num">No Berikutnya</th></tr></thead><tbody id="serBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Faktur Pajak</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Tanggal<input id="tiDate" type="date" /></label>
+            <label>Arah<select id="tiDir"><option value="OUT">Keluaran</option><option value="IN">Masukan</option></select></label>
+            <label>Nama Lawan Transaksi<input id="tiPartner" /></label>
+            <label>DPP<input id="tiDpp" type="number" step="0.01" /></label>
+            <label>PPN<input id="tiPpn" type="number" step="0.01" /></label>
+            <button id="tiSave">Terbitkan Faktur Pajak</button>
+          </div>
+          <p id="tiMsg" class="msg"></p>
+          <table><thead><tr><th>No Internal</th><th>Tanggal</th><th>NSFP</th><th>Arah</th><th>Lawan</th><th class="num">DPP</th><th class="num">PPN</th><th>Status</th><th></th></tr></thead><tbody id="tiBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">SPT Masa PPN</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Bulan (YYYY-MM)<input id="vatMonth" placeholder="2026-01" /></label>
+            <button id="vatLoad">Hitung</button>
+          </div>
+          <p id="vatMsg" class="msg"></p>
+          <p id="vatSummary"></p>
+          <h4 style="font-size:13px;color:var(--mut)">PPN Keluaran</h4>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>NSFP</th><th>Lawan</th><th class="num">DPP</th><th class="num">PPN</th></tr></thead><tbody id="vatOutBody"></tbody></table>
+          <h4 style="font-size:13px;color:var(--mut);margin-top:12px">PPN Masukan</h4>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>NSFP</th><th>Lawan</th><th class="num">DPP</th><th class="num">PPN</th></tr></thead><tbody id="vatInBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Karyawan</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Nama<input id="empName" /></label>
+            <label>NPWP<input id="empNpwp" /></label>
+            <label>Jabatan<input id="empPos" /></label>
+            <label>Status PTKP<input id="empPtkp" value="TK/0" /></label>
+            <label>Gaji Pokok<input id="empBase" type="number" step="0.01" /></label>
+            <label>Tunjangan<input id="empAllow" type="number" step="0.01" /></label>
+            <button id="empSave">Tambah Karyawan</button>
+          </div>
+          <p id="empMsg" class="msg"></p>
+          <table><thead><tr><th>Nama</th><th>NPWP</th><th>Jabatan</th><th>PTKP</th><th class="num">Gaji Pokok</th><th class="num">Tunjangan</th><th>Status</th></tr></thead><tbody id="empBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Payroll &amp; PPh 21</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Karyawan<select id="prEmp"></select></label>
+            <label>Tanggal<input id="prDate" type="date" /></label>
+            <label>Periode (YYYY-MM)<input id="prPeriod" placeholder="2026-01" /></label>
+            <label>Rekening Bank<select id="prBank"></select></label>
+            <label>Bruto (opsional)<input id="prGross" type="number" step="0.01" /></label>
+            <label>Tarif PPh21 % (opsional)<input id="prRate" type="number" step="0.01" /></label>
+            <button id="prSave">Proses Payroll</button>
+          </div>
+          <p id="prMsg" class="msg"></p>
+          <div class="row" style="margin-bottom:8px">
+            <label>Filter Periode<input id="prsPeriod" placeholder="2026-01" /></label>
+            <button id="prsLoad">Ringkas Periode</button>
+          </div>
+          <p id="prsMsg" class="msg"></p>
+          <p id="prsSummary"></p>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>Periode</th><th>Karyawan</th><th class="num">Bruto</th><th class="num">PPh 21</th><th class="num">Net</th><th>Bank</th><th>Status</th><th></th></tr></thead><tbody id="prBody"></tbody></table>
+        </section>
       </section>
     </main>
 
@@ -730,7 +816,7 @@
 
       document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => {
         document.querySelectorAll("[data-tab]").forEach((x) => x.classList.toggle("active", x === b));
-        ["coa", "journal", "tb", "ledger", "cash", "pembelian", "penjualan", "persediaan", "manufaktur", "aset", "valas", "laporan", "pengaturan"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
+        ["coa", "journal", "tb", "ledger", "cash", "pembelian", "penjualan", "persediaan", "manufaktur", "aset", "valas", "laporan", "pengaturan", "pajak"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
         if (b.dataset.tab === "tb") loadTrialBalance();
         if (b.dataset.tab === "ledger") loadLedgerAccounts();
         if (b.dataset.tab === "cash") loadCashTab();
@@ -742,6 +828,7 @@
         if (b.dataset.tab === "valas") loadFxTab();
         if (b.dataset.tab === "laporan") loadReportsTab();
         if (b.dataset.tab === "pengaturan") loadSettingsTab();
+        if (b.dataset.tab === "pajak") loadTaxTab();
       });
 
       async function loadAccounts() {
@@ -1822,6 +1909,117 @@
           setMsg("setMsg", "Pengaturan disimpan", "ok");
           await loadSettingsTab();
         } catch (e) { setMsg("setMsg", e.message, "err"); }
+      };
+
+      async function loadTaxTab() {
+        const today = new Date().toISOString().slice(0, 10);
+        if (!$("tiDate").value) $("tiDate").value = today;
+        if (!$("prDate").value) $("prDate").value = today;
+        if (!$("vatMonth").value) $("vatMonth").value = today.slice(0, 7);
+        if (!$("prPeriod").value) $("prPeriod").value = today.slice(0, 7);
+        if (!$("serYear").value) $("serYear").value = today.slice(0, 4);
+        try {
+          const banks = await api("/bank-accounts");
+          cashState.banks = banks.data || [];
+          $("prBank").innerHTML = bankOptions($("prBank").value, true);
+        } catch (e) { setMsg("prMsg", e.message, "err"); }
+        try {
+          const t = await api("/taxes");
+          $("taxBody").innerHTML = (t.data || []).map((x) => `<tr><td>${x.code}</td><td>${x.name}</td><td>${x.kind}</td>
+            <td class="num">${money(x.rate)}</td><td>${x.account_code || ""}</td><td>${x.is_active ? "Aktif" : "Nonaktif"}</td></tr>`).join("");
+        } catch (e) { setMsg("taxMsg", e.message, "err"); }
+        try {
+          const s = await api("/tax-invoice-serials");
+          $("serBody").innerHTML = (s.data || []).map((x) => `<tr><td>${x.prefix}</td><td>${x.year}</td><td class="num">${x.start_no}</td><td class="num">${x.end_no}</td><td class="num">${x.next_no}</td></tr>`).join("");
+        } catch (e) { setMsg("serMsg", e.message, "err"); }
+        try {
+          const r = await api("/tax-invoices");
+          $("tiBody").innerHTML = (r.data || []).map((x) => `<tr><td>${x.number}</td><td>${x.date}</td><td>${x.tax_invoice_no}</td><td>${x.direction}</td><td>${x.partner_name}</td>
+            <td class="num">${money(x.dpp)}</td><td class="num">${money(x.ppn)}</td><td>${x.status}</td>
+            <td>${x.status === "POSTED" ? `<button class="ghost tiVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
+          $("tiBody").querySelectorAll(".tiVoid").forEach((b) => b.onclick = async () => {
+            try { await api(`/tax-invoices/${b.dataset.id}/void`, { method: "POST", body: "{}" }); setMsg("tiMsg", "Faktur pajak dibatalkan", "ok"); await loadTaxTab(); }
+            catch (e2) { setMsg("tiMsg", e2.message, "err"); }
+          });
+        } catch (e) { setMsg("tiMsg", e.message, "err"); }
+        try {
+          const r = await api("/employees");
+          const emps = r.data || [];
+          $("empBody").innerHTML = emps.map((x) => `<tr><td>${x.name}</td><td>${x.npwp || ""}</td><td>${x.position || ""}</td><td>${x.ptkp_status || ""}</td>
+            <td class="num">${money(x.base_salary)}</td><td class="num">${money(x.allowance)}</td><td>${x.is_active ? "Aktif" : "Nonaktif"}</td></tr>`).join("");
+          $("prEmp").innerHTML = `<option value="">— pilih karyawan —</option>` + emps.map((x) => `<option value="${x.id}">${x.name}</option>`).join("");
+        } catch (e) { setMsg("empMsg", e.message, "err"); }
+        try {
+          const r = await api("/payrolls");
+          $("prBody").innerHTML = (r.data || []).map((x) => `<tr><td>${x.number}</td><td>${x.date}</td><td>${x.period}</td><td>${x.employee_name || ""}</td>
+            <td class="num">${money(x.gross)}</td><td class="num">${money(x.pph21)}</td><td class="num">${money(x.net)}</td><td>${x.bank_name || ""}</td><td>${x.status}</td>
+            <td>${x.status === "POSTED" ? `<button class="ghost prVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
+          $("prBody").querySelectorAll(".prVoid").forEach((b) => b.onclick = async () => {
+            try { await api(`/payrolls/${b.dataset.id}/void`, { method: "POST", body: "{}" }); setMsg("prMsg", "Payroll dibatalkan", "ok"); await loadTaxTab(); }
+            catch (e2) { setMsg("prMsg", e2.message, "err"); }
+          });
+        } catch (e) { setMsg("prMsg", e.message, "err"); }
+      }
+      $("taxSave").onclick = async () => {
+        try {
+          const r = await api("/taxes", { method: "POST", body: JSON.stringify({ code: $("taxCode").value, name: $("taxName").value, kind: $("taxKind").value, rate: $("taxRate").value || "0" }) });
+          setMsg("taxMsg", `Pajak ${r.code} tersimpan`, "ok");
+          $("taxCode").value = ""; $("taxName").value = ""; $("taxRate").value = "";
+          await loadTaxTab();
+        } catch (e) { setMsg("taxMsg", e.message, "err"); }
+      };
+      $("serSave").onclick = async () => {
+        try {
+          const r = await api("/tax-invoice-serials", { method: "POST", body: JSON.stringify({ prefix: $("serPrefix").value, year: Number($("serYear").value), startNo: Number($("serStart").value), endNo: Number($("serEnd").value) }) });
+          setMsg("serMsg", `Serial ${r.prefix} ${r.year} tersimpan`, "ok");
+          await loadTaxTab();
+        } catch (e) { setMsg("serMsg", e.message, "err"); }
+      };
+      $("tiSave").onclick = async () => {
+        try {
+          const r = await api("/tax-invoices", { method: "POST", body: JSON.stringify({ date: $("tiDate").value, direction: $("tiDir").value, partnerName: $("tiPartner").value, dpp: $("tiDpp").value || "0", ppn: $("tiPpn").value || "0" }) });
+          setMsg("tiMsg", `${r.number} · NSFP ${r.tax_invoice_no} terbit`, "ok");
+          $("tiPartner").value = ""; $("tiDpp").value = ""; $("tiPpn").value = "";
+          await loadTaxTab();
+        } catch (e) { setMsg("tiMsg", e.message, "err"); }
+      };
+      $("vatLoad").onclick = async () => {
+        try {
+          const r = await api(`/reports/vat-return?month=${$("vatMonth").value}`);
+          $("vatSummary").innerHTML = `Bulan ${r.month} · PPN Keluaran <b>${money(r.output)}</b> · PPN Masukan <b>${money(r.input)}</b> · Kurang/Lebih Bayar <b>${money(r.payable)}</b>`;
+          const row = (x) => `<tr><td>${x.number}</td><td>${x.date}</td><td>${x.tax_invoice_no}</td><td>${x.partner_name}</td><td class="num">${money(x.dpp)}</td><td class="num">${money(x.ppn)}</td></tr>`;
+          $("vatOutBody").innerHTML = (r.detail_out || []).map(row).join("");
+          $("vatInBody").innerHTML = (r.detail_in || []).map(row).join("");
+          setMsg("vatMsg", `SPT Masa PPN ${r.month}: bayar ${money(r.payable)}`, "ok");
+        } catch (e) { setMsg("vatMsg", e.message, "err"); }
+      };
+      $("empSave").onclick = async () => {
+        try {
+          const r = await api("/employees", { method: "POST", body: JSON.stringify({ name: $("empName").value, npwp: $("empNpwp").value, position: $("empPos").value, ptkpStatus: $("empPtkp").value, baseSalary: $("empBase").value || "0", allowance: $("empAllow").value || "0" }) });
+          setMsg("empMsg", `Karyawan ${r.name} tersimpan`, "ok");
+          $("empName").value = ""; $("empNpwp").value = ""; $("empPos").value = ""; $("empBase").value = ""; $("empAllow").value = "";
+          await loadTaxTab();
+        } catch (e) { setMsg("empMsg", e.message, "err"); }
+      };
+      $("prSave").onclick = async () => {
+        try {
+          const body = { employeeId: $("prEmp").value, date: $("prDate").value, period: $("prPeriod").value, bankAccountId: $("prBank").value };
+          if ($("prGross").value) body.gross = $("prGross").value;
+          if ($("prRate").value) body.pph21Rate = $("prRate").value;
+          const r = await api("/payrolls", { method: "POST", body: JSON.stringify(body) });
+          setMsg("prMsg", `${r.number} diposting · bruto ${money(r.gross)} · PPh21 ${money(r.pph21)} · net ${money(r.net)}`, "ok");
+          $("prGross").value = ""; $("prRate").value = "";
+          await loadTaxTab();
+          $("prsLoad").click();
+        } catch (e) { setMsg("prMsg", e.message, "err"); }
+      };
+      $("prsLoad").onclick = async () => {
+        try {
+          const p = $("prsPeriod").value || $("prPeriod").value;
+          const r = await api(`/reports/payroll-summary?period=${p}`);
+          $("prsSummary").innerHTML = `Periode ${r.period} · Bruto <b>${money(r.total_gross)}</b> · PPh 21 <b>${money(r.total_pph21)}</b> · Net <b>${money(r.total_net)}</b>`;
+          setMsg("prsMsg", `${(r.rows || []).length} payroll pada ${r.period}`, "ok");
+        } catch (e) { setMsg("prsMsg", e.message, "err"); }
       };
 
       if (state.token) showApp(null);
