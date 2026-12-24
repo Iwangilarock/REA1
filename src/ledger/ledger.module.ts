@@ -4,8 +4,9 @@ import { CashController } from "./cash.controller.js";
 import { PurchasingController } from "./purchasing.controller.js";
 import { SalesController } from "./sales.controller.js";
 import { InventoryController } from "./inventory.controller.js";
+import { ManufacturingController } from "./manufacturing.controller.js";
 
 @Module({
-  controllers: [LedgerController, CashController, PurchasingController, SalesController, InventoryController],
+  controllers: [LedgerController, CashController, PurchasingController, SalesController, InventoryController, ManufacturingController],
 })
 export class LedgerModule {}
