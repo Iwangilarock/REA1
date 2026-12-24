@@ -1,0 +1,603 @@
+# Riset Pengaturan, Akses, dan Master Pendukung
+
+> Sintesis riset fitur pengaturan (Preferensi, akses, penomoran, master perusahaan, pajak, gaji, proses akhir bulan).
+> Semua uraian ditulis ulang dengan kata-kata sendiri dari tutorial publik; tidak ada teks/aset produk asli yang disalin.
+
+## Catatan sumber
+
+Sumber: `help.accurate.id` — artikel diunduh ke dump lokal `/home/ubuntu/.hermes/cache/scratch/dump/*.txt` (tanggal unduh 2026-12-24).
+
+Dump **tidak memuat URL** artikel (hanya judul, penulis, tanggal publikasi, isi). Jadi rujukan di bawah ditulis sebagai "dump lokal + judul artikel", bukan URL.
+
+| Berkas dump | Judul artikel (verifikasi) | Dipakai untuk |
+|---|---|---|
+| `pref-fitur.txt` | Cara Mengaktifkan dan Mengatur Fitur Sesuai Kebutuhan Bisnis | Preferensi — tab Fitur |
+| `pref-penjualan.txt` | Cara Mengatur Transaksi Penjualan di Accurate Online | Preferensi — tab Penjualan |
+| `pref-pembelian.txt` | Cara Mengatur Transaksi Pembelian di Accurate Online | Preferensi — tab Pembelian |
+| `pref-akun.txt` | Cara Mengatur Akun Penjualan, Pembelian, dan Persediaan di Accurate Online | Preferensi — tab Akun |
+| `pref-pajak.txt` | Cara Mengisi NPWP dan Data Pajak Perusahaan di Accurate Online | Preferensi — tab Pajak |
+| `pref-persetujuan.txt` | Cara Mengaktifkan Persetujuan (Approval) Transaksi di Accurate Online | Preferensi — tab Persetujuan |
+| `pref-lain.txt` | Cara Mengatur Format Angka, Umur Piutang, dan Pengaturan Lainnya di Accurate Online | Preferensi — tab Lain-lain |
+| `pref-atribut.txt` | Cara Menambahkan Kolom atau Informasi Tambahan di Accurate Online | Atribut Tambahan |
+| `akses-grup.txt` | Cara Mengatur Hak Akses Pengguna Berdasarkan Divisi atau Tim | Akses Grup |
+| `akses-anggaran.txt` | Cara Mencegah Operator Membuat Transaksi Melebihi Anggaran | Batas anggaran operator |
+| `pengguna.txt` | Pengguna (halaman indeks kategori) | Pengguna |
+| `pengguna-tambah.txt` | Cara Menambahkan Karyawan Baru ke Accurate Online | Pengguna |
+| `nomor-otomatis.txt` | Cara Membuat Nomor Faktur dan Transaksi Secara Otomatis | Penomoran |
+| `nomor-romawi.txt` | Cara Membuat Nomor Faktur dengan Format Bulan Romawi | Penomoran |
+| `nomor-counter.txt` | Cara Melanjutkan Nomor Transaksi yang Sudah Berjalan | Penomoran |
+| `cetakan.txt` | Cara Membuat Template Invoice, Faktur, dan Transaksi Lainnya | Desain Cetakan |
+| `cabang.txt` | Cara Mengaktifkan dan Menggunakan Fitur Cabang | Cabang |
+| `departemen.txt` | Cara Membuat Departemen dan Proyek untuk Memisahkan Biaya | Departemen & Proyek |
+| `pajak.txt` | Cara Menambahkan Pajak Baru di Accurate Online | Pajak |
+| `syarat.txt` | Apa itu Syarat Pembayaran di Accurate Online? Ini Fungsi dan Manfaatnya! | Syarat Pembayaran |
+| `pengiriman.txt` | Apa itu Fitur Pengiriman di Accurate Online? Ini Fungsi, Manfaatnya, dan Cara Menggunakannya | Pengiriman |
+| `fob.txt` | Apa itu FOB di Accurate Online? Fungsi, Manfaat, dan Cara Kerjanya | FOB |
+| `karyawan.txt` | Cara Menambahkan Data Karyawan untuk Payroll dan PPh 21 | Karyawan |
+| `gaji.txt` | Cara Mencatat Gaji Karyawan hingga Muncul Jurnalnya secara Otomatis | Pencatatan Gaji |
+| `gaji-tunjangan.txt` | Cara Menambahkan Gaji dan Tunjangan Karyawan di Accurate Online | Gaji/Tunjangan |
+| `gaji-pph21.txt` | Cara Menghitung dan Mencatat PPh 21 Karyawan | PPh 21 |
+| `berulang.txt` | Cara Mencatat Biaya Bulanan Secara Otomatis | Transaksi Berulang |
+| `berulang-massal.txt` | Cara Menjalankan Banyak Transaksi Berulang Secara Sekaligus | Transaksi Berulang (massal) |
+| `approval-fungsi.txt` | Apa Fungsi Persetujuan (Approval) di Accurate Online? | Approval |
+| `approval-massal.txt` | Cara Menyetujui Banyak Transaksi Sekaligus | Approval massal |
+| `beban.txt` | Cara Mencatat Biaya atau Pengeluaran Perusahaan | Pencatatan Beban |
+| `beban-akrual.txt` | Cara Mencatat Tagihan yang Belum Dibayar | Pencatatan Beban (akrual) |
+| `akb-bulanan.txt` | Cara Tutup Buku Bulanan dengan Fitur Proses Akhir Bulan | Proses Akhir Bulan |
+| `akb-penyusutan.txt` | Cara Melakukan Penyusutan Aset Tetap di Accurate Online | Penyusutan |
+| `akb-stokminus.txt` | Cara Mencegah Proses Akhir Bulan Gagal Karena Stok Minus | Cegah stok minus |
+| `kat-barang.txt` | Cara Mengelompokkan Barang dengan fitur Kategori Barang | Kategori Barang |
+| `kat-pelanggan.txt` | Cara Mengelompokkan Data Pelanggan agar Lebih Rapi | Kategori Pelanggan |
+| `kat-penjualan.txt` | Cara Membuat Kategori Penjualan untuk Mengatur Harga dan Diskon | Kategori Penjualan |
+| `merek.txt` | Cara Menambahkan Brand Produk Agar Barang Lebih Mudah Dicari | Merek Barang |
+| `vendor-kat.txt` | Page Not Found | **Tidak valid — dibuang** |
+
+Catatan kualitas sumber:
+- `vendor-kat.txt` bukan artikel (halaman 404). Kategori Pemasok tidak punya artikel dump; statusnya disimpulkan dari struktur kode, bukan dari tutorial.
+- Menu-tree menyebut `accurate__company__contact`, `calendar`, `memorize-transaction`, `audit` — tidak termasuk lingkup dokumen ini (tidak ada artikel dump).
+
+Legenda status (dicek ke kode `src/ledger`, `src/auth`, `db/migrations`, `docs/FITUR-ACCURATE.md`):
+- **ADA** — API + tabel + alur inti berjalan.
+- **SEBAGIAN** — ada sebagian field/aturan, sisanya belum.
+- **BELUM** — tidak ada tabel/endpoint terkait.
+
+---
+
+### 1.3 Tab Pembelian
+
+**Tujuan.** Mengatur akun perantara/selisih biaya pembelian dan cara nilai penerimaan barang diperbarui saat faktur datang.
+
+**Data/input.**
+- Faktur pembelian: akun perantara Pembelian Aset, akun selisih biaya pemasok lain, pilihan tanggal jurnal selisih (tanggal tagihan biaya atau tanggal faktur pembelian).
+- Penerimaan barang: diperbarui oleh tagihan / tidak diperbarui / hanya jika tanggal tagihan & penerimaan satu periode; akun selisih pembelian belum tertagih (default HPP).
+- Perintah pembayaran: akun kas penampungan pembayaran sementara.
+
+**Proses.** Saat penerimaan barang (belum ada faktur), stok dinilai pakai harga terima. Ketika faktur masuk, selisih harga masuk ke akun selisih pada tanggal sesuai pilihan.
+
+**Output/jurnal.** Selisih nilai persediaan vs faktur → akun selisih (default HPP). Pembelian aset lewat modul pembelian → akun perantara dulu, lalu ke aset tetap.
+
+**Aturan penting.** Konsisten antara opsi pembaruan nilai dan tanggal jurnal; akun selisih jangan selalu HPP.
+
+**Status.** **BELUM** — tidak ada tabel preferensi pembelian. Modul penerimaan barang & faktur pembelian ada, tetapi selisih nilai/akun selisih belum dikonfigurasi lewat preferensi. *Cek kode* di `purchasing.service.ts`.
+
+---
+
+### 1.4 Tab Akun (akun default transaksi)
+
+**Tujuan.** Menetapkan akun perkiraan yang dipakai otomatis saat transaksi dijurnal, agar tidak perlu pilih akun manual tiap input.
+
+**Data/input.**
+- Barang & Jasa: Persediaan, Penjualan, Retur Penjualan, Diskon Penjualan, Barang Terkirim, Beban Pokok Penjualan, Retur Pembelian, Beban, Pembelian Belum Tertagih.
+- Perusahaan: Ekuitas Saldo Awal, Laba Ditahan, Pajak Penghasilan (PPh badan), Utang PPh 21, Utang Premi Pensiun, Utang Premi Kesehatan.
+- Penjualan/Pembelian: Akun Diskon, Akun Pembulatan (faktur pembelian).
+- Persediaan: Akun Penyesuaian, Selisih Nilai Persediaan (klaim pemasok & klaim pelanggan), Persediaan Klaim, Beban Selisih Stok (stok opname), Akun Pekerjaan dan Selisih Biaya (pekerjaan pesanan).
+
+**Proses.** Pilih akun dari CoA per kolom → Simpan. Transaksi berikutnya mengambil akun dari sini.
+
+**Output/jurnal.** Menentukan akun debit/kredit yang dipakai jurnal otomatis tiap modul.
+
+**Aturan penting.** Semua akun harus sudah ada di CoA; akun default bisa diubah ke akun yang lebih spesifik; salah pilih menggeser seluruh jurnal modul tsb.
+
+**Status.** **BELUM** — tidak ada tabel pemetaan akun default (`company_settings` tidak punya kolom akun). Service saat ini memakai kode akun hardcoded (`accountByCode` di payroll/tax). *Cek kode* per modul.
+
+---
+
+### 1.5 Tab Pajak (profil pajak perusahaan)
+
+**Tujuan.** Menyimpan identitas pajak agar faktur pajak/e-Faktur terisi otomatis.
+
+**Data/input.**
+- Info: nama perusahaan (sesuai dokumen pajak), tanggal pengukuhan PKP, nomor pengukuhan, tipe usaha, NPWP, KLU, NITKU.
+- Alamat pajak terdaftar (kelurahan, kecamatan, kota, kode pos).
+- Alamat dipakai untuk pajak: alamat pajak pelanggan atau alamat faktur penjualan.
+- Referensi e-Faktur: sertakan No. Faktur, sertakan No. PO.
+- **Default DPP 11/12** (untuk tarif PPN 12% pada harga termasuk PPN).
+
+**Proses.** Isi → Simpan → dipakai otomatis di dokumen penjualan/pembelian. Bila DPP 11/12 aktif, dasar pengenaan dihitung 11/12 × nilai termasuk PPN sebelum dipotong tarif.
+
+**Output/jurnal.** Jurnal PPN-Keluaran/Masukan memakai DPP hasil penyesuaian.
+
+**Aturan penting.** Data harus persis seperti SKT/SKP; NPWP tanpa spasi/tanda baca; alamat jangan alamat domisili bila berbeda dengan alamat terdaftar.
+
+**Status.** **SEBAGIAN** — `company_settings.npwp` ada (dan `tax_enabled`, `tax_rate`), belum ada PKP/nomor pengukuhan/KLU/NITKU, pilihan alamat pajak, referensi e-Faktur, maupun DPP 11/12. *Cek kode* bila DPP dihitung di `tax.service.ts` (bukan preferensi).
+
+---
+
+### 1.6 Tab Persetujuan (toggle per jenis transaksi)
+
+**Tujuan.** Menentukan jenis transaksi yang wajib melewati persetujuan sebelum bisa diproses/dicetak.
+
+**Data/input.** Empat kelompok:
+- Penjualan: penawaran, pesanan, pengiriman pesanan, faktur, penerimaan, retur, penyesuaian harga/diskon.
+- Pembelian: pesanan, penerimaan barang, faktur, pembayaran, retur, harga pemasok.
+- Persediaan: permintaan barang, penyesuaian persediaan, pemindahan barang, pekerjaan pesanan, penambahan bahan baku, penyelesaian pesanan, hasil stok opname.
+- Lainnya: Kas & Bank, Buku Besar, Aset Tetap.
+
+**Proses.** Centang transaksi → Simpan → transaksi tsb masuk antrean persetujuan dan baru berpengaruh setelah disetujui.
+
+**Output/jurnal.** Jurnal baru terbentuk setelah transaksi disetujui (transaksi tertahan tidak membentuk jurnal).
+
+**Aturan penting.** Tidak perlu mencentang semua; fokus pada transaksi berisiko (pembayaran, diskon, kas keluar).
+
+**Status.** **BELUM** — tidak ada tabel preferensi persetujuan dan tidak ada mekanisme approval.
+
+---
+
+### 1.7 Tab Lain-lain
+
+**Tujuan.** Mengatur tampilan angka/tanggal, umur piutang-utang, umur persediaan, dasar komisi, dan identitas email pengirim dokumen.
+
+**Data/input.**
+- Format desimal: Indonesia (`9.999,9`) atau Asing (`9,999.9`).
+- Format tanggal: Indonesia (`9 Agu 2023`) atau Asing (`9 Aug 2023`).
+- Umur utang/piutang: rentang umur (mis. 0–30, 31–60) dan dasar hitung: tanggal faktur atau jatuh tempo.
+- Umur persediaan: default 30 hari, bisa diubah.
+- Komisi penjual dihitung: semua faktur atau hanya faktur lunas.
+- Email transaksi: alamat pengirim, nama pengirim, template subjek/isi.
+
+**Proses.** Ubah nilai → Simpan; dipakai di daftar transaksi dan laporan.
+
+**Output/jurnal.** Tidak ada jurnal; hanya format tampilan dan pengelompokan umur di laporan.
+
+**Aturan penting.** Format desimal hanya berlaku di daftar transaksi; dasar umur (faktur vs jatuh tempo) mengubah sebaran kolom umur di laporan umur piutang/utang.
+
+**Status.** **BELUM** — belum ada kolom setting untuk format angka/tanggal, rentang umur, umur persediaan, atau dasar komisi. *Cek kode* di `reports.service.ts` untuk aging (kalau ada, masih hardcoded).
+
+---
+
+### 1.8 Atribut Tambahan
+
+**Tujuan.** Menambah kolom info khusus di form dan cetakan (mis. Warna, Ukuran, No. Seri).
+
+**Data/input.** Maksimum: 15 atribut karakter (teks bebas atau pilihan dropdown), 10 atribut angka, 2 atribut tanggal.
+
+**Proses.** Preferensi → Atribut Tambahan → buat atribut untuk rincian Barang/Jasa/Biaya → aktifkan di Rancangan Formulir (Pengaturan → Rancangan Formulir) → tampilkan di Desain Cetakan via variabel skrip.
+
+**Output/jurnal.** Tidak ada jurnal; nilai tersimpan per baris transaksi dan muncul di cetakan.
+
+**Aturan penting.** Atribut yang tidak dimasukkan ke rancangan formulir tidak tampil di form.
+
+**Status.** **BELUM** — tidak ada tabel `custom_attributes`/rancangan formulir.
+
+---
+
+## 2. Akses Grup
+
+**Tujuan.** Mengelompokkan pengguna operator dan memberi hak akses per modul, serta membatasi jam akses dan anggaran.
+
+**Data/input.**
+- Tab Umum: nama grup, pembatasan waktu akses (ikuti preferensi umum atau jam khusus grup), daftar pengguna anggota.
+- Tab Hak Akses: sekitar 11 kelompok menu utama dengan centang per fitur (dan sub-hak pada tiap kelompok).
+- Tab Target: opsi "Buat Transaksi Melebihi Limit Anggaran".
+
+**Proses.** Pengaturan → Akses Grup → buat grup → isi umum → centang hak akses → Simpan. Anggota grup mendapat akses sesuai centang.
+
+**Output/jurnal.** Tidak ada jurnal. Hak akses tidak berlaku bagi pengguna level Administrator (admin selalu penuh).
+
+**Aturan penting.**
+- Berlaku hanya untuk level Operator.
+- Opsi "Buat Transaksi Melebihi Limit Anggaran" yang tidak dicentang membuat transaksi operator ditolak saat anggaran akun terkait terlampaui.
+- Penamaan grup sebaiknya spesifik (per fungsi/cabang); review berkala.
+
+**Status.** **SEBAGIAN** — `memberships.role` hanya `OWNER/ADMIN/VIEWER`; belum ada tabel grup, hak akses per menu, pembatasan jam, atau pengecekan limit anggaran per pengguna. Tabel `budgets` ada (endpoint `POST/GET/DELETE budgets`), tetapi bukan pembatasan operator. *Cek kode* di `auth` untuk middleware role.
+
+---
+
+## 3. Persetujuan (Approval) Transaksi
+
+**Tujuan.** Menjadi gerbang transaksi penting: transaksi tersimpan sebagai pengajuan, baru diproses setelah disetujui pihak berwenang.
+
+**Data/input.** Jenis transaksi yang diaktifkan (lihat 1.6). Pengajuan berisi data transaksi + pemohon. Keputusan: setujui atau tolak. Tidak ada di dump rincian syarat nilai minimum atau berjenjang — dump hanya membahas toggle, fungsi, dan persetujuan massal; *nilai-min/berjenjang: tidak terdokumentasi di dump*.
+
+**Proses.**
+- Pemohon menyimpan transaksi → status menunggu persetujuan (tercatat siapa, kapan, dokumen apa).
+- Penyetuju membuka menu Persetujuan (Approval) → pilih satu atau beberapa pengajuan → tombol Proses → transaksi tercatat.
+- Transaksi yang butuh approval memunculkan notifikasi.
+
+**Output/jurnal.** Jurnal baru terbentuk saat pengajuan diproses (disetujui).
+
+**Aturan penting.** Transaksi tertahan tidak boleh memengaruhi laporan; semua keputusan tercatat untuk audit; approval massal hanya memproses pengajuan yang dipilih.
+
+**Status.** **BELUM** — tidak ada tabel `approvals`/kolom status approval pada dokumen; tidak ada endpoint.
+
+---
+
+## 4. Pengguna
+
+**Tujuan.** Memberi akses data usaha ke orang lain dengan level dan cakupan yang terkendali.
+
+**Data/input.**
+- Email atau nomor HP pengguna.
+- Level: Administrator (akses penuh, tanpa grup/cabang) atau Operator (terbatas).
+- Untuk Operator: Grup Akses dan Cabang (bila fitur cabang aktif).
+
+**Proses.** Pengaturan → Pengguna → isi email/HP → pilih level → (operator) pilih grup & cabang → Simpan → sistem mengirim undangan; pengguna membuat akun bila belum ada lalu login.
+
+**Output/jurnal.** Tidak ada jurnal.
+
+**Aturan penting.** Hanya Administrator yang bisa menambah pengguna; admin otomatis punya akses semua cabang; email/HP harus aktif.
+
+**Status.** **SEBAGIAN** — `users` + `memberships` (role OWNER/ADMIN/VIEWER) + `sessions` ada; belum ada level Operator dengan grup, penugasan cabang, atau undangan via email/HP. *Cek kode* di `src/auth` untuk alur tambah pengguna.
+
+---
+
+## 5. Penomoran
+
+**Tujuan.** Membuat nomor dokumen otomatis dan konsisten, serta mengatur counter-nya (termasuk melanjutkan nomor dari sistem lama).
+
+**Data/input.**
+- Nama penomoran, tipe transaksi.
+- Tipe reset: tidak reset, harian, bulanan, tahunan.
+- Jumlah digit counter (mis. 5 → `00001`).
+- Komponen: Tahun, Tahun singkat, Bulan, Bulan Romawi, Hari, Counter, teks pemisah.
+- Akses pengguna (semua pengguna atau pengguna tertentu).
+- Tab Counter Per Periode: nilai counter saat ini per periode.
+
+**Proses.**
+- Format disusun dari komponen, contoh `INV/07/25/00001`.
+- Counter naik per dokumen yang memakai penomoran tsb; direset sesuai tipe reset.
+- Melanjutkan nomor: buat satu transaksi → ubah nomor transaksi (counter) di daftar transaksi → Pengaturan → Penomoran → Counter Per Periode → ubah Counter Saat Ini → Simpan → transaksi berikutnya melanjutkan.
+- Penomoran dapat dibatasi ke pengguna tertentu (berguna untuk format per cabang/tim).
+
+**Output/jurnal.** Tidak ada jurnal; nomor melekat ke dokumen dan jurnal terkait.
+
+**Aturan penting.** Sertakan Tahun/Bulan di format bila reset bulanan/tahunan agar tidak bentrok; jumlah digit cukup untuk volume; bulan Romawi dipilih sebagai komponen Bulan (Romawi).
+
+**Status.** **SEBAGIAN** — `nextNumber()` di `src/ledger.ts` menghitung `count(*)` per prefix per company dengan tabel tujuan dan format `PREFIX-000000` (6 digit, nol di depan). Belum ada format komponen/tanggal/romawi, reset per periode, counter manual per periode, akses pengguna, atau konfigurasi per dokumen. Catatan: counter berbasis `count(*)` bisa bentrok/kurang tepat bila ada dokumen dihapus.
+
+---
+
+## 6. Desain Cetakan
+
+**Tujuan.** Kustomisasi tampilan cetak dokumen transaksi (faktur, nota, kwitansi, PO, dll): logo, warna, layout, tanda tangan, QR/barcode, footer.
+
+**Data/input.** Nama desain, tipe desain (jenis dokumen), akses pengguna (semua pengguna atau grup/cabang tertentu), pilihan layout default, lalu elemen visual di editor.
+
+**Proses.** Pengaturan → Desain Cetakan → isi data → Simpan (draft) atau Buka Desainer → tambah/hapus elemen (teks, tabel, gambar, logo), atur posisi, font, ukuran, border, QR/barcode → simpan desain.
+
+**Output/jurnal.** Tidak ada jurnal. Output berupa dokumen cetak; variabel atribut tambahan bisa dipasang sebagai skrip.
+
+**Aturan penting.** Ukuran layout menyesuaikan kertas (A4/F4); buat desain per tipe transaksi utama; simpan backup desain sebelum eksperimen.
+
+**Status.** **BELUM** — tidak ada tabel `print_layouts`, tidak ada editor cetak. *(Menu-tree: `accurate__company__print-layout`.)*
+
+---
+
+## 7. Cabang
+
+**Tujuan.** Mengelola beberapa lokasi dalam satu data usaha: laporan per cabang dan pembatasan akses pengguna per cabang.
+
+**Data/input.** Nama cabang, nomor telepon, alamat; daftar pengguna per cabang.
+
+**Proses.**
+- Fitur add-on: Pengaturan → Accurate Store → cari Multi Branch → Install.
+- Perusahaan → Cabang → tab Cabang isi nama/telepon/alamat → tab Daftar Pengguna atur akses → Simpan.
+- Transaksi: tab Info Lainnya → pilih Cabang.
+
+**Output/jurnal.** Tidak ada jurnal khusus; transaksi berlabel cabang membuat laporan laba/rugi per cabang dapat ditampilkan.
+
+**Aturan penting.** Cabang hanya muncul bila add-on terpasang; admin selalu melihat semua cabang; cabang bisa bermasalah dihapus bila sudah dipakai transaksi/data.
+
+**Status.** **BELUM** — tidak ada tabel `branches`, tidak ada kolom `branch_id` di transaksi.
+
+---
+
+## 8. Departemen & Proyek (Pusat Laba & Biaya)
+
+**Tujuan.** Memisahkan pencatatan biaya per divisi (departemen) atau per kegiatan (proyek) untuk analisis.
+
+**Data/input.**
+- Add-on Cost & Profit Center; Preferensi → Pusat Laba & Biaya → centang Departemen dan Proyek.
+- Departemen: Nama, Keterangan, centang Sub.Dept (bagian dari induk), tab Saldo Awal, tab Daftar Pengguna (akses pengguna).
+- Proyek: Nama, Keterangan, Sub Proyek, Alamat; tab Lain-lain: No. Kontrak, Nama Kontak, Nama Manajer, Tgl mulai, Tgl selesai, % Penyelesaian, Pelanggan; tab Saldo Awal.
+
+**Proses.** Install add-on → aktifkan → Perusahaan → Departemen / Proyek → isi tab → Simpan → digunakan pada transaksi sebagai label pusat laba/biaya.
+
+**Output/jurnal.** Jurnal memuat dimensi departemen/proyek (atau jurnal terpisah), sehingga laporan per departemen/proyek tersedia. Tidak ada jurnal otomatis saat master dibuat.
+
+**Aturan penting.** Saldo Awal boleh kosong; Sub.Dept/Sub Proyek membuat hierarki; akses pengguna per departemen diatur di tab Daftar Pengguna.
+
+**Status.** **BELUM** — tidak ada tabel `departments`/`projects` maupun kolom dimensi di `journal_lines`. `budgets` dipakai untuk anggaran akun, bukan departemen.
+
+---
+
+## 9. Pajak (master)
+
+**Tujuan.** Mendefinisikan tipe pajak beserta tarif dan akun perkiraannya, agar transaksi menghitung pajak otomatis dan laporan pajak (SPT PPN) bisa disusun.
+
+**Data/input.**
+- Tipe pajak (mis. PPN Keluaran, PPN Masukan, PPh 21, PPh 23; dump menyebut PPh 23 akun default disediakan sistem).
+- Nama/kode pajak, tarif, akun perkiraan penjualan dan akun perkiraan pembelian (bisa berbeda per arah).
+
+**Proses.** Perusahaan → Pajak → pilih Tipe Pajak → lengkapi data → isi akun perkiraan penjualan & pembelian → Simpan. Pajak lalu dipilih di baris transaksi atau otomatis dari setting.
+
+**Output/jurnal.** PPN Keluaran: kredit akun PPN-Keluaran saat faktur penjualan; PPN Masukan: debit akun PPN-Masukan saat faktur pembelian. PPh 23: akun utang PPh 23 (diroduksi default sistem). Faktur pajak tercatat terpisah dengan nomor seri.
+
+**Aturan penting.** Akun perkiraan PPh 23 default bisa tidak tersedia → buat akun dulu di CoA. Kode pajak unik per perusahaan. Tarif 0–100%.
+
+**Status.** **SEBAGIAN** — tabel `taxes` (code, name, kind `PPN_OUT/PPN_IN/PPH21/PPH23`, rate, account_id, is_active) + `tax_invoices` + `tax_invoice_serials` + `reports/vat-return` ada; endpoint `taxes` CRUD, faktur pajak (buat/daftar/void), seri nomor. Belum: satu akun per arah (hanya `account_id`), tipe pajak lain (PPNBM, PPh 22/26, PPh final 4(2), bea meterai), akun penjualan/pembelian terpisah di master.
+
+---
+
+## 10. Syarat Pembayaran
+
+**Tujuan.** Menstandarkan jangka waktu pelunasan (tunai, tempo, cicilan) agar jatuh tempo faktur/utang terhitung otomatis dan bisa dipantau.
+
+**Data/input.** Nama syarat, jangka waktu/jatuh tempo (hari) — dump hanya menyebut "jangka waktu atau jatuh tempo". Pemakaian di transaksi lewat tab Info Lainnya → Syarat Pembayaran.
+
+**Proses.** Perusahaan → Syarat Pembayaran → tab Syarat Pembayaran → isi jangka waktu → Simpan → tersedia di dropdown faktur penjualan/pembelian. Tanggal jatuh tempo dihitung dari tanggal transaksi + jumlah hari.
+
+**Output/jurnal.** Tidak ada jurnal sendiri. Jatuh tempo dipakai laporan umur piutang/utang dan pengingat.
+
+**Aturan penting.** Bisa berfungsi untuk piutang pelanggan maupun utang pemasok; daftar tampil lewat ikon tabel di halaman syarat pembayaran.
+
+**Status.** **ADA** — `payment_terms` (migrasi `0014_misc.sql`): `name`, `days`, `is_active`; endpoint `POST/GET/PATCH payment-terms` (F14); `resolveDueDate()` di `src/ledger/terms.ts` menghitung jatuh tempo (`date + days`) dan dipakai faktur jual/beli; dropdown di faktur. Belum: skema cicilan bertahap (hanya satu `days`).
+
+---
+
+## 11. Pengiriman
+
+**Tujuan.** Menyediakan daftar nama pengiriman (ekspedisi/cara kirim) sebagai info tambahan transaksi dan alat pantau pengiriman.
+
+**Data/input.** Nama pengiriman (tab Pengiriman). Dipilih di Faktur Penjualan → tab Info Lainnya → Pengiriman.
+
+**Proses.** Perusahaan → Pengiriman → tab Pengiriman → isi → Simpan → pilih di transaksi.
+
+**Output/jurnal.** Tidak ada jurnal; pengiriman pesanan (DO) tetap membentuk jurnal persediaan/barang terkirim sesuai modul. Dump menyebut pengiriman meng-update stok gudang dan tersedia laporan pengiriman — untuk DO.
+
+**Aturan penting.** Data pengiriman hanya atribut referensi; tidak memengaruhi perhitungan. Ada juga jalur impor data pengiriman dari Excel (judul lanjutan, tidak di dump).
+
+**Status.** **BELUM** — tidak ada tabel `shipments`/`shipping_methods`; `deliveries` adalah dokumen pengiriman pesanan, bukan master nama pengiriman. *Cek kode* untuk kolom `shipping` di faktur (bila ada, masih teks bebas).
+
+---
+
+## 12. FOB
+
+**Tujuan.** Mencantumkan ketentuan FOB (Free On Board) pada transaksi penjualan/pembelian untuk kejelasan titik serah dan tanggung jawab barang.
+
+**Data/input.** Nama FOB. Default tersedia dua: FOB Destination dan FOB Shipping Point; jenis lain ditambah manual.
+
+**Proses.** Perusahaan → FOB → tab Data Baru → nama → Simpan → dipakai di transaksi (tab Info Lainnya → Info Tambahan → FOB), mis. Faktur Pembelian.
+
+**Output/jurnal.** Tidak ada jurnal; atribut referensi pada dokumen.
+
+**Aturan penting.** FOB adalah istilah perdagangan internasional (ICC); fitur ini hanya menandai ketentuan, tidak mengubah perhitungan biaya.
+
+**Status.** **BELUM** — tidak ada tabel `fob_terms` atau kolom FOB di faktur.
+
+---
+
+## 13. Karyawan
+
+**Tujuan.** Master data karyawan sebagai dasar penggajian dan perhitungan/pemotongan PPh 21.
+
+**Data/input.**
+- Tab Karyawan: Nama lengkap, Posisi/Jabatan, No. KTP; centang "Penjual" (salesman) + Login Penjual bila perlu.
+- Tab Alamat.
+- Tab Pajak Penghasilan: centang Dikenakan PPh 21; NPWP; Status Pekerja (mis. Pegawai Tetap); Status PTKP (mis. TK/0); bulan & tahun mulai perhitungan PPh; nominal Penghasilan Sebelumnya dan PPh Sebelumnya.
+- Tab Rekening: Nama Bank, No. Rekening, Atas Nama.
+
+**Proses.** Perusahaan → Karyawan → isi tab → Simpan → karyawan muncul di form Pencatatan Gaji.
+
+**Output/jurnal.** Tidak ada jurnal dari master. Data PTKP/status pekerja dipakai menghitung PPh 21 saat pencatatan gaji.
+
+**Aturan penting.** Penghasilan Sebelumnya/PPh Sebelumnya diisi bila karyawan mulai dihitung di tengah tahun; Status PTKP menentukan tarif TER kategori.
+
+**Status.** **SEBAGIAN** — `employees` (migrasi `0011_tax.sql`): `name`, `npwp`, `position`, `ptkp_status` (default `TK/0`), `base_salary`, `allowance`, `is_active`; endpoint `GET/POST/PUT employees`. Belum: alamat, No. KTP, flag salesman/login penjual, status pekerja, bulan/tahun mulai PPh, penghasilan & PPh sebelumnya, data rekening bank. Catatan: `ptkp_status` disimpan tetapi belum dipakai menghitung PPh (lihat 14).
+
+---
+
+## 14. Gaji/Tunjangan & Pencatatan Gaji
+
+### Tujuan
+- Master **Gaji/Tunjangan**: mendefinisikan komponen penghasilan/potongan beserta akun beban penampungnya.
+- **Pencatatan Gaji**: mencatat beban gaji bulanan per karyawan hingga terbentuk jurnal dan utang yang bisa dilunasi.
+
+### Data/input
+- Master: Nama komponen, Tipe (tetap/tidak tetap), Akun Beban (akun penampung).
+- Pencatatan: tipe pembayaran (Bulanan), bulan, tahun, tanggal, tanggal jatuh tempo, karyawan, rincian gaji (gaji pokok, tunjangan, iuran/potongan), tab Info Lainnya: akun Utang Beban (tipe Liabilitas Jangka Pendek) dan Akun Utang PPh 21, jatuh tempo PPh.
+- PPh 21 (bila aktif di karyawan): dihitung otomatis dari penghasilan bruto; dump memakai tarif TER kategori A 4% untuk bruto Rp 12.500.000 (PP 58/2023) → PPh 21 Rp 500.000, net Rp 12.000.000.
+
+### Proses
+- Master: Perusahaan → Gaji/Tunjangan → Tambah Baru → isi → Simpan. Item default perlu dihubungkan manual ke akun beban.
+- Transaksi: Buku Besar → Pencatatan Gaji → pilih tipe/bulan/tanggal → pilih karyawan → isi rincian → Lanjut → pilih akun utang beban & utang PPh 21 → Simpan.
+- Lihat jurnal: daftar → Lain-lain → Rincian Jurnal.
+
+### Output/jurnal
+- Debit Beban Gaji (dan beban tunjangan) sebesar bruto; kredit Utang Beban/Utang Gaji; kredit Utang PPh 21 sebesar potongan PPh 21. Net = bruto − PPh 21, dibayar lewat Pembayaran kas/bank.
+- Pelunasan di modul Kas & Bank → Pembayaran.
+
+### Aturan penting
+- Semua komponen gaji/tunjangan wajib punya akun beban sebelum tutup bulan; jika kosong, laporan bisa selisih.
+- Akun utang beban harus bertipe liabilitas jangka pendek.
+- Pisahkan tunjangan tetap vs tidak tetap karena berpengaruh ke pajak/potongan.
+
+### Status
+- **Karyawan**: SEBAGIAN (lihat 13).
+- **Gaji/Tunjangan (master)**: **BELUM** — tidak ada tabel `salary_components`.
+- **Pencatatan Gaji (PPh 21)**: **SEBAGIAN** — `payrolls` (number, date, period, employee_id, gross, pph21, net, bank_account_id, journal_id, status) + endpoint `POST/GET payrolls`, `POST payrolls/:id/void`, `GET reports/payroll-summary`. Jurnal terbentuk (beban, utang PPh 21, bank). PPh 21 dihitung **flat**: `pph21 = gross × pph21Rate%` dengan `pph21Rate` dari input (0–100) — **bukan** tarif TER/PTKP; `ptkp_status` dan `allowance` belum dipakai. Belum: master komponen gaji/tunjangan, THR/bonus, penghasilan & PPh sebelumnya, tipe pembayaran selain bulanan, pelunasan gaji via pembayaran (cek kode: apakah ada endpoint pembayaran payroll).
+
+---
+
+## 15. Transaksi Berulang
+
+**Tujuan.** Menyimpan transaksi (mis. pembayaran biaya bulanan) sebagai template berulang per periode, lalu menjalankan/mengeksekusinya sesuai periode.
+
+**Data/input.** Transaksi sumber (mis. Pembayaran: akun kas/bank, tanggal, akun perkiraan) + jadwal berulang (periode, keterangan) diisi lewat Lain-lain → Transaksi Berulang. Daftar transaksi berulang per jenis transaksi; periode mana yang akan dijalankan.
+
+**Proses.**
+- Buat transaksi biasa → Simpan → buka lagi → Lain-lain → Transaksi Berulang → lengkapi → Lanjut → OK.
+- Jalan per periode: Perusahaan → Transaksi Berulang → buka jenis transaksi → pilih periode → Jalankan → diarahkan ke formulir transaksi → Simpan → status berubah jadi "Tereksekusi".
+- Massal: Transaksi Berulang → Jalankan → pilih beberapa transaksi → Lanjut → proses massal; transaksi muncul di modul asal (mis. Pembayaran).
+
+**Output/jurnal.** Jurnal sama seperti transaksi asalnya, dibentuk saat eksekusi.
+
+**Aturan penting.** Hanya dokumen yang tersimpan dengan template berulang yang bisa dijalankan; satu periode dijalankan sekali (status Tereksekusi mencegah dobel).
+
+**Status.** **BELUM** — tidak ada tabel `recurring_transactions`/template, tidak ada endpoint.
+
+---
+
+## 16. Proses Akhir Bulan
+
+**Tujuan.** Menjalankan penyesuaian akhir periode secara otomatis dalam satu proses: penyusutan aset tetap, selisih kurs (revaluasi valas), dan (bila add-on manufaktur aktif) selisih biaya produksi.
+
+**Data/input.** Bulan dan tahun periode; bila ada mata uang asing: pilih mata uang di rincian dan isi **kurs akhir bulan**; keterangan.
+
+**Proses.**
+- Perusahaan → Proses Akhir Bulan → isi bulan/tahun (+kurs) → Lanjutkan → review → Simpan.
+- Jurnal bisa dilihat di Buku Besar → Jurnal Umum (cari "proses akhir bulan") atau tab list → Lain-lain → Jurnal Penyusutan.
+- Penyusutan: bulan/tahun sesuai periode penyusutan; aset yang diperoleh sebelum tanggal mulai data disusutkan pada bulan tanggal mulai data agar akumulasi penyusutan tercatat.
+- Cegah stok minus (opsional): Preferensi → Pembatasan → tab Lainnya → centang "Cegah Proses Akhir Bulan apabila ada barang yang memiliki stok minus" → Simpan. Bila masih ada stok minus, proses ditolak dengan pesan; koreksi dulu (penyesuaian stok, input pembelian yang terlewat, transaksi salah jumlah).
+
+**Output/jurnal.**
+- Penyusutan: debit Beban Penyusutan, kredit Akumulasi Penyusutan.
+- Selisih kurs: jurnal ke akun laba/rugi belum terealisasi (unrealized).
+- Manufaktur: selisih biaya produksi diposting.
+- Semua jurnal otomatis tersimpan di Jurnal Umum periode terkait.
+
+**Aturan penting.**
+- Proses tidak boleh jalan bila ada kuantitas persediaan minus (jika opsi aktif); laporan bisa tidak akurat.
+- Kurs akhir bulan wajib untuk valas.
+- Penyusutan aset pra-migrasi memakai bulan tanggal mulai data.
+- Jurnal proses tidak boleh menghalangi tutup buku; setelah closing periode, transaksi baru di periode itu terkunci.
+
+**Status.** **SEBAGIAN**
+- Tutup buku: **ADA** F17 — `period_closings`, endpoint `GET/POST period-closings`, jurnal `CLOSE` menolkan pendapatan/beban ke akun laba ditahan (3200), kunci periode di `postJournal` (`Period is closed`, 409, kecuali `allowClosed`), reopen hanya closing terakhir (VOID + hapus).
+- Penyusutan: **ADA** tapi terpisah — `POST depreciation-runs`, `GET depreciation-runs`, `POST depreciation-runs/:id/void` (F7), bukan bagian dari satu proses akhir bulan.
+- Selisih kurs: **ADA** sebagai modul terpisah (`fx_revaluations`, `fx_revaluation_lines`) — belum digabung ke satu proses; *cek kode* apakah revaluasi terikat period-closing.
+- Selisih biaya produksi: **BELUM**.
+- Cegah stok minus: **BELUM** (tidak ada centang preferensi/pemeriksaan stok minus saat closing).
+
+---
+
+## 17. Pencatatan Beban (Akrual)
+
+**Tujuan.** Mengakui beban yang sudah terjadi tetapi tagihannya belum dibayar, sehingga tercatat sebagai utang (accrual) dan laporan tetap lengkap.
+
+**Data/input.**
+- Akun Hutang Beban (liabilitas jangka pendek) — dibuat dulu di Buku Besar → Akun Perkiraan.
+- Tanggal pencatatan, akun perkiraan beban yang diakui, nilai beban.
+- Tab Info Lainnya: antara lain tanggal jatuh tempo.
+
+**Proses.**
+- Buku Besar → Pencatatan Beban → pilih akun Hutang Beban → tanggal → pilih akun beban → nilai → Lanjut → isi Info Lainnya → Simpan.
+- Pelunasan: Kas & Bank → Pembayaran (mendebit utang beban, mengkredit kas/bank).
+
+**Output/jurnal.**
+- Saat pencatatan: debit Beban, kredit Utang Beban.
+- Saat dibayar: debit Utang Beban, kredit Kas/Bank.
+
+**Aturan penting.** Akun utang harus liabilitas jangka pendek; beban yang sudah tercatat sebagai utang jangan dicatat lagi sebagai beban langsung saat pembayaran.
+
+**Status.** **BELUM** — tidak ada tabel `expense_accruals` (menu-tree: `accurate__general-ledger__expense-accrual`).
+
+---
+
+## 18. Kategori Pelanggan / Penjualan / Barang
+
+### 18.1 Kategori Pelanggan
+**Tujuan.** Mengelompokkan pelanggan (wilayah, tipe bisnis, loyalitas) untuk filter laporan dan perlakuan khusus.
+**Data/input.** Nama Kategori, centang Kategori Default (otomatis terpilih saat buat pelanggan baru), centang Sub Kategori + pilih kategori induk.
+**Proses.** Penjualan → Kategori Pelanggan → isi nama → (bila sub) pilih induk → Simpan.
+**Output/jurnal.** Tidak ada jurnal; kategori jadi atribut pelanggan dan filter laporan penjualan/dashboard.
+**Aturan penting.** Hierarki dua tingkat (induk → sub, mis. Jabodetabek → Tangerang); hanya satu kategori default.
+**Status.** **BELUM** — tidak ada tabel kategori pelanggan dan `customers` belum punya `category_id` (cek kode).
+
+### 18.2 Kategori Penjualan
+**Tujuan.** Tingkatan harga/diskon per kelompok pelanggan/produk (Grosir, Retail, Member, Distributor, Pelanggan Baru).
+**Data/input.** Nama kategori.
+**Proses.** Penjualan → Kategori Penjualan → isi nama → Simpan → dipilih saat membuat Penyesuaian Harga/Diskon.
+**Output/jurnal.** Tidak ada jurnal; kategori mengikat penyesuaian harga/diskon yang mengubah nilai baris faktur.
+**Aturan penting.** Kategori penjualan tidak berdiri sendiri; baru terpakai lewat Penyesuaian Harga/Diskon.
+**Status.** **BELUM** — tidak ada tabel kategori penjualan/penyesuaian harga.
+
+### 18.3 Kategori Barang
+**Tujuan.** Mengelompokkan barang & jasa untuk pencarian, laporan, dan konsistensi akun.
+**Data/input.** Nama Kategori; Sub Kategori (centang + pilih induk); tab Akun mengikuti default Barang & Jasa di preferensi akun (bisa disesuaikan per kategori).
+**Proses.** Persediaan → Kategori Barang → isi nama → (bila sub) pilih induk → cek tab Akun → Simpan.
+**Output/jurnal.** Tidak ada jurnal; kategori menentukan akun default barang dan filter laporan persediaan/penjualan.
+**Aturan penting.** Hierarki bertingkat; akun kategori diturunkan dari preferensi akun Barang bila tab Akun tidak diubah.
+**Status.** **BELUM** — `items` (code, name, unit, selling_price, cost_method, is_active) tidak punya `category_id`; tidak ada tabel kategori.
+
+---
+
+## 19. Merek Barang
+
+**Tujuan.** Mengelompokkan barang per merek/brand; dipakai sebagai filter di Daftar Barang & Jasa dan Penyesuaian Harga/Diskon.
+**Data/input.** Nama merek.
+**Proses.** Persediaan → Merek Barang → Data Baru → nama → Simpan → merek tersedia di filter Daftar Barang & Jasa dan filter Penyesuaian Harga/Diskon. Barang harus diisi mereknya agar filter bekerja.
+**Output/jurnal.** Tidak ada jurnal; mengubah harga jual/diskon bila dipakai di penyesuaian harga.
+**Aturan penting.** Merek kosong di master barang = tidak akan terkelompok; penulisan merek harus konsisten.
+**Status.** **BELUM** — `items` tidak punya `brand_id`; tidak ada tabel `brands`.
+
+---
+
+## 20. Kategori Pemasok (catatan)
+
+Dump `vendor-kat.txt` adalah halaman "Page Not Found", jadi tidak ada uraian fitur dari sumber. Dari menu-tree: `accurate__vendor__vendor-category` — Kategori Pemasok (master data), kemungkinan analog dengan Kategori Pelanggan (hierarki + default). **BELUM** di kode — tidak ada tabel kategori pemasok; `vendors`/`suppliers` belum punya `category_id` (cek kode).
+
+---
+
+## Tabel ringkasan status
+
+| No | Fitur | Status | Bukti di kode (`src/ledger`, `db/migrations`, `docs/FITUR-ACCURATE.md`) | Catatan |
+|---|---|---|---|---|
+| 1 | Preferensi — umum (`company_settings`) | SEBAGIAN | `0010_settings.sql`; `GET/PUT settings` | alamat, telepon, email, npwp, tahun buku, tax_enabled, tax_rate, footer |
+| 1.1 | Tab Fitur (Perusahaan/Penjualan/Pembelian/Persediaan) | BELUM | — | tidak ada tabel toggle fitur |
+| 1.2 | Preferensi Penjualan (nilai retur, termasuk pajak) | BELUM | — | retur penjualan ada, prefs belum |
+| 1.3 | Preferensi Pembelian (akun selisih, update stok) | BELUM | — | cek `purchasing.service.ts` |
+| 1.4 | Preferensi Akun (akun default) | BELUM | — | service pakai `accountByCode` hardcoded |
+| 1.5 | Preferensi Pajak (NPWP, PKP, DPP 11/12) | SEBAGIAN | `company_settings.npwp`, `tax_enabled`, `tax_rate` | DPP 11/12, KLU, NITKU belum |
+| 1.6 | Preferensi Persetujuan (toggle) | BELUM | — | — |
+| 1.7 | Preferensi Lain-lain (format, umur, komisi, email) | BELUM | — | cek `reports.service.ts` |
+| 1.8 | Atribut Tambahan | BELUM | — | — |
+| 2 | Akses Grup + batas anggaran operator | SEBAGIAN | `memberships.role` OWNER/ADMIN/VIEWER; `budgets` (F?) | tanpa grup, jam akses, limit anggaran per operator |
+| 3 | Approval / Penyetuju transaksi | BELUM | — | — |
+| 4 | Pengguna | SEBAGIAN | `users`, `memberships`, `sessions`, `src/auth` | undangan email/HP & operator+cabang belum |
+| 5 | Penomoran otomatis/fleksibel | SEBAGIAN | `nextNumber()` di `src/ledger.ts` | `PREFIX-000000`, per prefix/company, tanpa komponen/reset/counter per periode |
+| 6 | Desain Cetakan | BELUM | — | — |
+| 7 | Cabang | BELUM | — | — |
+| 8 | Departemen & Proyek | BELUM | — | — |
+| 9 | Pajak — master, tipe, PPh 23 | SEBAGIAN | `0011_tax.sql` `taxes` (PPN_OUT/PPN_IN/PPH21/PPH23), `tax_invoices`, `tax_invoice_serials`; `taxes`, `tax-invoices`, `reports/vat-return` | akun per arah & tipe pajak lain belum |
+| 10 | Syarat Pembayaran | ADA | `0014_misc.sql` `payment_terms`; `POST/GET/PATCH payment-terms`; `resolveDueDate()` `terms.ts` | hanya `days` (tanpa cicilan); F14 |
+| 11 | Pengiriman | BELUM | — | `deliveries` = dokumen DO, bukan master |
+| 12 | FOB | BELUM | — | — |
+| 13 | Karyawan | SEBAGIAN | `employees` (`name`, `npwp`, `position`, `ptkp_status`, `base_salary`, `allowance`) | alamat, KTP, salesman, rekening, mulai PPh belum |
+| 14 | Gaji/Tunjangan (master) | BELUM | — | — |
+| 14 | Pencatatan Gaji + PPh 21 | SEBAGIAN | `payrolls`; `POST/GET payrolls`, `POST payrolls/:id/void`, `reports/payroll-summary`; jurnal otomatis | PPh 21 flat `pph21Rate%`, bukan TER/PTKP |
+| 15 | Transaksi Berulang (per periode + massal) | BELUM | — | — |
+| 16 | Proses Akhir Bulan | SEBAGIAN | `period_closings` + jurnal `CLOSE` (F17); `depreciation-runs` (F7); `fx_revaluations` | belum satu proses terpadu; selisih produksi & cegah stok minus belum |
+| 17 | Pencatatan Beban (akrual) | BELUM | — | — |
+| 18 | Kategori Pelanggan | BELUM | — | — |
+| 18 | Kategori Penjualan | BELUM | — | — |
+| 18 | Kategori Barang | BELUM | — | `items` tanpa `category_id` |
+| 19 | Merek Barang | BELUM | — | `items` tanpa `brand_id` |
+| 20 | Kategori Pemasok | BELUM | — | sumber dump 404; status dari struktur kode |
+
+### Hitungan
+
+- **ADA**: 1 — Syarat Pembayaran.
+- **SEBAGIAN**: 9 — Preferensi umum, Preferensi Pajak, Akses Grup, Pengguna, Penomoran, Pajak, Karyawan, Pencatatan Gaji/PPh 21, Proses Akhir Bulan.
+- **BELUM**: 17 baris sisanya.
+- **Prioritas**: (1) preferensi akun default + toggle fitur, karena akun masih hardcoded; (2) approval + akses grup per menu; (3) penomoran fleksibel; (4) master Cabang/Departemen/Proyek, Kategori, Merek; (5) proses akhir bulan terpadu; (6) Pencatatan Beban, Transaksi Berulang, master Gaji/Tunjangan, PPh 21 TER.
