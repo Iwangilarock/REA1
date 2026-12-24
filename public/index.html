@@ -734,6 +734,26 @@
           </div>
           <p id="scMsg" class="msg"></p>
           <table><thead><tr><th>Pelanggan</th><th class="num">Jml Faktur</th><th class="num">Bruto</th><th class="num">Pajak</th><th class="num">Total</th></tr></thead><tbody id="scBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Arus Kas Rinci &amp; Tidak Langsung (pakai rentang tanggal di atas)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <button id="cfdLoad" class="ghost">Arus Kas Rinci (per bank &amp; kategori)</button>
+            <button id="cfiLoad" class="ghost">Arus Kas Metode Tidak Langsung</button>
+          </div>
+          <p id="cfdMsg" class="msg"></p>
+          <table><thead><tr><th>Bank</th><th class="num">Saldo Awal</th><th class="num">Masuk</th><th class="num">Keluar</th><th class="num">Net</th><th class="num">Saldo Akhir</th></tr></thead><tbody id="cfdBankBody"></tbody></table>
+          <div id="cfdCats"></div>
+          <p id="cfiMsg" class="msg"></p>
+          <table id="cfiWrap" class="hidden"><thead><tr><th>Komponen</th><th class="num">Nilai</th></tr></thead><tbody id="cfiBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Laporan HPP (COGS)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <button id="cogsLoad" class="ghost">Tampilkan HPP</button>
+            <button id="gpiLoad" class="ghost">Laba Kotor per Barang</button>
+          </div>
+          <p id="cogsMsg" class="msg"></p>
+          <table><thead><tr><th>Komponen</th><th class="num">Nilai</th></tr></thead><tbody id="cogsBody"></tbody></table>
+          <table id="gpiWrap" class="hidden" style="margin-top:8px"><thead><tr><th>Barang</th><th class="num">Qty Jual</th><th class="num">Pendapatan</th><th class="num">HPP</th><th class="num">Laba Kotor</th><th class="num">Margin %</th></tr></thead><tbody id="gpiBody"></tbody></table>
         </section>
 
         <section id="tab-pengaturan" class="card hidden">
@@ -2413,6 +2433,62 @@
             + `<tr><td><b>Grand Total</b></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"><b>${money(r.grand_total)}</b></td></tr>`;
           setMsg("scMsg", `${r.from} s/d ${r.to}`, "ok");
         } catch (e) { setMsg("scMsg", e.message, "err"); }
+      };
+      $("cfdLoad").onclick = async () => {
+        try {
+          const r = await api(`/reports/cash-flow-detail?from=${$("cfFrom").value}&to=${$("cfTo").value}`);
+          $("cfdBankBody").innerHTML = (r.accounts || []).map((x) => `<tr><td>${x.accountCode} ${x.accountName}${x.name && x.name !== x.accountName ? " — " + x.name : ""}</td><td class="num">${money(x.opening)}</td><td class="num">${money(x.in)}</td><td class="num">${money(x.out)}</td><td class="num">${money(x.net)}</td><td class="num">${money(x.closing)}</td></tr>`).join("")
+            + `<tr style="font-weight:600"><td>Saldo Awal / Net / Saldo Akhir</td><td class="num">${money(r.opening)}</td><td></td><td></td><td class="num">${money(r.netChange)}</td><td class="num">${money(r.closing)}</td></tr>`;
+          const cat = (label, c) => `<h4 style="font-size:13px;margin:10px 0 4px">${label} · Masuk ${money(c.in)} · Keluar ${money(c.out)} · Net ${money(c.net)}</h4>
+            <table><thead><tr><th>Akun Lawan</th><th class="num">Masuk</th><th class="num">Keluar</th><th class="num">Net</th><th class="num">Jml Jurnal</th></tr></thead><tbody>`
+            + ((c.items || []).length ? c.items.map((i) => `<tr><td>${i.accountCode === "MULTI" ? "Multi akun" : i.accountCode + " " + i.accountName}</td><td class="num">${money(i.in)}</td><td class="num">${money(i.out)}</td><td class="num">${money(i.net)}</td><td class="num">${i.journals}</td></tr>`).join("") : `<tr><td colspan="5">—</td></tr>`)
+            + `</tbody></table>`;
+          $("cfdCats").innerHTML = cat("Operasi", r.categories.operating) + cat("Investasi", r.categories.investing) + cat("Pendanaan", r.categories.financing);
+          setMsg("cfdMsg", `${r.from} s/d ${r.to} · perubahan bersih ${money(r.netChange)}`, "ok");
+        } catch (e) { setMsg("cfdMsg", e.message, "err"); }
+      };
+      $("cfiLoad").onclick = async () => {
+        try {
+          const r = await api(`/reports/cash-flow-indirect?from=${$("cfFrom").value}&to=${$("cfTo").value}`);
+          const row = (l, v) => `<tr><td>${l}</td><td class="num">${money(v)}</td></tr>`;
+          $("cfiWrap").classList.remove("hidden");
+          $("cfiBody").innerHTML = row("<b>Laba Bersih</b>", r.netProfit)
+            + `<tr><td colspan="2" style="color:var(--mut)">Penyesuaian non-kas</td></tr>`
+            + (r.adjustments || []).map((a) => row("&nbsp;&nbsp;" + a.accountCode + " " + a.accountName, a.amount)).join("")
+            + row('<span style="color:var(--mut)">Total Penyesuaian</span>', r.totalAdjustments)
+            + `<tr><td colspan="2" style="color:var(--mut)">Perubahan Modal Kerja</td></tr>`
+            + (r.workingCapital || []).map((w) => row("&nbsp;&nbsp;" + w.accountCode + " " + w.accountName, w.amount)).join("")
+            + row('<span style="color:var(--mut)">Total Perubahan Modal Kerja</span>', r.totalWorkingCapital)
+            + row("<b>Arus Kas Operasi</b>", r.operatingCash)
+            + row("Arus Kas Investasi (net)", r.investing.net)
+            + row("Arus Kas Pendanaan (net)", r.financing.net)
+            + row("<b>Perubahan Kas Bersih</b>", r.netChangeCheck)
+            + row("Cek vs metode langsung", r.netChange)
+            + row("Saldo Awal", r.opening) + row("Saldo Akhir", r.closing);
+          setMsg("cfiMsg", `${r.from} s/d ${r.to}`, "ok");
+        } catch (e) { setMsg("cfiMsg", e.message, "err"); }
+      };
+      $("cogsLoad").onclick = async () => {
+        try {
+          const r = await api(`/reports/cogs?from=${$("cfFrom").value}&to=${$("cfTo").value}`);
+          const row = (l, v) => `<tr><td>${l}</td><td class="num">${money(v)}</td></tr>`;
+          $("gpiWrap").classList.add("hidden");
+          $("cogsBody").innerHTML = row("Persediaan Awal", r.openingInventory) + row("Pembelian / Penambahan Persediaan", r.purchases)
+            + row("Persediaan Akhir", r.closingInventory) + row("<b>HPP (formula: awal + pembelian − akhir)</b>", r.cogsFormula)
+            + row("HPP (akun beban pokok penjualan)", r.cogs) + row("Selisih / penyesuaian", r.adjustments)
+            + row("Pendapatan", r.revenue) + row("<b>Laba Kotor</b>", r.grossProfit)
+            + `<tr><td>Margin Kotor (%)</td><td class="num">${r.grossMarginPct ?? "-"}</td></tr>`;
+          setMsg("cogsMsg", `${r.from} s/d ${r.to}`, "ok");
+        } catch (e) { setMsg("cogsMsg", e.message, "err"); }
+      };
+      $("gpiLoad").onclick = async () => {
+        try {
+          const r = await api(`/reports/gross-profit-by-item?from=${$("cfFrom").value}&to=${$("cfTo").value}`);
+          $("cogsBody").innerHTML = ""; $("gpiWrap").classList.remove("hidden");
+          $("gpiBody").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.code} · ${x.name}</td><td class="num">${money(x.qtySold)}</td><td class="num">${money(x.revenue)}</td><td class="num">${money(x.cogs)}</td><td class="num">${money(x.grossProfit)}</td><td class="num">${x.grossMarginPct ?? "-"}</td></tr>`).join("")
+            + `<tr style="font-weight:600"><td>Total</td><td class="num">${money(r.totals.qtySold)}</td><td class="num">${money(r.totals.revenue)}</td><td class="num">${money(r.totals.cogs)}</td><td class="num">${money(r.totals.grossProfit)}</td><td></td></tr>`;
+          setMsg("cogsMsg", `${r.rows.length} barang · ${r.from} s/d ${r.to}`, "ok");
+        } catch (e) { setMsg("cogsMsg", e.message, "err"); }
       };
       async function loadSettingsTab() {
         if (!$("setFyMonth").options.length) {
