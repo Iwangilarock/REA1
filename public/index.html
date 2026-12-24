@@ -77,6 +77,7 @@
           <button data-tab="pengaturan">Pengaturan</button>
           <button data-tab="pajak">Pajak &amp; Payroll</button>
           <button data-tab="dp">DP &amp; Retur</button>
+          <button data-tab="lain">Lain-lain</button>
         </div>
 
         <section id="tab-coa" class="card">
@@ -886,6 +887,66 @@
       </section>
     </main>
 
+        <section id="tab-lain" class="card hidden">
+          <h3 style="font-size:14px;color:var(--mut)">Dashboard</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Per Tanggal<input id="dashDate" type="date" /></label>
+            <button id="dashLoad" class="ghost">Muat Dashboard</button>
+          </div>
+          <p id="dashMsg" class="msg"></p>
+          <div id="dashBody" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px"></div>
+          <table><thead><tr><th>No Jurnal</th><th>Tanggal</th><th>Memo</th><th class="num">Total</th></tr></thead><tbody id="dashJournals"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Syarat Pembayaran</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Nama<input id="ptName" placeholder="NET 30" /></label>
+            <label>Hari<input id="ptDays" type="number" min="0" value="30" /></label>
+            <button id="ptSave">Tambah</button>
+          </div>
+          <p id="ptMsg" class="msg"></p>
+          <table><thead><tr><th>Nama</th><th class="num">Hari</th><th>Status</th></tr></thead><tbody id="ptBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Penawaran Penjualan (Quotation)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Tanggal<input id="qtDate" type="date" /></label>
+            <label>Berlaku s/d<input id="qtValid" type="date" /></label>
+            <label>Pelanggan<input id="qtCust" placeholder="Nama pelanggan" /></label>
+            <label>PPn<input id="qtTax" type="number" step="0.01" value="0" /></label>
+            <label>Memo<input id="qtMemo" /></label>
+          </div>
+          <label>Baris (satu per baris: deskripsi | qty | harga)</label>
+          <textarea id="qtLines" rows="3" placeholder="Pompa hidrolik | 2 | 1500000"></textarea>
+          <div class="row" style="margin:8px 0"><button id="qtSave">Buat Penawaran (DRAFT)</button></div>
+          <p id="qtMsg" class="msg"></p>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>Pelanggan</th><th class="num">Total</th><th>Status</th><th></th></tr></thead><tbody id="qtBody"></tbody></table>
+          <div id="qtDetail" class="hidden" style="margin-top:10px">
+            <p id="qtDetailTitle" style="font-weight:600"></p>
+            <table><thead><tr><th>Deskripsi</th><th class="num">Qty</th><th class="num">Harga</th><th class="num">Jumlah</th></tr></thead><tbody id="qtLinesBody"></tbody></table>
+          </div>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Anggaran (Budget)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Akun Beban<select id="bdAcc"></select></label>
+            <label>Periode (YYYY-MM)<input id="bdPeriod" placeholder="2026-01" style="width:110px" /></label>
+            <label>Anggaran<input id="bdAmount" type="number" step="0.01" value="0" /></label>
+            <label>Memo<input id="bdMemo" /></label>
+            <button id="bdSave">Simpan</button>
+            <button id="bdVariance" class="ghost">Monitor Anggaran</button>
+          </div>
+          <p id="bdMsg" class="msg"></p>
+          <table><thead><tr><th>Akun</th><th>Periode</th><th class="num">Anggaran</th><th>Memo</th><th></th></tr></thead><tbody id="bdBody"></tbody></table>
+          <table style="margin-top:8px"><thead><tr><th>Akun</th><th class="num">Anggaran</th><th class="num">Realisasi</th><th class="num">Selisih</th><th class="num">%</th><th>Status</th></tr></thead><tbody id="bdVarBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Log Aktivitas</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Entity<input id="alEntity" placeholder="sales_invoice" /></label>
+            <label>Limit<input id="alLimit" type="number" value="50" style="width:80px" /></label>
+            <button id="alLoad" class="ghost">Muat Log</button>
+          </div>
+          <p id="alMsg" class="msg"></p>
+          <table><thead><tr><th>Waktu</th><th>User</th><th>Aksi</th><th>Entity</th><th>Detail</th></tr></thead><tbody id="alBody"></tbody></table>
+        </section>
+
     <script>
       const state = { token: localStorage.getItem("token") || "", companies: [], companyId: localStorage.getItem("companyId") || "", accounts: [] };
       const $ = (id) => document.getElementById(id);
@@ -945,7 +1006,7 @@
 
       document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => {
         document.querySelectorAll("[data-tab]").forEach((x) => x.classList.toggle("active", x === b));
-        ["coa", "journal", "tb", "ledger", "cash", "pembelian", "penjualan", "persediaan", "manufaktur", "aset", "valas", "laporan", "pengaturan", "pajak", "dp"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
+        ["coa", "journal", "tb", "ledger", "cash", "pembelian", "penjualan", "persediaan", "manufaktur", "aset", "valas", "laporan", "pengaturan", "pajak", "dp", "lain"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
         if (b.dataset.tab === "tb") loadTrialBalance();
         if (b.dataset.tab === "ledger") loadLedgerAccounts();
         if (b.dataset.tab === "cash") loadCashTab();
@@ -959,7 +1020,117 @@
         if (b.dataset.tab === "pengaturan") loadSettingsTab();
         if (b.dataset.tab === "pajak") loadTaxTab();
         if (b.dataset.tab === "dp") loadDpTab();
+        if (b.dataset.tab === "lain") loadMiscTab();
       });
+
+      // ---------------------------------------------- Lain-lain (F13)
+      let miscCoa = [];
+      async function loadMiscTab() {
+        if (!$("dashDate").value) $("dashDate").value = todayStr();
+        if (!$("qtDate").value) $("qtDate").value = todayStr();
+        if (!$("bdPeriod").value) $("bdPeriod").value = todayStr().slice(0, 7);
+        try {
+          const r = await api("/accounts");
+          miscCoa = (r.data || r).filter((a) => a.type === "EXPENSE" || String(a.code).startsWith("5") || String(a.code).startsWith("6"));
+          const v = $("bdAcc").value;
+          $("bdAcc").innerHTML = miscCoa.map((a) => `<option value="${a.id}">${a.code} · ${a.name}</option>`).join("");
+          if (v) $("bdAcc").value = v;
+        } catch (e) { setMsg("bdMsg", e.message, "err"); }
+        await Promise.all([loadTerms(), loadQuotes(), loadBudgets(),
+          api("/audit-logs?limit=" + ($("alLimit").value || 50)).then(renderAudit).catch((e) => setMsg("alMsg", e.message, "err"))]);
+      }
+      async function loadDashboard() {
+        try {
+          const d = await api("/dashboard?asOf=" + encodeURIComponent($("dashDate").value));
+          const card = (t, v) => `<div style="border:1px solid var(--line);border-radius:8px;padding:10px"><div style="font-size:11px;color:var(--mut)">${t}</div><div style="font-weight:600">${v}</div></div>`;
+          $("dashBody").innerHTML = [
+            card("Kas & Bank", money(d.cash.bankTotal)), card("Piutang", `${money(d.receivable.total)} · ${d.receivable.count} inv`),
+            card("Utang", `${money(d.payable.total)} · ${d.payable.count} inv`), card(`Pendapatan ${d.month.period}`, money(d.month.revenue)),
+            card("Beban", money(d.month.expense)), card("Laba Bersih", money(d.month.netProfit)),
+            card("Nilai Persediaan", money(d.stockValue)), card("Stok Menipis", String(d.lowStockCount)),
+          ].join("") + (d.cash.accounts || []).map((a) => card("Bank: " + a.name, money(a.balance))).join("");
+          $("dashJournals").innerHTML = (d.recentJournals || []).map((j) => `<tr><td>${j.number}</td><td>${j.date}</td><td>${j.memo || ""}</td><td class="num">${money(j.total)}</td></tr>`).join("");
+          setMsg("dashMsg", "Per " + d.asOf, "ok");
+        } catch (e) { setMsg("dashMsg", e.message, "err"); }
+      }
+      async function loadTerms() {
+        const r = await api("/payment-terms");
+        $("ptBody").innerHTML = (r.data || []).map((t) => `<tr><td>${t.name}</td><td class="num">${t.days}</td><td>${t.isActive === false || t.is_active === false ? "Nonaktif" : "Aktif"}</td></tr>`).join("");
+      }
+      async function loadQuotes() {
+        const r = await api("/quotations");
+        $("qtBody").innerHTML = (r.data || []).map((q) => `<tr><td>${q.number}</td><td>${String(q.date).slice(0,10)}</td><td>${q.customer_name || ""}</td>
+          <td class="num">${money(q.total)}</td><td>${q.status}</td><td>
+          <button class="ghost qtOpen" data-id="${q.id}">Detail</button>
+          ${q.status === "DRAFT" ? `<button class="ghost qtAccept" data-id="${q.id}">Terima</button><button class="ghost qtVoid" data-id="${q.id}">Void</button>` : ""}
+          ${q.status === "ACCEPTED" ? `<button class="ghost qtConvert" data-id="${q.id}">Jadi SO</button>` : ""}
+          </td></tr>`).join("");
+        $("qtBody").querySelectorAll(".qtOpen").forEach((b) => b.onclick = async () => {
+          try {
+            const q = await api(`/quotations/${b.dataset.id}`);
+            $("qtDetail").classList.remove("hidden");
+            $("qtDetailTitle").textContent = `${q.number} · ${q.customerName || ""} · ${q.status} · total ${money(q.total)} (PPn ${money(q.taxAmount)})`;
+            $("qtLinesBody").innerHTML = (q.lines || []).map((l) => `<tr><td>${l.description || ""}</td><td class="num">${money(l.qty)}</td><td class="num">${money(l.unitPrice ?? l.unit_price)}</td><td class="num">${money(l.amount)}</td></tr>`).join("");
+          } catch (e) { setMsg("qtMsg", e.message, "err"); }
+        });
+        $("qtBody").querySelectorAll(".qtAccept").forEach((b) => b.onclick = async () => {
+          try { await api(`/quotations/${b.dataset.id}/accept`, { method: "POST", body: "{}" }); setMsg("qtMsg", "Penawaran diterima", "ok"); await loadQuotes(); } catch (e) { setMsg("qtMsg", e.message, "err"); }
+        });
+        $("qtBody").querySelectorAll(".qtVoid").forEach((b) => b.onclick = async () => {
+          try { await api(`/quotations/${b.dataset.id}/void`, { method: "POST", body: "{}" }); setMsg("qtMsg", "Penawaran di-void", "ok"); await loadQuotes(); } catch (e) { setMsg("qtMsg", e.message, "err"); }
+        });
+        $("qtBody").querySelectorAll(".qtConvert").forEach((b) => b.onclick = async () => {
+          try { const r = await api(`/quotations/${b.dataset.id}/convert`, { method: "POST", body: "{}" }); setMsg("qtMsg", `Jadi pesanan ${r.salesOrderNumber} (DRAFT)`, "ok"); await loadQuotes(); } catch (e) { setMsg("qtMsg", e.message, "err"); }
+        });
+      }
+      async function loadBudgets() {
+        const q = $("bdPeriod").value ? "?period=" + encodeURIComponent($("bdPeriod").value) : "";
+        const r = await api("/budgets" + q);
+        $("bdBody").innerHTML = (r.data || []).map((b) => `<tr><td>${b.accountCode} · ${b.accountName}</td><td>${b.period}</td><td class="num">${money(b.amount)}</td><td>${b.memo || ""}</td>
+          <td><button class="ghost bdDel" data-id="${b.id}">Hapus</button></td></tr>`).join("");
+        $("bdBody").querySelectorAll(".bdDel").forEach((b) => b.onclick = async () => {
+          try { await api(`/budgets/${b.dataset.id}`, { method: "DELETE" }); setMsg("bdMsg", "Anggaran dihapus", "ok"); await loadBudgets(); } catch (e) { setMsg("bdMsg", e.message, "err"); }
+        });
+      }
+      function renderAudit(r) {
+        $("alBody").innerHTML = (r.data || []).map((a) => `<tr><td>${String(a.createdAt).slice(0,19).replace("T"," ")}</td><td>${a.userEmail || ""}</td><td>${a.action}</td><td>${a.entity}</td><td>${a.detail ? JSON.stringify(a.detail).slice(0,120) : ""}</td></tr>`).join("");
+        setMsg("alMsg", `${r.total ?? (r.data || []).length} entri`, "ok");
+      }
+      $("dashLoad").onclick = loadDashboard;
+      $("ptSave").onclick = async () => {
+        try { await api("/payment-terms", { method: "POST", body: JSON.stringify({ name: $("ptName").value, days: $("ptDays").value }) }); setMsg("ptMsg", "Syarat pembayaran ditambah", "ok"); $("ptName").value = ""; await loadTerms(); }
+        catch (e) { setMsg("ptMsg", e.message, "err"); }
+      };
+      $("qtSave").onclick = async () => {
+        try {
+          const lines = $("qtLines").value.split("\n").map((x) => x.trim()).filter(Boolean).map((x) => {
+            const [description, qty, unitPrice] = x.split("|").map((y) => y.trim());
+            return { description, qty, unitPrice };
+          });
+          if (!lines.length) throw new Error("Minimal satu baris");
+          const r = await api("/quotations", { method: "POST", body: JSON.stringify({ date: $("qtDate").value, validUntil: $("qtValid").value || undefined, customerName: $("qtCust").value, memo: $("qtMemo").value, taxAmount: $("qtTax").value || "0", lines }) });
+          setMsg("qtMsg", `${r.number} total ${money(r.total)}`, "ok"); $("qtLines").value = ""; await loadQuotes();
+        } catch (e) { setMsg("qtMsg", e.message, "err"); }
+      };
+      $("bdSave").onclick = async () => {
+        try {
+          const r = await api("/budgets", { method: "POST", body: JSON.stringify({ accountId: $("bdAcc").value, period: $("bdPeriod").value, amount: $("bdAmount").value || "0", memo: $("bdMemo").value }) });
+          setMsg("bdMsg", `Anggaran ${r.accountCode} ${r.period} ${money(r.amount)}`, "ok"); await loadBudgets();
+        } catch (e) { setMsg("bdMsg", e.message, "err"); }
+      };
+      $("bdVariance").onclick = async () => {
+        try {
+          const r = await api("/reports/budget-variance?period=" + encodeURIComponent($("bdPeriod").value));
+          $("bdVarBody").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.accountCode} · ${x.accountName}</td><td class="num">${money(x.budget)}</td><td class="num">${money(x.actual)}</td><td class="num">${money(x.variance)}</td><td class="num">${x.variancePct ?? "-"}</td><td>${x.overBudget ? "OVER" : "OK"}</td></tr>`).join("");
+          setMsg("bdMsg", `Total anggaran ${money(r.totals.budget)} · realisasi ${money(r.totals.actual)} · selisih ${money(r.totals.variance)}`, "ok");
+        } catch (e) { setMsg("bdMsg", e.message, "err"); }
+      };
+      $("alLoad").onclick = async () => {
+        try {
+          const q = new URLSearchParams(); if ($("alEntity").value) q.set("entity", $("alEntity").value); q.set("limit", $("alLimit").value || "50");
+          renderAudit(await api("/audit-logs?" + q.toString()));
+        } catch (e) { setMsg("alMsg", e.message, "err"); }
+      };
 
       async function loadAccounts() {
         const res = await api("/accounts");
