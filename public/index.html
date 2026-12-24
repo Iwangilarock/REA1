@@ -78,6 +78,7 @@
           <button data-tab="pajak">Pajak &amp; Payroll</button>
           <button data-tab="dp">DP &amp; Retur</button>
           <button data-tab="lain">Lain-lain</button>
+          <button data-tab="master">Master &amp; Akrual</button>
         </div>
 
         <section id="tab-coa" class="card">
@@ -992,6 +993,46 @@
       </section>
     </main>
 
+        <section id="tab-master" class="card hidden">
+          <h3 style="font-size:14px;color:var(--mut)">Kategori Master</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Jenis<select id="catKind"><option value="CUSTOMER">Pelanggan</option><option value="SUPPLIER">Pemasok</option><option value="ITEM">Barang</option><option value="SALES">Penjualan</option></select></label>
+            <label>Nama<input id="catName" /></label>
+            <button id="catSave">Tambah Kategori</button>
+          </div>
+          <p id="catMsg" class="msg"></p>
+          <table><thead><tr><th>Jenis</th><th>Nama</th><th>Status</th><th></th></tr></thead><tbody id="catBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Kontak (Pelanggan / Pemasok)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Jenis<select id="ctType"><option value="CUSTOMER">Pelanggan</option><option value="SUPPLIER">Pemasok</option><option value="BOTH">Keduanya</option></select></label>
+            <label>Kode<input id="ctCode" /></label>
+            <label>Nama<input id="ctName" /></label>
+            <label>Kategori<select id="ctCat"></select></label>
+            <label>Email<input id="ctEmail" /></label>
+            <label>Telepon<input id="ctPhone" /></label>
+            <button id="ctSave">Tambah Kontak</button>
+          </div>
+          <p id="ctMsg" class="msg"></p>
+          <table><thead><tr><th>Jenis</th><th>Kode</th><th>Nama</th><th>Kategori</th><th>Email</th><th>Telepon</th><th>Status</th><th></th></tr></thead><tbody id="ctBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Pencatatan Beban (Akrual)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Tanggal<input id="acDate" type="date" /></label>
+            <label>Akun Beban<select id="acExp"></select></label>
+            <label>Jumlah<input id="acAmount" type="number" step="0.01" /></label>
+            <label>Jatuh Tempo<input id="acDue" type="date" /></label>
+            <label>Memo<input id="acMemo" /></label>
+            <button id="acSave">Catat Beban</button>
+          </div>
+          <p id="acMsg" class="msg"></p>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>Akun Beban</th><th>Utang</th><th class="num">Jumlah</th><th>Jatuh Tempo</th><th>Status</th><th>Aksi</th></tr></thead><tbody id="acBody"></tbody></table>
+          <div class="row" style="margin-top:8px">
+            <label>Bank Pelunasan<select id="acBank"></select></label>
+            <label>Tanggal Bayar<input id="acPayDate" type="date" /></label>
+          </div>
+        </section>
+
         <section id="tab-lain" class="card hidden">
           <h3 style="font-size:14px;color:var(--mut)">Dashboard</h3>
           <div class="row" style="margin-bottom:8px">
@@ -1167,7 +1208,7 @@
 
       document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => {
         document.querySelectorAll("[data-tab]").forEach((x) => x.classList.toggle("active", x === b));
-        ["coa", "journal", "tb", "ledger", "cash", "pembelian", "penjualan", "persediaan", "manufaktur", "aset", "valas", "laporan", "pengaturan", "pajak", "dp", "lain"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
+        ["coa", "journal", "tb", "ledger", "cash", "pembelian", "penjualan", "persediaan", "manufaktur", "aset", "valas", "laporan", "pengaturan", "pajak", "dp", "lain", "master"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
         if (b.dataset.tab === "tb") loadTrialBalance();
         if (b.dataset.tab === "ledger") loadLedgerAccounts();
         if (b.dataset.tab === "cash") loadCashTab();
@@ -1182,6 +1223,7 @@
         if (b.dataset.tab === "pajak") loadTaxTab();
         if (b.dataset.tab === "dp") loadDpTab();
         if (b.dataset.tab === "lain") loadMiscTab();
+        if (b.dataset.tab === "master") loadMasterTab();
       });
 
       // ---------------------------------------------- Lain-lain (F13)
@@ -2908,6 +2950,108 @@
       };
 
       if (state.token) showApp(null);
+
+      // ---------------------------------------------- Master & Akrual (F19)
+      const masterState = { cats: [], contacts: [], accruals: [], accounts: [], banks: [] };
+      const KIND_LABEL = { CUSTOMER: "Pelanggan", SUPPLIER: "Pemasok", ITEM: "Barang", SALES: "Penjualan" };
+      async function loadMasterTab() {
+        try {
+          const [cats, cts, accs, banks, acrs] = await Promise.all([
+            api("/categories"), api("/contacts"), api("/accounts"), api("/bank-accounts"), api("/accruals"),
+          ]);
+          masterState.cats = cats.data || [];
+          masterState.contacts = cts.data || [];
+          masterState.accounts = (accs.data || accs.accounts || accs || []).filter((a) => a && a.id);
+          masterState.banks = (banks.data || banks.bankAccounts || banks || []).filter((b) => b && b.id);
+          masterState.accruals = acrs.data || [];
+          renderMaster();
+        } catch (e) { setMsg("catMsg", e.message, "err"); }
+      }
+      function renderMaster() {
+        const legacy = state.accounts || [];
+        const accs = masterState.accounts.length ? masterState.accounts : legacy;
+        $("catBody").innerHTML = masterState.cats.map((c) => `<tr>
+          <td>${KIND_LABEL[c.kind] || c.kind}</td><td>${c.name}</td><td>${c.isActive ? "Aktif" : "Nonaktif"}</td>
+          <td><button class="ghost catToggle" data-id="${c.id}">${c.isActive ? "Nonaktifkan" : "Aktifkan"}</button></td></tr>`).join("");
+        $("catBody").querySelectorAll(".catToggle").forEach((b) => b.onclick = async () => {
+          const c = masterState.cats.find((x) => x.id === b.dataset.id);
+          try {
+            await api(`/categories/${c.id}`, { method: "PUT", body: JSON.stringify({ isActive: !c.isActive }) });
+            setMsg("catMsg", `${c.name} ${c.isActive ? "dinonaktifkan" : "diaktifkan"}`, "ok");
+            await loadMasterTab();
+          } catch (e) { setMsg("catMsg", e.message, "err"); }
+        });
+        const catOpts = masterState.cats.filter((c) => c.kind === "CUSTOMER" || c.kind === "SUPPLIER").map((c) => `<option value="${c.id}">${c.name} (${KIND_LABEL[c.kind]})</option>`).join("");
+        const curCat = $("ctCat").value;
+        $("ctCat").innerHTML = `<option value="">— tanpa kategori —</option>` + catOpts;
+        if (curCat) $("ctCat").value = curCat;
+        $("ctBody").innerHTML = masterState.contacts.map((c) => `<tr>
+          <td>${c.type === "BOTH" ? "Keduanya" : (KIND_LABEL[c.type] || c.type)}</td><td>${c.code}</td><td>${c.name}</td>
+          <td>${c.categoryName || ""}</td><td>${c.email || ""}</td><td>${c.phone || ""}</td><td>${c.isActive ? "Aktif" : "Nonaktif"}</td>
+          <td><button class="ghost ctToggle" data-id="${c.id}">${c.isActive ? "Nonaktifkan" : "Aktifkan"}</button></td></tr>`).join("");
+        $("ctBody").querySelectorAll(".ctToggle").forEach((b) => b.onclick = async () => {
+          const c = masterState.contacts.find((x) => x.id === b.dataset.id);
+          try {
+            await api(`/contacts/${c.id}`, { method: "PUT", body: JSON.stringify({ isActive: !c.isActive }) });
+            setMsg("ctMsg", `${c.name} ${c.isActive ? "dinonaktifkan" : "diaktifkan"}`, "ok");
+            await loadMasterTab();
+          } catch (e) { setMsg("ctMsg", e.message, "err"); }
+        });
+        const expAccs = accs.filter((a) => a.type === "EXPENSE");
+        const expOpts = expAccs.map((a) => `<option value="${a.id}">${a.code} · ${a.name}</option>`).join("");
+        const curExp = $("acExp").value;
+        $("acExp").innerHTML = expOpts || `<option value="">— tidak ada akun beban —</option>`;
+        if (curExp) $("acExp").value = curExp;
+        $("acBank").innerHTML = masterState.banks.map((b) => `<option value="${b.id}">${b.name}</option>`).join("") || `<option value="">— tidak ada bank —</option>`;
+        if (!$("acDate").value) $("acDate").value = todayStr();
+        if (!$("acPayDate").value) $("acPayDate").value = todayStr();
+        $("acBody").innerHTML = masterState.accruals.map((a) => `<tr>
+          <td>${a.number}</td><td>${a.date || ""}</td><td>${a.expenseAccount || ""}</td><td>${a.payableAccount || ""}</td>
+          <td class="num">${money(a.amount)}</td><td>${a.dueDate || ""}</td><td>${a.status}</td>
+          <td>${a.status === "OPEN" ? `<button class="ghost acSettle" data-id="${a.id}">Lunasi</button> <button class="ghost acVoid" data-id="${a.id}">Void</button>` : (a.settleDate ? `Lunas ${a.settleDate}` : "")}</td></tr>`).join("");
+        $("acBody").querySelectorAll(".acSettle").forEach((b) => b.onclick = async () => {
+          try {
+            await api(`/accruals/${b.dataset.id}/settle`, { method: "POST", body: JSON.stringify({ date: $("acPayDate").value || todayStr(), bankAccountId: $("acBank").value }) });
+            setMsg("acMsg", "Akrual dilunasi", "ok");
+            await loadMasterTab();
+          } catch (e) { setMsg("acMsg", e.message, "err"); }
+        });
+        $("acBody").querySelectorAll(".acVoid").forEach((b) => b.onclick = async () => {
+          if (!confirm("Void akrual ini?")) return;
+          try {
+            await api(`/accruals/${b.dataset.id}/void`, { method: "POST" });
+            setMsg("acMsg", "Akrual di-void", "ok");
+            await loadMasterTab();
+          } catch (e) { setMsg("acMsg", e.message, "err"); }
+        });
+      }
+      $("catSave").onclick = async () => {
+        try {
+          await api("/categories", { method: "POST", body: JSON.stringify({ kind: $("catKind").value, name: $("catName").value }) });
+          setMsg("catMsg", "Kategori ditambahkan", "ok"); $("catName").value = "";
+          await loadMasterTab();
+        } catch (e) { setMsg("catMsg", e.message, "err"); }
+      };
+      $("ctSave").onclick = async () => {
+        try {
+          const body = { type: $("ctType").value, code: $("ctCode").value, name: $("ctName").value, email: $("ctEmail").value, phone: $("ctPhone").value };
+          if ($("ctCat").value) body.categoryId = $("ctCat").value;
+          await api("/contacts", { method: "POST", body: JSON.stringify(body) });
+          setMsg("ctMsg", "Kontak ditambahkan", "ok");
+          for (const id of ["ctCode", "ctName", "ctEmail", "ctPhone"]) $(id).value = "";
+          await loadMasterTab();
+        } catch (e) { setMsg("ctMsg", e.message, "err"); }
+      };
+      $("acSave").onclick = async () => {
+        try {
+          const body = { date: $("acDate").value, expenseAccountId: $("acExp").value, amount: $("acAmount").value, memo: $("acMemo").value };
+          if ($("acDue").value) body.dueDate = $("acDue").value;
+          await api("/accruals", { method: "POST", body: JSON.stringify(body) });
+          setMsg("acMsg", "Beban akrual dicatat", "ok");
+          $("acAmount").value = ""; $("acMemo").value = "";
+          await loadMasterTab();
+        } catch (e) { setMsg("acMsg", e.message, "err"); }
+      };
     </script>
   </body>
 </html>
