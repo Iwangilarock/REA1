@@ -1,0 +1,136 @@
+# Studi Fitur Accurate Online (referensi riset)
+
+> Sumber utama: pusat tutorial resmi `help.accurate.id` (indeks https://help.accurate.id/product/fitur-aol/ dan tiap kategori, diambil 2026-12-24) + `docs/source/menu-tree.md` (dari `init.do`) + `docs/source/api-catalog.md` (dari HAR).
+> Dokumen ini inventaris fitur + status implementasi di `accurate-replica`. Nama fitur = fakta fungsional; tidak ada aset/teks/branding Accurate yang disalin.
+
+## Ringkasan kategori (help.accurate.id)
+
+| Kategori | Submenu | Artikel |
+|---|---|---|
+| Dashboard | widget | 11 |
+| Pengaturan | 6 | 6 |
+| Perusahaan | 16 | 16 |
+| Buku Besar | 8 | 10 |
+| Kas & Bank | 12 | 12 |
+| Penjualan | 20 | 30+ |
+| Pembelian | 12 | 17 |
+| Persediaan | 17 | 28 |
+| Aset Tetap | 7 | 10 |
+| Manufaktur | 18 | 19 |
+| Proyek Kontraktor (Beta) | 8 | 11 |
+| SmartLink Tax | 3 | 3 |
+| Laporan | 9 | 9 |
+
+Total ± 177 topik tutorial.
+
+## Status implementasi di accurate-replica
+
+Legenda: **ADA** (API+test+UI), **SEBAGIAN** (sebagian aturan/field), **BELUM**.
+
+### 1. Dashboard (help) — BELUM
+Widget: arus kas, beban, faktur terlewat/jatuh tempo, saldo kas & bank, laba rugi tahun ini, pelanggan berutang, aktivitas penjualan, permintaan barang antar cabang, pesanan penjualan, monitoring HPP & margin, laba per cabang.
+Di menu-tree: widget upcoming-events, top-expense, sales, recently-transaction, purchase, profit-loss, net-sales, cash-flow.
+
+### 2. Pengaturan — SEBAGIAN
+- Preferensi (17 artikel): fitur per modul, periode, akun default, dll — **SEBAGIAN** (company_settings: pajak, tahun buku, footer).
+- Akses Grup / hak akses — **SEBAGIAN** (role dasar: owner/admin/viewer).
+- Pengguna — **SEBAGIAN**.
+- Penomoran (format nomor per dokumen, romawi, counter) — **SEBAGIAN** (nomor otomatis hardcoded per prefix).
+- Desain Cetakan (40 artikel) — **BELUM**.
+- Penyetuju Transaksi / Approval — **BELUM**.
+
+### 3. Perusahaan — SEBAGIAN
+- Mata Uang — **ADA** (F8: currencies, kurs).
+- Cabang — **BELUM**.
+- Pajak (master pajak, akun pajak, PPN/PPh, tarif, kena pajak) — **BELUM** (belum ada modul pajak; hanya tax_rate di settings).
+- Syarat Pembayaran (payment term) — **BELUM**.
+- Pengiriman / FOB — **BELUM**.
+- Gaji dan Tunjangan / Karyawan — **BELUM**.
+- Transaksi Berulang (recurring) — **BELUM**.
+- Proses Akhir Bulan (tutup buku, penyusutan via proses, cegah stok minus) — **SEBAGIAN** (depreciation run manual F7; belum ada tutup buku).
+- Kontak, Kalender, Log Aktivitas, Transaksi Favorit (memorize), Departemen & Proyek — **BELUM** (audit ada internal).
+
+### 4. Buku Besar — SEBAGIAN
+- Akun Perkiraan (COA) — **ADA** (F1).
+- Jurnal Umum + Histori/Log — **ADA** (jurnal + void/reverse).
+- Pencatatan Beban (expense accrual) — **BELUM**.
+- Pencatatan Gaji (+PPh 21, THR, karyawan baru, Desember) — **BELUM**.
+- Anggaran / Transfer Anggaran / Monitor Anggaran — **BELUM**.
+- Pinjaman Karyawan — **BELUM**.
+- Histori Akun — **SEBAGIAN** (bisa lihat buku besar per akun).
+
+### 5. Kas & Bank — SEBAGIAN
+- Pembayaran, Penerimaan, Transfer Bank — **ADA** (F3).
+- Rekonsiliasi Bank, Rekening Koran, Histori Bank — **SEBAGIAN** (rekonsiliasi ada; rekening koran/bank book belum).
+- Pencairan Pinjaman, Pembayaran Angsuran, Pelunasan Pinjaman — **BELUM**.
+- SmartLink e-Banking / VA / e-Payment — **BELUM** (integrasi pihak ketiga; di luar inti).
+
+### 6. Penjualan — SEBAGIAN
+- Pelanggan, Kategori Pelanggan — **ADA** (master customer; kategori **BELUM**).
+- Penawaran Penjualan (quotation) — **BELUM**.
+- Pesanan Penjualan (SO, dengan DP) — **ADA** (SO; DP kaitan **BELUM**).
+- Pengiriman Pesanan (DO) — **ADA**.
+- Uang Muka Penjualan (DP, potong faktur, DP dengan barang, saldo awal) — **BELUM** (kelas fitur terpisah; butuh akun Uang Muka Penjualan).
+- Faktur Penjualan (termasuk faktur dimuka, diskon bertingkat, harga grosir, PPh 23, valas) — **ADA** (dasar; fitur lanjutan **BELUM**).
+- Penerimaan Penjualan (termasuk overpay, multi mata uang, bukti potong) — **ADA** (dasar).
+- Retur Penjualan (dengan/tanpa faktur, tukar barang, dari faktur lunas, potong faktur lain, refund, retur DP) — **BELUM**.
+- Tukar Faktur, Klaim Pelanggan, Pengepakkan Barang, Faktur Proforma, Gift Voucher, Target Penjualan, Komisi Penjualan, Penyesuaian Harga/Diskon, Kategori Penjualan — **BELUM**.
+- Kategori Penjualan / harga grosir berdasarkan kuantitas — **BELUM**.
+- SmartLink E-Commerce — **SEBAGIAN** (payout marketplace F8 ada; integrasi/order belum).
+- Checkin, Trade Portal — **BELUM**.
+
+### 7. Pembelian — SEBAGIAN
+- Pemasok, Kategori Pemasok — **ADA** (pemasok; kategori **BELUM**).
+- Pesanan Pembelian (PO) — **ADA**.
+- Penerimaan Barang — **ADA**.
+- Uang Muka Pembelian (DP, partial, dari PO, barang, saldo awal) — **BELUM**.
+- Faktur Pembelian (termasuk pembulatan, alokasi biaya tambahan ke HPP, dilunasi pihak ketiga, PPN impor valas) — **SEBAGIAN** (dasar **ADA**; alokasi biaya tambahan/pembulatan **BELUM**).
+- Pembayaran Pembelian (termasuk kelebihan bayar) — **ADA**.
+- Retur Pembelian (dari faktur, sebagian, faktur lunas, dimuka, biaya, jasa) — **BELUM**.
+- Perintah Pembayaran, Transfer Pemasok, Harga Pemasok, Klaim Pemasok — **BELUM**.
+
+### 8. Persediaan — SEBAGIAN
+- Barang & Jasa (termasuk jasa, non-persediaan, multi gudang, nomor seri, FIFO/Average, stok minus) — **ADA** (dasar, metode rata-rata; FIFO **BELUM**, nomor seri **BELUM**).
+- Gudang, Satuan Barang, Kategori Barang, Merek Barang — **ADA** (gudang, satuan, kategori; merek **BELUM**).
+- Penyesuaian Persediaan — **ADA** (F5).
+- Permintaan Barang (purchase requisition) — **BELUM** (di menu-tree `purchase-requisition`).
+- Pemindahan Barang (transfer gudang) — **BELUM** (hanya penyesuaian per gudang; belum ada transfer antar gudang).
+- Perintah Stok Opname + Hasil Stok Opname (proses 2 tahap, import excel) — **BELUM** (penyesuaian F5 terpisah; opname 2 tahap belum).
+- Pekerjaan Pesanan / Penyelesaian Pesanan (work order non-manufaktur), Pemenuhan Pesanan — **BELUM**.
+- Penambahan Bahan Baku — **BELUM** (ada di manufaktur F6?
+- Barang Stok Minimum (alert, beli otomatis) — **BELUM**.
+- Pengisian Nomor Seri, Barang per Gudang, Aset Tetap ↔ Stok — **BELUM** (barang per gudang ada via stok per gudang).
+
+### 9. Aset Tetap — ADA (inti)
+- Aset Tetap (master, penyusutan) — **ADA** (F7).
+- Kategori Aset Tetap / Pajak — **BELUM**.
+- Perubahan Aset Tetap (revaluasi/kapitalisasi nilai) — **BELUM**.
+- Disposisi Aset Tetap — **ADA**.
+- Pindah Aset Tetap, Aset per Lokasi — **BELUM**.
+- Sewa dibayar dimuka (aset tak berwujud + amortisasi), renovasi/pembangunan — **SEBAGIAN** (metode garis lurus DDB SYD tersedia; aset tak berwujud **BELUM**).
+
+### 10. Manufaktur — ADA (inti)
+- Formula Produksi (BOM), Rencana Produksi (MO), Perintah Kerja (WO), Pengambilan Bahan Baku (material slip), Persiapan Bahan Baku, Penyelesaian Barang Jadi, Alokasi Biaya Produksi, Tahapan Proses, Standar Biaya Produksi, Penanggung Jawab, Tahapan Produksi — **ADA** (F6; standar biaya produksi / variance **BELUM**).
+- Subkon Biaya Produksi, Perhitungan Nilai Variance, Laporan HPP Produksi, Jadwal Produksi, Pemenuhan Bahan Baku, Monitor WO, Histori WO — **SEBAGIAN** (laporan HPP & monitor **BELUM**).
+
+### 11. Proyek Kontraktor (Beta) — BELUM
+Proyek kontraktor, rencana anggaran, bahan baku terpakai, survey proyek, penyelesaian proyek, monitoring, timeline, alokasi bahan proyek, formula pekerjaan & biaya.
+
+### 12. SmartLink Tax — BELUM
+- e-Faktur CTAS, e-Faktur Legacy, Email Faktur Pajak.
+- Terkait: penomoran faktur pajak (NSFP), faktur pajak masukan/keluaran, PPN 12%, SPT Masa PPN/PPNBM, SPT PPh 21 (1721), 1721-A1, bukti potong, SPT PPh 23, PPh 15, ePPh 2326/1771.
+
+### 13. Laporan — SEBAGIAN
+Sudah ada: buku besar, neraca saldo, neraca, laba rugi, arus kas, aging piutang, penjualan per pelanggan, laporan manufaktur/kartu aset sebagian.
+Belum: 200+ daftar laporan lain — umur utang (aging payable), laporan per departemen/cabang, laporan per kategori barang, laporan pembelian per pemasok, pesanan belum proses, kuantitas DO belum diproses, monitoring HPP/margin, laba setelah pajak, grafik harta bersih, laporan pinjaman karyawan, laporan selisih penjualan vs laba rugi, laporan PPN masukan/keluaran, SPT, laporan proyek, format laporan tersimpan, format tanggal DD/MM/YYYY.
+
+## Prioritas usulan pengembangan berikutnya
+
+1. **Pajak**: master pajak (PPN keluaran/masukan, PPh 21/23), akun pajak, kenakan pajak di faktur/DP/pembayaran, faktur pajak + laporan PPN, SPT Masa sederhana.
+2. **Uang muka (DP)**: penjualan & pembelian, potong ke faktur, saldo awal, retur DP.
+3. **Retur**: penjualan & pembelian (dari faktur, sebagian, lunas → refund/potong faktur lain).
+4. **Stok opname 2 tahap** (perintah → hasil, import) + stok minimum + FIFO + multi gudang transfer.
+5. **Master pendukung**: payment term, syarat pengiriman, FOB, kategori pelanggan/pemasok/barang, merek, karyawan, departemen & proyek.
+6. **Buku besar lanjutan**: pencatatan beban (accrual), pencatatan gaji + PPh 21, anggaran + monitor, pinjaman karyawan, proses akhir bulan (tutup buku).
+7. **Pajak & laporan lanjutan**: umur utang, laporan per departemen/cabang, monitoring HPP, laporan pajak.
+8. **Canggih/opsional**: penawaran penjualan, faktur proforma, approval, penomoran fleksibel, desain cetakan, dashboard widget, transaksi berulang, cabang, kontraktor, integrasi e-faktur/e-commerce.
