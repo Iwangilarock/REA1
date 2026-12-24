@@ -203,6 +203,28 @@
         </section>
 
         <section id="tab-pembelian" class="card hidden">
+          <h3 style="font-size:14px;color:var(--mut)">Permintaan Barang</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Tanggal<input id="prqDate" type="date" /></label>
+            <label>Pemohon<input id="prqRequestor" placeholder="Nama pemohon/bagian" /></label>
+            <label>Dibutuhkan<input id="prqNeeded" type="date" /></label>
+            <label>Memo<input id="prqMemo" placeholder="Memo" /></label>
+          </div>
+          <table class="lines">
+            <thead><tr><th>Deskripsi</th><th class="num">Qty</th><th class="num">Harga</th><th></th></tr></thead>
+            <tbody id="prqLines"></tbody>
+          </table>
+          <div class="row" style="margin-top:8px">
+            <button id="prqLineAdd" class="ghost">+ Baris</button>
+            <button id="prqCreate">Buat Permintaan</button>
+            <label>Supplier untuk konversi PO<input id="prqSupplier" placeholder="Nama supplier" /></label>
+          </div>
+          <p id="prqMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Nomor</th><th>Tanggal</th><th>Pemohon</th><th>Dibutuhkan</th><th class="num">Estimasi</th><th>Status</th><th>PO</th><th></th></tr></thead>
+            <tbody id="prqBody"></tbody>
+          </table>
+
           <h3 style="font-size:14px;color:var(--mut)">Purchase Order</h3>
           <div class="row" style="margin-bottom:8px">
             <label>Tanggal<input id="poDate" type="date" /></label>
@@ -1856,7 +1878,7 @@
       $("cashDate").value = new Date().toISOString().slice(0, 10);
       $("recDate").value = new Date().toISOString().slice(0, 10);
 
-      const purchaseState = { pos: [], receipts: [], invoices: [], payments: [], banks: [] };
+      const purchaseState = { prqs: [], pos: [], receipts: [], invoices: [], payments: [], banks: [] };
       const todayStr = () => new Date().toISOString().slice(0, 10);
 
       function purchaseLineRow(tbodyId) {
@@ -1909,19 +1931,83 @@
           fillTermSelect("piTerm");
           await fillContactSelects();
           await loadBanksForPurchase();
+          await loadPurchaseRequisitions();
           await loadPurchaseOrders();
           await loadGoodsReceipts();
           await loadPurchaseInvoices();
           await loadPurchasePayments();
           renderPurchaseDocs();
         } catch (e) { setMsg("poMsg", e.message, "err"); }
+        if ($("prqLines").children.length === 0) purchaseLineRow("prqLines");
         if ($("poLines").children.length === 0) purchaseLineRow("poLines");
         if ($("piLines").children.length === 0) purchaseLineRow("piLines");
+        if (!$("prqDate").value) $("prqDate").value = todayStr();
         if (!$("poDate").value) $("poDate").value = todayStr();
         if (!$("grDate").value) $("grDate").value = todayStr();
         if (!$("piDate").value) $("piDate").value = todayStr();
         if (!$("ppDate").value) $("ppDate").value = todayStr();
       }
+
+      async function loadPurchaseRequisitions() {
+        const res = await api("/purchase-requisitions");
+        purchaseState.prqs = res.data || [];
+        $("prqBody").innerHTML = purchaseState.prqs.map((p) => `<tr>
+          <td>${p.number}</td><td>${String(p.date).slice(0, 10)}</td><td>${p.requestor || ""}</td>
+          <td>${p.needed_date ? String(p.needed_date).slice(0, 10) : "-"}</td>
+          <td class="num">${money(p.total)}</td><td>${p.status}</td><td>${p.po_number || "-"}</td>
+          <td>
+            ${p.status === "DRAFT" ? `<button class="ghost" data-prq-confirm="${p.id}">Konfirmasi</button>` : ""}
+            ${p.status === "CONFIRMED" ? `<button class="ghost" data-prq-convert="${p.id}">Jadikan PO</button>` : ""}
+            ${p.status === "DRAFT" || p.status === "CONFIRMED" ? `<button class="ghost" data-prq-void="${p.id}">Void</button>` : ""}
+          </td></tr>`).join("");
+        $("prqBody").querySelectorAll("[data-prq-confirm]").forEach((b) => b.onclick = async () => {
+          try {
+            await api("/purchase-requisitions/" + b.dataset.prqConfirm + "/confirm", { method: "POST" });
+            setMsg("prqMsg", "Permintaan dikonfirmasi", "ok");
+            await loadPurchaseRequisitions();
+          } catch (e) { setMsg("prqMsg", e.message, "err"); }
+        });
+        $("prqBody").querySelectorAll("[data-prq-void]").forEach((b) => b.onclick = async () => {
+          try {
+            await api("/purchase-requisitions/" + b.dataset.prqVoid + "/void", { method: "POST" });
+            setMsg("prqMsg", "Permintaan dibatalkan", "ok");
+            await loadPurchaseRequisitions();
+          } catch (e) { setMsg("prqMsg", e.message, "err"); }
+        });
+        $("prqBody").querySelectorAll("[data-prq-convert]").forEach((b) => b.onclick = async () => {
+          try {
+            const res = await api("/purchase-requisitions/" + b.dataset.prqConvert + "/convert", {
+              method: "POST",
+              body: JSON.stringify({ supplierName: $("prqSupplier").value || undefined }),
+            });
+            setMsg("prqMsg", `PO ${res.purchaseOrderNumber} dibuat`, "ok");
+            await loadPurchaseRequisitions();
+            await loadPurchaseOrders();
+            renderPurchaseDocs();
+          } catch (e) { setMsg("prqMsg", e.message, "err"); }
+        });
+      }
+
+      $("prqLineAdd").onclick = () => purchaseLineRow("prqLines");
+      $("prqCreate").onclick = async () => {
+        try {
+          const lines = readLines("prqLines").filter((l) => l.description || Number(l.qty));
+          const res = await api("/purchase-requisitions", {
+            method: "POST",
+            body: JSON.stringify({
+              date: $("prqDate").value,
+              requestor: $("prqRequestor").value,
+              neededDate: $("prqNeeded").value || undefined,
+              memo: $("prqMemo").value,
+              lines,
+            }),
+          });
+          setMsg("prqMsg", `Permintaan ${res.number} dibuat`, "ok");
+          $("prqLines").innerHTML = ""; purchaseLineRow("prqLines");
+          $("prqRequestor").value = ""; $("prqNeeded").value = ""; $("prqMemo").value = "";
+          await loadPurchaseRequisitions();
+        } catch (e) { setMsg("prqMsg", e.message, "err"); }
+      };
 
       async function loadPurchaseOrders() {
         const res = await api("/purchase-orders");
