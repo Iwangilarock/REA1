@@ -3,7 +3,7 @@ import type { Request } from "express";
 import { getDb } from "../db.js";
 import { authenticate } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
-import { agingReceivable, cashFlow, salesByCustomer } from "./reports.service.js";
+import { agingPayable, agingReceivable, cashFlow, salesByCustomer } from "./reports.service.js";
 
 async function ctxOf(req: Request) {
   const db = await getDb();
@@ -17,6 +17,12 @@ export class ReportsController {
   async agingReceivable(@Req() req: Request, @Query("asOf") asOf?: string) {
     const { db, ctx } = await ctxOf(req);
     return agingReceivable(db, ctx.companyId, asOf);
+  }
+
+  @Get("reports/aging-payable")
+  async agingPayable(@Req() req: Request, @Query("asOf") asOf?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return agingPayable(db, ctx.companyId, asOf);
   }
 
   @Get("reports/cash-flow")

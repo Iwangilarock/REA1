@@ -11,6 +11,7 @@ import { MarketplaceController } from "./marketplace.controller.js";
 import { SettingsController } from "./settings.controller.js";
 import { ReportsController } from "./reports.controller.js";
 import { TaxController } from "./tax.controller.js";
+import { DownPaymentsController } from "./down-payments.controller.js";
 
 @Module({
   controllers: [
@@ -26,6 +27,7 @@ import { TaxController } from "./tax.controller.js";
     SettingsController,
     ReportsController,
     TaxController,
+    DownPaymentsController,
   ],
 })
 export class LedgerModule {}

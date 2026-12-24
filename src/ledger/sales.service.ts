@@ -516,6 +516,24 @@ async function receivedAmountForInvoice(db: Queryable, companyId: string, invoic
   return dec(r.rows[0]?.amount ?? "0");
 }
 
+async function returnsAndAppliedForInvoice(
+  db: Queryable,
+  companyId: string,
+  invoiceId: string,
+): Promise<bigint> {
+  const ret = await db.query<{ total: string }>(
+    `SELECT COALESCE(SUM(total + tax_amount),0) AS total FROM sales_returns
+      WHERE company_id = $1 AND invoice_id = $2 AND status = 'POSTED'`,
+    [companyId, invoiceId],
+  );
+  const app = await db.query<{ amount: string }>(
+    `SELECT COALESCE(SUM(amount),0) AS amount FROM down_payment_applications
+      WHERE company_id = $1 AND kind = 'SALES' AND invoice_id = $2 AND status = 'POSTED'`,
+    [companyId, invoiceId],
+  );
+  return dec(ret.rows[0]?.total ?? "0") + dec(app.rows[0]?.amount ?? "0");
+}
+
 async function getInvoiceRow(db: Queryable, companyId: string, id: string) {
   const r = await db.query<{
     id: string; number: string; date: string; customer_name: string; so_id: string | null;
@@ -644,11 +662,12 @@ export async function listSalesInvoices(db: Queryable, companyId: string) {
     const tax = dec(inv.tax_amount);
     const receivable = total + tax;
     const paid = await receivedAmountForInvoice(db, companyId, inv.id);
+    const deducted = await returnsAndAppliedForInvoice(db, companyId, inv.id);
     data.push({
       ...inv,
       total_receivable: fmt(receivable),
       paid_amount: fmt(paid),
-      remaining: fmt(receivable - paid),
+      remaining: fmt(receivable - paid - deducted),
     });
   }
   return { data };
@@ -670,13 +689,14 @@ export async function getSalesInvoice(db: Queryable, companyId: string, id: stri
   const tax = dec(inv.tax_amount);
   const receivable = total + tax;
   const paid = await receivedAmountForInvoice(db, companyId, id);
+  const deducted = await returnsAndAppliedForInvoice(db, companyId, id);
   return {
     ...inv,
     lines: lines.rows,
     receipts: receipts.rows,
     total_receivable: fmt(receivable),
     paid_amount: fmt(paid),
-    remaining: fmt(receivable - paid),
+    remaining: fmt(receivable - paid - deducted),
   };
 }
 

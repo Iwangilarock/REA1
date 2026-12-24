@@ -479,6 +479,24 @@ async function paidAmountForInvoice(db: Queryable, companyId: string, invoiceId:
   return dec(r.rows[0]?.amount ?? "0");
 }
 
+async function returnsAndAppliedForInvoice(
+  db: Queryable,
+  companyId: string,
+  invoiceId: string,
+): Promise<bigint> {
+  const ret = await db.query<{ total: string }>(
+    `SELECT COALESCE(SUM(total + tax_amount),0) AS total FROM purchase_returns
+      WHERE company_id = $1 AND invoice_id = $2 AND status = 'POSTED'`,
+    [companyId, invoiceId],
+  );
+  const app = await db.query<{ amount: string }>(
+    `SELECT COALESCE(SUM(amount),0) AS amount FROM down_payment_applications
+      WHERE company_id = $1 AND kind = 'PURCHASE' AND invoice_id = $2 AND status = 'POSTED'`,
+    [companyId, invoiceId],
+  );
+  return dec(ret.rows[0]?.total ?? "0") + dec(app.rows[0]?.amount ?? "0");
+}
+
 async function getInvoiceRow(db: Queryable, companyId: string, id: string) {
   const r = await db.query<{
     id: string; number: string; date: string; supplier_name: string; po_id: string | null;
@@ -607,11 +625,12 @@ export async function listPurchaseInvoices(db: Queryable, companyId: string) {
     const tax = dec(inv.tax_amount);
     const payable = total + tax;
     const paid = await paidAmountForInvoice(db, companyId, inv.id);
+    const deducted = await returnsAndAppliedForInvoice(db, companyId, inv.id);
     data.push({
       ...inv,
       total_payable: fmt(payable),
       paid_amount: fmt(paid),
-      remaining: fmt(payable - paid),
+      remaining: fmt(payable - paid - deducted),
     });
   }
   return { data };
@@ -633,13 +652,14 @@ export async function getPurchaseInvoice(db: Queryable, companyId: string, id: s
   const tax = dec(inv.tax_amount);
   const payable = total + tax;
   const paid = await paidAmountForInvoice(db, companyId, id);
+  const deducted = await returnsAndAppliedForInvoice(db, companyId, id);
   return {
     ...inv,
     lines: lines.rows,
     payments: payments.rows,
     total_payable: fmt(payable),
     paid_amount: fmt(paid),
-    remaining: fmt(payable - paid),
+    remaining: fmt(payable - paid - deducted),
   };
 }
 
