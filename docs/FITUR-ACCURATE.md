@@ -53,7 +53,7 @@ Di menu-tree: widget upcoming-events, top-expense, sales, recently-transaction, 
 ### 4. Buku Besar — SEBAGIAN
 - Akun Perkiraan (COA) — **ADA** (F1).
 - Jurnal Umum + Histori/Log — **ADA** (jurnal + void/reverse).
-- Pencatatan Beban (expense accrual) — **BELUM** (beban bisa via jurnal umum; modul akrual khusus belum ada).
+- Pencatatan Beban (expense accrual) — **ADA** (F19: `/accruals` → jurnal Dr beban / Cr 2160 Utang Beban, `/settle` Dr utang / Cr bank, `/void` reversal; laporan `reports/expense-accruals` + umur; auto-jurnal akrual berulang BELUM).
 - Pencatatan Gaji (+PPh 21, THR, karyawan baru, Desember) — **SEBAGIAN** (F10 payrolls + PPh 21 % sederhana; THR/Desember/TER BELUM).
 - Anggaran / Transfer Anggaran / Monitor Anggaran — **SEBAGIAN** (F13: `budgets` + `reports/budget-variance`; transfer anggaran BELUM).
 - Pinjaman Karyawan — **BELUM**.
