@@ -11,7 +11,13 @@ import {
   cashFlowIndirect,
   cogsReport,
   grossProfitByItem,
+  grossProfitByCategory,
   incomeStatement,
+  profitAfterTax,
+  projectProfitLoss,
+  purchasesBySupplier,
+  unprocessedDeliveryQty,
+  unprocessedSalesOrders,
   incomeStatementMulti,
   optDate,
   productionCost,
@@ -294,6 +300,60 @@ export async function buildReportCsv(
         filename: `production-summary${suffix([from, to])}.csv`,
         header: ["Kode Item", "Nama Item", "Jumlah WO", "Qty Rencana", "Qty Produksi", "Total Biaya", "Biaya Satuan"],
         rows: r.rows.map((x) => [x.code, x.name, x.woCount, x.qtyPlanned, x.qtyProduced, x.totalCost, x.unitCost]),
+      };
+    }
+    case "purchases-by-supplier": {
+      const r = await purchasesBySupplier(db, companyId, q.from, q.to);
+      return {
+        filename: `purchases-by-supplier${suffix([from, to])}.csv`,
+        header: ["Pemasok", "Jumlah Faktur", "Total", "Pajak", "Grand Total"],
+        rows: r.rows.map((x) => [x.supplier, x.invoices, x.total, x.tax, x.grandTotal]),
+      };
+    }
+    case "gross-profit-by-category": {
+      const r = await grossProfitByCategory(db, companyId, q.from, q.to);
+      return {
+        filename: `gross-profit-by-category${suffix([from, to])}.csv`,
+        header: ["Kategori", "Qty Terjual", "Pendapatan", "HPP", "Laba Kotor", "Margin (%)"],
+        rows: r.rows.map((x) => [x.categoryName, x.qtySold, x.revenue, x.cogs, x.grossProfit, x.grossMarginPct]),
+      };
+    }
+    case "profit-after-tax": {
+      const r = await profitAfterTax(db, companyId, q.from, q.to);
+      return {
+        filename: `profit-after-tax${suffix([from, to])}.csv`,
+        header: ["Keterangan", "Nilai"],
+        rows: [
+          ["Pendapatan", r.revenue],
+          ["Beban", r.expense],
+          ["Laba Sebelum Pajak", r.profitBeforeTax],
+          ["Beban Pajak", r.taxExpense],
+          ["Laba Setelah Pajak", r.profitAfterTax],
+        ],
+      };
+    }
+    case "unprocessed-sales-orders": {
+      const r = await unprocessedSalesOrders(db, companyId, q.from, q.to);
+      return {
+        filename: `unprocessed-sales-orders${suffix([from, to])}.csv`,
+        header: ["Nomor", "Tanggal", "Pelanggan", "Status", "Total", "Qty Pesan", "Qty Kirim", "Sisa"],
+        rows: r.rows.map((x) => [x.number, x.dateDisplay, x.customer, x.status, x.total, x.orderedQty, x.deliveredQty, x.remainingQty]),
+      };
+    }
+    case "unprocessed-delivery-qty": {
+      const r = await unprocessedDeliveryQty(db, companyId, q.from, q.to);
+      return {
+        filename: `unprocessed-delivery-qty${suffix([from, to])}.csv`,
+        header: ["Nomor SO", "Tanggal", "Pelanggan", "Kode Item", "Nama Item", "Qty Pesan", "Qty Kirim", "Sisa"],
+        rows: r.rows.map((x) => [x.soNumber, x.dateDisplay, x.customer, x.itemCode, x.itemName, x.orderedQty, x.deliveredQty, x.remainingQty]),
+      };
+    }
+    case "project-profit-loss": {
+      const r = await projectProfitLoss(db, companyId, q.from, q.to);
+      return {
+        filename: `project-profit-loss${suffix([from, to])}.csv`,
+        header: ["Proyek", "Kontrak", "Pelanggan", "Mulai", "Selesai", "Pendapatan", "Beban", "Laba", "Margin (%)"],
+        rows: r.rows.map((x) => [x.name, x.contractNo, x.customer, x.startDateDisplay, x.endDateDisplay, x.revenue, x.expense, x.profit, x.marginPct]),
       };
     }
     default:

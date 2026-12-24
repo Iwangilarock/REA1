@@ -13,6 +13,12 @@ import {
   cashFlowIndirect,
   cogsReport,
   grossProfitByItem,
+  grossProfitByCategory,
+  profitAfterTax,
+  purchasesBySupplier,
+  projectProfitLoss,
+  unprocessedDeliveryQty,
+  unprocessedSalesOrders,
   balanceSheetMulti,
   chartReport,
   incomeStatementMulti,
@@ -214,5 +220,65 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return balanceByDimension(db, ctx.companyId, dimension, from, to, opening === "true" || opening === "1");
+  }
+
+  @Get("reports/purchases-by-supplier")
+  async purchasesBySupplier(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return purchasesBySupplier(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/gross-profit-by-category")
+  async grossProfitByCategory(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return grossProfitByCategory(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/profit-after-tax")
+  async profitAfterTax(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return profitAfterTax(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/unprocessed-sales-orders")
+  async unprocessedSalesOrders(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return unprocessedSalesOrders(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/unprocessed-delivery-qty")
+  async unprocessedDeliveryQty(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return unprocessedDeliveryQty(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/project-profit-loss")
+  async projectProfitLoss(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return projectProfitLoss(db, ctx.companyId, from, to);
   }
 }

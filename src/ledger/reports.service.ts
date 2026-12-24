@@ -1427,3 +1427,353 @@ export async function chartReport(
     },
   };
 }
+
+
+// -------------------------------------------------- F25.3 advanced reports
+
+export type ReportDateFormat = "YYYY-MM-DD" | "DD/MM/YYYY";
+
+export function normalizeDateFormat(v: string | undefined): ReportDateFormat {
+  return v === "DD/MM/YYYY" ? "DD/MM/YYYY" : "YYYY-MM-DD";
+}
+
+export async function getReportDateFormat(db: Queryable, companyId: string): Promise<ReportDateFormat> {
+  const r = await db.query<{ date_format: string }>(
+    `SELECT date_format FROM company_settings WHERE company_id = $1`,
+    [companyId],
+  );
+  return normalizeDateFormat(r.rows[0]?.date_format);
+}
+
+export function formatReportDate(v: string | Date | null | undefined, f: ReportDateFormat): string {
+  if (v === null || v === undefined || v === "") return "";
+  const s = v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return String(v);
+  if (f === "DD/MM/YYYY") return `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
+  return s;
+}
+
+export async function purchasesBySupplier(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const { from, to } = requireRange(fromRaw, toRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const r = await db.query<{ supplier_name: string; invoices: string; total: string; tax_amount: string }>(
+    `SELECT supplier_name, COUNT(*) AS invoices,
+            COALESCE(SUM(total),0) AS total,
+            COALESCE(SUM(tax_amount),0) AS tax_amount
+       FROM purchase_invoices
+      WHERE company_id = $1 AND status IN ('POSTED','PAID')
+        AND date >= $2 AND date <= $3
+      GROUP BY supplier_name
+      ORDER BY total DESC, supplier_name`,
+    [companyId, from, to],
+  );
+  let tInv = 0, tTotal = 0n, tTax = 0n;
+  const rows = r.rows.map((x) => {
+    const total = dec(x.total);
+    const tax = dec(x.tax_amount);
+    tInv += Number(x.invoices);
+    tTotal += total;
+    tTax += tax;
+    return {
+      supplier: x.supplier_name,
+      invoices: Number(x.invoices),
+      total: fmt(total),
+      tax: fmt(tax),
+      grandTotal: fmt(total + tax),
+    };
+  });
+  return {
+    from,
+    to,
+    dateFormat,
+    rows,
+    totals: { invoices: tInv, total: fmt(tTotal), tax: fmt(tTax), grandTotal: fmt(tTotal + tTax) },
+  };
+}
+
+export async function grossProfitByCategory(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const { from, to } = requireRange(fromRaw, toRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const revRows = await db.query<{ category_id: string | null; category_name: string | null; qty: string; revenue: string }>(
+    `SELECT i.category_id, c.name AS category_name,
+            COALESCE(SUM(dl.qty),0) AS qty,
+            COALESCE(SUM(dl.amount),0) AS revenue
+       FROM deliveries d
+       JOIN delivery_lines dl ON dl.delivery_id = d.id AND dl.company_id = d.company_id
+       JOIN sales_order_lines sol ON sol.id = dl.so_line_id AND sol.company_id = d.company_id
+       JOIN items i ON i.id = sol.item_id AND i.company_id = d.company_id
+       LEFT JOIN master_categories c ON c.id = i.category_id AND c.company_id = i.company_id
+      WHERE d.company_id = $1 AND d.status = 'POSTED'
+        AND d.date >= $2 AND d.date <= $3
+      GROUP BY i.category_id, c.name`,
+    [companyId, from, to],
+  );
+  const cogsRows = await db.query<{ category_id: string | null; cogs: string }>(
+    `SELECT i.category_id,
+            COALESCE(SUM(CASE WHEN m.amount < 0 THEN -m.amount ELSE m.amount END),0) AS cogs
+       FROM item_movements m
+       JOIN items i ON i.id = m.item_id AND i.company_id = m.company_id
+       JOIN deliveries d ON d.id = m.ref_id AND d.company_id = m.company_id
+      WHERE m.company_id = $1 AND m.type = 'OUT' AND m.ref_type = 'DO'
+        AND d.status = 'POSTED' AND d.date >= $2 AND d.date <= $3
+      GROUP BY i.category_id`,
+    [companyId, from, to],
+  );
+  const cogsMap = new Map<string, bigint>();
+  for (const x of cogsRows.rows) cogsMap.set(x.category_id ?? "", dec(x.cogs));
+  const map = new Map<string, { categoryId: string | null; categoryName: string; qty: bigint; revenue: bigint }>();
+  for (const x of revRows.rows) {
+    const key = x.category_id ?? "";
+    const cur = map.get(key) ?? { categoryId: x.category_id, categoryName: x.category_name ?? "Tanpa Kategori", qty: 0n, revenue: 0n };
+    cur.qty += dec(x.qty);
+    cur.revenue += dec(x.revenue);
+    map.set(key, cur);
+  }
+  for (const [key, cogs] of cogsMap) {
+    if (!map.has(key)) map.set(key, { categoryId: key || null, categoryName: "Tanpa Kategori", qty: 0n, revenue: 0n });
+    if (cogs === 0n) continue;
+  }
+  let tQty = 0n, tRev = 0n, tCogs = 0n;
+  const rows = [...map.entries()].map(([key, v]) => {
+    const cogs = cogsMap.get(key) ?? 0n;
+    const gp = v.revenue - cogs;
+    tQty += v.qty;
+    tRev += v.revenue;
+    tCogs += cogs;
+    return {
+      categoryId: v.categoryId,
+      categoryName: v.categoryName,
+      qtySold: fmt(v.qty),
+      revenue: fmt(v.revenue),
+      cogs: fmt(cogs),
+      grossProfit: fmt(gp),
+      grossMarginPct: pct2(gp, v.revenue),
+    };
+  });
+  rows.sort((a, b) => a.categoryName.localeCompare(b.categoryName));
+  return {
+    from,
+    to,
+    dateFormat,
+    rows,
+    totals: { qtySold: fmt(tQty), revenue: fmt(tRev), cogs: fmt(tCogs), grossProfit: fmt(tRev - tCogs) },
+  };
+}
+
+export async function profitAfterTax(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const { from, to } = requireRange(fromRaw, toRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const inc = await incomeStatement(db, companyId, from, to);
+  const taxLines = inc.lines.EXPENSE.filter((l) => /pajak|pph|ppn|tax/i.test(`${l.name} ${l.code}`));
+  const taxExpense = taxLines.reduce((acc, l) => acc + dec(l.balance), 0n);
+  const netIncome = dec(inc.netIncome);
+  return {
+    from,
+    to,
+    dateFormat,
+    revenue: inc.revenue,
+    expense: inc.expense,
+    profitBeforeTax: fmt(netIncome + taxExpense),
+    taxExpense: fmt(taxExpense),
+    profitAfterTax: inc.netIncome,
+    taxLines: taxLines.map((l) => ({ accountId: l.accountId, code: l.code, name: l.name, amount: l.balance })),
+  };
+}
+
+export async function unprocessedSalesOrders(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["so.company_id = $1", "so.status IN ('DRAFT','CONFIRMED')"];
+  if (from) { params.push(from); cond.push(`so.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`so.date <= $${params.length}`); }
+  const r = await db.query<{
+    id: string; number: string; date: string | Date; customer_name: string; status: string; total: string;
+    ordered_qty: string; delivered_qty: string;
+  }>(
+    `SELECT so.id, so.number, so.date, so.customer_name, so.status, so.total,
+            COALESCE((SELECT SUM(sol.qty) FROM sales_order_lines sol WHERE sol.so_id = so.id),0) AS ordered_qty,
+            COALESCE((SELECT SUM(dl.qty) FROM delivery_lines dl
+                         JOIN deliveries d ON d.id = dl.delivery_id AND d.status = 'POSTED'
+                        WHERE d.so_id = so.id),0) AS delivered_qty
+       FROM sales_orders so
+      WHERE ${cond.join(" AND ")}
+        AND NOT EXISTS (
+          SELECT 1 FROM sales_invoices si
+           WHERE si.so_id = so.id AND si.status IN ('POSTED','PAID')
+        )
+      ORDER BY so.date, so.number`,
+    params,
+  );
+  let tOrdered = 0n, tDelivered = 0n, tRemaining = 0n;
+  const rows = r.rows.map((x) => {
+    const ordered = dec(x.ordered_qty);
+    const delivered = dec(x.delivered_qty);
+    const remaining = ordered > delivered ? ordered - delivered : 0n;
+    tOrdered += ordered;
+    tDelivered += delivered;
+    tRemaining += remaining;
+    const d = x.date instanceof Date ? x.date.toISOString().slice(0, 10) : String(x.date).slice(0, 10);
+    return {
+      id: x.id,
+      number: x.number,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      customer: x.customer_name,
+      status: x.status,
+      total: x.total,
+      orderedQty: fmt(ordered),
+      deliveredQty: fmt(delivered),
+      remainingQty: fmt(remaining),
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    dateFormat,
+    rows,
+    totals: {
+      orders: rows.length,
+      orderedQty: fmt(tOrdered),
+      deliveredQty: fmt(tDelivered),
+      remainingQty: fmt(tRemaining),
+    },
+  };
+}
+
+export async function unprocessedDeliveryQty(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["so.company_id = $1", "so.status IN ('DRAFT','CONFIRMED')"];
+  if (from) { params.push(from); cond.push(`so.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`so.date <= $${params.length}`); }
+  const r = await db.query<{
+    so_id: string; so_number: string; so_date: string | Date; customer_name: string; so_line_id: string;
+    item_id: string | null; item_code: string | null; item_name: string | null;
+    description: string; ordered_qty: string; delivered_qty: string;
+  }>(
+    `SELECT so.id AS so_id, so.number AS so_number, so.date AS so_date, so.customer_name,
+            sol.id AS so_line_id, sol.item_id, i.code AS item_code, i.name AS item_name,
+            sol.description, sol.qty AS ordered_qty,
+            COALESCE((
+              SELECT SUM(dl.qty) FROM delivery_lines dl
+                JOIN deliveries d ON d.id = dl.delivery_id AND d.status = 'POSTED'
+               WHERE dl.so_line_id = sol.id
+            ),0) AS delivered_qty
+       FROM sales_orders so
+       JOIN sales_order_lines sol ON sol.so_id = so.id AND sol.company_id = so.company_id
+       LEFT JOIN items i ON i.id = sol.item_id AND i.company_id = so.company_id
+      WHERE ${cond.join(" AND ")}
+        AND NOT EXISTS (
+          SELECT 1 FROM sales_invoices si
+           WHERE si.so_id = so.id AND si.status IN ('POSTED','PAID')
+        )
+      ORDER BY so.date, so.number, sol.id`,
+    params,
+  );
+  let tOrdered = 0n, tDelivered = 0n, tRemaining = 0n;
+  const rows = [];
+  for (const x of r.rows) {
+    const ordered = dec(x.ordered_qty);
+    const delivered = dec(x.delivered_qty);
+    const remaining = ordered > delivered ? ordered - delivered : 0n;
+    if (remaining <= 0n) continue;
+    tOrdered += ordered;
+    tDelivered += delivered;
+    tRemaining += remaining;
+    const d = x.so_date instanceof Date ? x.so_date.toISOString().slice(0, 10) : String(x.so_date).slice(0, 10);
+    rows.push({
+      soId: x.so_id,
+      soNumber: x.so_number,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      customer: x.customer_name,
+      soLineId: x.so_line_id,
+      itemId: x.item_id,
+      itemCode: x.item_code ?? "",
+      itemName: x.item_name ?? x.description,
+      description: x.description,
+      orderedQty: fmt(ordered),
+      deliveredQty: fmt(delivered),
+      remainingQty: fmt(remaining),
+    });
+  }
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    dateFormat,
+    rows,
+    totals: {
+      lines: rows.length,
+      orderedQty: fmt(tOrdered),
+      deliveredQty: fmt(tDelivered),
+      remainingQty: fmt(tRemaining),
+    },
+  };
+}
+
+export async function projectProfitLoss(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["jl.company_id = $1", "jl.project_id IS NOT NULL"];
+  if (from) { params.push(from); cond.push(`j.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`j.date <= $${params.length}`); }
+  const sums = await db.query<{ project_id: string; revenue: string; expense: string }>(
+    `SELECT jl.project_id,
+            COALESCE(SUM(CASE WHEN a.type = 'REVENUE' THEN jl.credit - jl.debit ELSE 0 END),0) AS revenue,
+            COALESCE(SUM(CASE WHEN a.type = 'EXPENSE' THEN jl.debit - jl.credit ELSE 0 END),0) AS expense
+       FROM journal_lines jl
+       JOIN journals j ON j.id = jl.journal_id AND j.status = 'POSTED' AND j.source <> 'CLOSE'
+       JOIN accounts a ON a.id = jl.account_id
+      WHERE ${cond.join(" AND ")}
+      GROUP BY jl.project_id`,
+    params,
+  );
+  const sumMap = new Map(sums.rows.map((x) => [x.project_id, { revenue: dec(x.revenue), expense: dec(x.expense) }]));
+  const projects = await db.query<{
+    id: string; name: string; contract_no: string; customer_name: string;
+    start_date: string | Date | null; end_date: string | Date | null; is_active: boolean;
+  }>(
+    `SELECT id, name, contract_no, customer_name, start_date, end_date, is_active
+       FROM projects WHERE company_id = $1 ORDER BY name`,
+    [companyId],
+  );
+  let tRev = 0n, tExp = 0n;
+  const rows = projects.rows.map((p) => {
+    const v = sumMap.get(p.id) ?? { revenue: 0n, expense: 0n };
+    const profit = v.revenue - v.expense;
+    tRev += v.revenue;
+    tExp += v.expense;
+    return {
+      projectId: p.id,
+      name: p.name,
+      contractNo: p.contract_no,
+      customer: p.customer_name,
+      startDate: p.start_date
+        ? (p.start_date instanceof Date ? p.start_date.toISOString().slice(0, 10) : String(p.start_date).slice(0, 10))
+        : null,
+      startDateDisplay: formatReportDate(p.start_date, dateFormat),
+      endDate: p.end_date
+        ? (p.end_date instanceof Date ? p.end_date.toISOString().slice(0, 10) : String(p.end_date).slice(0, 10))
+        : null,
+      endDateDisplay: formatReportDate(p.end_date, dateFormat),
+      isActive: Boolean(p.is_active),
+      revenue: fmt(v.revenue),
+      expense: fmt(v.expense),
+      profit: fmt(profit),
+      marginPct: pct2(profit, v.revenue),
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    dateFormat,
+    rows,
+    totals: { projects: rows.length, revenue: fmt(tRev), expense: fmt(tExp), profit: fmt(tRev - tExp) },
+  };
+}

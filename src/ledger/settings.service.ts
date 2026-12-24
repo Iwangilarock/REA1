@@ -12,6 +12,7 @@ interface SettingsRow {
   tax_enabled: boolean;
   tax_rate: string;
   invoice_footer: string;
+  date_format: string;
   updated_at: string | Date;
 }
 
@@ -24,6 +25,7 @@ export interface SettingsInput {
   taxEnabled?: boolean;
   taxRate?: string | number;
   invoiceFooter?: string;
+  dateFormat?: string;
 }
 
 async function ensureRow(db: Queryable, companyId: string): Promise<SettingsRow> {
@@ -33,7 +35,7 @@ async function ensureRow(db: Queryable, companyId: string): Promise<SettingsRow>
   );
   const r = await db.query<SettingsRow>(
     `SELECT company_id, address, phone, email, npwp, fiscal_year_start_month, tax_enabled,
-            tax_rate, invoice_footer, updated_at
+            tax_rate, invoice_footer, date_format, updated_at
        FROM company_settings WHERE company_id = $1`,
     [companyId],
   );
@@ -52,6 +54,7 @@ async function toJson(db: Queryable, companyId: string, row: SettingsRow) {
     taxEnabled: Boolean(row.tax_enabled),
     taxRate: fmt(dec(String(row.tax_rate))),
     invoiceFooter: row.invoice_footer,
+    dateFormat: row.date_format ?? "YYYY-MM-DD",
   };
 }
 
@@ -97,14 +100,18 @@ export async function updateSettings(
   const npwp = b.npwp === undefined ? cur.npwp : String(b.npwp ?? "");
   const taxEnabled = b.taxEnabled === undefined ? Boolean(cur.tax_enabled) : Boolean(b.taxEnabled);
   const invoiceFooter = b.invoiceFooter === undefined ? cur.invoice_footer : String(b.invoiceFooter ?? "");
+  const dateFormat = b.dateFormat === undefined ? cur.date_format : String(b.dateFormat ?? "YYYY-MM-DD");
+  if (dateFormat !== "YYYY-MM-DD" && dateFormat !== "DD/MM/YYYY") {
+    throw new LedgerError("Invalid date format", 400);
+  }
 
   await db.query(
     `UPDATE company_settings
         SET address = $1, phone = $2, email = $3, npwp = $4,
             fiscal_year_start_month = $5, tax_enabled = $6, tax_rate = $7,
-            invoice_footer = $8, updated_at = now()
-      WHERE company_id = $9`,
-    [address, phone, email, npwp, fiscalYearStartMonth, taxEnabled, fmt(taxRate), invoiceFooter, ctx.companyId],
+            invoice_footer = $8, date_format = $9, updated_at = now()
+      WHERE company_id = $10`,
+    [address, phone, email, npwp, fiscalYearStartMonth, taxEnabled, fmt(taxRate), invoiceFooter, dateFormat, ctx.companyId],
   );
   await audit(db, {
     companyId: ctx.companyId,
@@ -112,7 +119,7 @@ export async function updateSettings(
     action: "UPDATE",
     entity: "company_settings",
     entityId: ctx.companyId,
-    detail: { fiscalYearStartMonth, taxEnabled, taxRate: fmt(taxRate) },
+    detail: { fiscalYearStartMonth, taxEnabled, taxRate: fmt(taxRate), dateFormat },
   });
   return getSettings(db, ctx.companyId);
 }

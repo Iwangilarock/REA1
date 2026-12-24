@@ -830,6 +830,21 @@
           </div>
           <p id="csvMsg" class="msg"></p>
 
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Laporan Lanjutan (F25.3)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Dari<input id="advFrom" type="date" /></label>
+            <label>s/d<input id="advTo" type="date" /></label>
+            <button class="ghost" data-adv="purchases-by-supplier">Pembelian per Pemasok</button>
+            <button class="ghost" data-adv="gross-profit-by-category">Laba per Kategori</button>
+            <button class="ghost" data-adv="profit-after-tax">Laba Setelah Pajak</button>
+            <button class="ghost" data-adv="unprocessed-sales-orders">Pesanan Belum Proses</button>
+            <button class="ghost" data-adv="unprocessed-delivery-qty">Qty DO Belum Diproses</button>
+            <button class="ghost" data-adv="project-profit-loss">Laporan Proyek</button>
+          </div>
+          <p id="advMsg" class="msg"></p>
+          <div id="advSummary" class="row" style="margin-bottom:8px;gap:16px"></div>
+          <div style="overflow-x:auto"><table id="advTable"><thead id="advHead"></thead><tbody id="advBody"></tbody></table></div>
+
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Tutup Buku Periode</h3>
           <div class="row" style="margin-bottom:8px">
             <label>Periode<input id="clPeriod" type="month" /></label>
@@ -856,6 +871,7 @@
             <label>Pajak Aktif<input id="setTaxOn" type="checkbox" /></label>
             <label>Tarif Pajak (%)<input id="setTaxRate" type="number" step="0.01" /></label>
             <label style="flex:1 1 40%">Footer Invoice<input id="setFooter" /></label>
+            <label>Format Tanggal<select id="setDateFormat"><option value="YYYY-MM-DD">YYYY-MM-DD</option><option value="DD/MM/YYYY">DD/MM/YYYY</option></select></label>
             <button id="setSave">Simpan</button>
           </div>
           <p id="setMsg" class="msg"></p>
@@ -3093,6 +3109,22 @@
         } catch (e) { setMsg("clMsg", e.message, "err"); }
       };
 
+      document.querySelectorAll("[data-adv]").forEach((b) => b.onclick = async () => {
+        const name = b.dataset.adv;
+        try {
+          const q = new URLSearchParams();
+          if ($("advFrom").value) q.set("from", $("advFrom").value);
+          if ($("advTo").value) q.set("to", $("advTo").value);
+          const r = await api(`/reports/${name}${q.toString() ? `?${q}` : ""}`);
+          const rows = r.rows || [];
+          const keys = rows.length ? Object.keys(rows[0]) : Object.keys(r).filter((k) => !["rows","totals","from","to","dateFormat","lines","taxLines"].includes(k));
+          $("advHead").innerHTML = `<tr>${keys.map((k) => `<th>${k}</th>`).join("")}</tr>`;
+          $("advBody").innerHTML = rows.map((x) => `<tr>${keys.map((k) => `<td>${x[k] === null || x[k] === undefined ? "" : x[k]}</td>`).join("")}</tr>`).join("");
+          const sum = r.totals || Object.fromEntries(keys.filter((k) => !rows.length).map((k) => [k, r[k]]));
+          $("advSummary").innerHTML = Object.entries(sum).map(([k, v]) => `${k}: <b>${v}</b>`).join(" · ");
+          setMsg("advMsg", `${rows.length} baris`, "ok");
+        } catch (e) { setMsg("advMsg", e.message, "err"); }
+      });
       async function loadSettingsTab() {
         if (!$("setFyMonth").options.length) {
           const names = ["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
@@ -3109,6 +3141,7 @@
           $("setTaxOn").checked = !!s.taxEnabled;
           $("setTaxRate").value = String(Number(s.taxRate));
           $("setFooter").value = s.invoiceFooter || "";
+          $("setDateFormat").value = s.dateFormat || "YYYY-MM-DD";
         } catch (e) { setMsg("setMsg", e.message, "err"); }
       }
       $("setSave").onclick = async () => {
@@ -3116,7 +3149,8 @@
           await api("/settings", { method: "PUT", body: JSON.stringify({
             address: $("setAddr").value, phone: $("setPhone").value, email: $("setEmail").value, npwp: $("setNpwp").value,
             fiscalYearStartMonth: Number($("setFyMonth").value), taxEnabled: $("setTaxOn").checked,
-            taxRate: String($("setTaxRate").value || "0"), invoiceFooter: $("setFooter").value }) });
+            taxRate: String($("setTaxRate").value || "0"), invoiceFooter: $("setFooter").value,
+            dateFormat: $("setDateFormat").value }) });
           setMsg("setMsg", "Pengaturan disimpan", "ok");
           await loadSettingsTab();
         } catch (e) { setMsg("setMsg", e.message, "err"); }
