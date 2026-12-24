@@ -47,7 +47,7 @@ Di menu-tree: widget upcoming-events, top-expense, sales, recently-transaction, 
 - Pengiriman / FOB — **BELUM**.
 - Gaji dan Tunjangan / Karyawan — **BELUM**.
 - Transaksi Berulang (recurring) — **BELUM**.
-- Proses Akhir Bulan (tutup buku, penyusutan via proses, cegah stok minus) — **SEBAGIAN** (depreciation run manual F7; belum ada tutup buku).
+- Proses Akhir Bulan (tutup buku, penyusutan via proses, cegah stok minus) — **SEBAGIAN** (depreciation run manual F7; tutup buku/year-end closing **ADA** F17 via `period-closings`).
 - Kontak, Kalender, Log Aktivitas, Transaksi Favorit (memorize), Departemen & Proyek — **BELUM** (audit ada internal).
 
 ### 4. Buku Besar — SEBAGIAN
@@ -106,12 +106,12 @@ Di menu-tree: widget upcoming-events, top-expense, sales, recently-transaction, 
 - Kategori Aset Tetap / Pajak — **BELUM**.
 - Perubahan Aset Tetap (revaluasi/kapitalisasi nilai) — **BELUM**.
 - Disposisi Aset Tetap — **ADA**.
-- Pindah Aset Tetap, Aset per Lokasi — **BELUM**.
+- Pindah Aset Tetap, Aset per Lokasi — **ADA** (F14: `POST /fixed-assets/:id/move`, riwayat mutasi, laporan aset per lokasi).
 - Sewa dibayar dimuka (aset tak berwujud + amortisasi), renovasi/pembangunan — **SEBAGIAN** (metode garis lurus DDB SYD tersedia; aset tak berwujud **BELUM**).
 
 ### 10. Manufaktur — ADA (inti)
 - Formula Produksi (BOM), Rencana Produksi (MO), Perintah Kerja (WO), Pengambilan Bahan Baku (material slip), Persiapan Bahan Baku, Penyelesaian Barang Jadi, Alokasi Biaya Produksi, Tahapan Proses, Standar Biaya Produksi, Penanggung Jawab, Tahapan Produksi — **ADA** (F6; standar biaya produksi / variance **BELUM**).
-- Subkon Biaya Produksi, Perhitungan Nilai Variance, Laporan HPP Produksi, Jadwal Produksi, Pemenuhan Bahan Baku, Monitor WO, Histori WO — **SEBAGIAN** (laporan HPP & monitor **BELUM**).
+- Subkon Biaya Produksi, Perhitungan Nilai Variance, Laporan HPP Produksi, Jadwal Produksi, Pemenuhan Bahan Baku, Monitor WO, Histori WO — **SEBAGIAN** (F14: laporan HPP produksi `reports/production-cost`, ringkasan produksi `reports/production-summary`, histori WO `work-orders/:id/history`; subkon & variance **BELUM**).
 
 ### 11. Proyek Kontraktor (Beta) — BELUM
 Proyek kontraktor, rencana anggaran, bahan baku terpakai, survey proyek, penyelesaian proyek, monitoring, timeline, alokasi bahan proyek, formula pekerjaan & biaya.
@@ -121,8 +121,8 @@ Proyek kontraktor, rencana anggaran, bahan baku terpakai, survey proyek, penyele
 - Terkait: penomoran faktur pajak (NSFP), faktur pajak masukan/keluaran, PPN 12%, SPT Masa PPN/PPNBM, SPT PPh 21 (1721), 1721-A1, bukti potong, SPT PPh 23, PPh 15, ePPh 2326/1771.
 
 ### 13. Laporan — SEBAGIAN
-Sudah ada: buku besar, neraca saldo, neraca, laba rugi, arus kas, aging piutang, penjualan per pelanggan, laporan manufaktur/kartu aset sebagian.
-Belum: 200+ daftar laporan lain — umur utang (aging payable), laporan per departemen/cabang, laporan per kategori barang, laporan pembelian per pemasok, pesanan belum proses, kuantitas DO belum diproses, monitoring HPP/margin, laba setelah pajak, grafik harta bersih, laporan pinjaman karyawan, laporan selisih penjualan vs laba rugi, laporan PPN masukan/keluaran, SPT, laporan proyek, format laporan tersimpan, format tanggal DD/MM/YYYY.
+Sudah ada: buku besar, neraca saldo (filter `asOf`), neraca (`asOf`), laba rugi (`from`/`to`), arus kas langsung/rinci/tidak langsung, laporan HPP (`reports/cogs`), laba kotor per barang, aging piutang, aging utang, penjualan per pelanggan, aset per lokasi, laporan HPP/ringkasan produksi, laporan pajak (PPN return), laporan stok/minimum, ringkasan payroll, budget variance, **ekspor CSV 13 laporan** (`GET /reports/export?report=…`) (F15–F16).
+Belum: laporan per departemen/cabang, laporan per kategori barang, laporan pembelian per pemasok, pesanan belum proses, kuantitas DO belum diproses, laba setelah pajak, grafik harta bersih, laporan pinjaman karyawan, laporan selisih penjualan vs laba rugi, SPT, laporan proyek, format laporan tersimpan, format tanggal DD/MM/YYYY.
 
 ## Prioritas usulan pengembangan berikutnya
 
@@ -131,6 +131,12 @@ Belum: 200+ daftar laporan lain — umur utang (aging payable), laporan per depa
 3. **Retur**: penjualan & pembelian (dari faktur, sebagian, lunas → refund/potong faktur lain).
 4. **Stok opname 2 tahap** (perintah → hasil, import) + stok minimum + FIFO + multi gudang transfer.
 5. **Master pendukung**: payment term, syarat pengiriman, FOB, kategori pelanggan/pemasok/barang, merek, karyawan, departemen & proyek.
-6. **Buku besar lanjutan**: pencatatan beban (accrual), pencatatan gaji + PPh 21, anggaran + monitor, pinjaman karyawan, proses akhir bulan (tutup buku).
+6. **Buku besar lanjutan**: pencatatan beban (accrual), pencatatan gaji + PPh 21, anggaran + monitor, pinjaman karyawan. ~~proses akhir bulan (tutup buku)~~ → **ADA** F17 (`period-closings`: jurnal CLOSE ke akun 3200, kunci periode di `postJournal` → 409, reopen closing terakhir, laporan P&L mengecualikan jurnal CLOSE).
 7. **Pajak & laporan lanjutan**: umur utang, laporan per departemen/cabang, monitoring HPP, laporan pajak.
 8. **Canggih/opsional**: penawaran penjualan, faktur proforma, approval, penomoran fleksibel, desain cetakan, dashboard widget, transaksi berulang, cabang, kontraktor, integrasi e-faktur/e-commerce.
+
+## Ringkasan fase terakhir (F14–F17)
+- **F14**: dropdown syarat pembayaran (`payment-terms`), pindah aset + riwayat + aset per lokasi, histori WO, HPP & ringkasan produksi.
+- **F15**: arus kas rinci (per bank + 3 kategori) & tidak langsung (`netChangeCheck == netChange`), laporan HPP lengkap (persediaan awal + pembelian − persediaan akhir), laba kotor per barang.
+- **F16**: filter tanggal neraca saldo/neraca (`asOf`) & laba rugi (`from`,`to`), ekspor CSV 13 laporan (`/reports/export`, escaping RFC, `Content-Disposition`), UI Neraca/Laba Rugi/Neraca Saldo per tanggal + tombol CSV.
+- **F17**: tutup buku per periode (`period_closings` 0016), jurnal `CLOSE` menolkan REVENUE/EXPENSE ke 3200 Laba Ditahan, kunci periode (`Period is closed` 409, opsi `allowClosed`), reopen closing terakhir (VOID + hapus), laporan P&L/HPP/arus kas tidak langsung/dashboard/budget tidak menghitung jurnal CLOSE.
