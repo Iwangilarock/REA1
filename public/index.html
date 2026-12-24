@@ -1024,6 +1024,27 @@
           <p id="prsSummary"></p>
           <table><thead><tr><th>No</th><th>Tanggal</th><th>Periode</th><th>Karyawan</th><th>Metode</th><th class="num">Bruto</th><th class="num">PPh 21</th><th class="num">Net</th><th>Bank</th><th>Status</th><th></th></tr></thead><tbody id="prBody"></tbody></table>
 
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Pinjaman Karyawan</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Karyawan<select id="elEmp"></select></label>
+            <label>Tanggal<input id="elDate" type="date" /></label>
+            <label>Pokok<input id="elAmount" type="number" step="0.01" /></label>
+            <label>Bunga %<input id="elRate" type="number" step="0.01" value="0" /></label>
+            <label>Angsuran (kali)<input id="elInst" type="number" step="1" value="1" /></label>
+            <label>Rekening Bank<select id="elBank"></select></label>
+            <label>Catatan<input id="elMemo" /></label>
+            <button id="elSave">Buat Pinjaman</button>
+          </div>
+          <p id="elMsg" class="msg"></p>
+          <div class="row" style="margin-bottom:8px">
+            <label>Status<select id="elFilterStatus"><option value="">Semua</option><option value="ACTIVE">Active</option><option value="PAID">Paid</option><option value="VOID">Void</option></select></label>
+            <label>Dari<input id="elReportFrom" type="date" /></label>
+            <label>Sampai<input id="elReportTo" type="date" /></label>
+            <button id="elReportLoad" class="ghost">Laporan Pinjaman</button>
+          </div>
+          <p id="elReportSummary"></p>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>Karyawan</th><th class="num">Pokok</th><th class="num">Bunga</th><th class="num">Total</th><th class="num">Angsuran</th><th class="num">Dibayar</th><th class="num">Sisa</th><th>Status</th><th></th></tr></thead><tbody id="elBody"></tbody></table>
+
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Bukti Potong PPh 23</h3>
           <div class="row" style="margin-bottom:8px">
             <label>Jenis<select id="p23Type"><option value="WITHHELD">Kita Potong (bayar jasa)</option><option value="RECEIVED">Kita Dipotong (terima pembayaran)</option></select></label>
@@ -3113,6 +3134,7 @@
           cashState.banks = banks.data || [];
           $("prBank").innerHTML = bankOptions($("prBank").value, true);
           $("p23Bank").innerHTML = bankOptions($("p23Bank").value, true);
+          $("elBank").innerHTML = bankOptions($("elBank").value, true);
         } catch (e) { setMsg("prMsg", e.message, "err"); }
         if (!$("p23Date").value) $("p23Date").value = today;
         if (!$("p23Month").value) $("p23Month").value = today.slice(0, 7);
@@ -3162,7 +3184,9 @@
           $("empBody").innerHTML = emps.map((x) => `<tr><td>${x.name}</td><td>${x.npwp || ""}</td><td>${x.position || ""}</td><td>${x.ptkp_status || ""}</td>
             <td class="num">${money(x.base_salary)}</td><td class="num">${money(x.allowance)}</td><td>${x.is_active ? "Aktif" : "Nonaktif"}</td></tr>`).join("");
           $("prEmp").innerHTML = `<option value="">— pilih karyawan —</option>` + emps.map((x) => `<option value="${x.id}">${x.name}</option>`).join("");
+          $("elEmp").innerHTML = `<option value="">— pilih karyawan —</option>` + emps.map((x) => `<option value="${x.id}">${x.name}</option>`).join("");
         } catch (e) { setMsg("empMsg", e.message, "err"); }
+        if (!$("elDate").value) $("elDate").value = today;
         try {
           const r = await api("/payrolls");
           $("prBody").innerHTML = (r.data || []).map((x) => `<tr><td>${x.number}</td><td>${x.date}</td><td>${x.period}</td><td>${x.employee_name || ""}</td>
@@ -3173,7 +3197,58 @@
             catch (e2) { setMsg("prMsg", e2.message, "err"); }
           });
         } catch (e) { setMsg("prMsg", e.message, "err"); }
+        await loadEmployeeLoans();
       }
+      async function loadEmployeeLoans() {
+        try {
+          const st = $("elFilterStatus").value;
+          const r = await api(`/employee-loans${st ? `?status=${encodeURIComponent(st)}` : ""}`);
+          const rows = r.data || [];
+          $("elBody").innerHTML = rows.map((x) => `<tr><td>${x.number}</td><td>${x.date}</td><td>${x.employeeName || ""}</td>
+            <td class="num">${money(x.principal)}</td><td class="num">${money(x.interestAmount)}</td><td class="num">${money(x.totalAmount)}</td>
+            <td class="num">${money(x.installmentAmount)} x ${x.installments}</td><td class="num">${money(Number(x.paidPrincipal) + Number(x.paidInterest))}</td>
+            <td class="num">${money(x.remaining)}</td><td>${x.status}</td>
+            <td>${x.status === "ACTIVE" ? `<button class="ghost elPay" data-id="${x.id}" data-rem="${x.remaining}">Angsuran</button>` : ""}
+            ${x.status === "ACTIVE" && Number(x.paidPrincipal) === 0 && Number(x.paidInterest) === 0 ? `<button class="ghost elVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
+          $("elBody").querySelectorAll(".elPay").forEach((b) => b.onclick = async () => {
+            const amountInput = prompt("Jumlah angsuran", b.dataset.rem);
+            if (amountInput === null) return;
+            try {
+              const res = await api(`/employee-loans/${b.dataset.id}/payments`, { method: "POST", body: JSON.stringify({ date: todayStr(), amount: amountInput, bankAccountId: $("elBank").value }) });
+              setMsg("elMsg", `Angsuran ${money(res.payments[res.payments.length - 1].amount)} tersimpan · sisa ${money(res.remaining)}`, "ok");
+              await loadEmployeeLoans();
+            } catch (e2) { setMsg("elMsg", e2.message, "err"); }
+          });
+          $("elBody").querySelectorAll(".elVoid").forEach((b) => b.onclick = async () => {
+            try {
+              await api(`/employee-loans/${b.dataset.id}/void`, { method: "POST", body: "{}" });
+              setMsg("elMsg", "Pinjaman di-void", "ok");
+              await loadEmployeeLoans();
+            } catch (e2) { setMsg("elMsg", e2.message, "err"); }
+          });
+        } catch (e) { setMsg("elMsg", e.message, "err"); }
+      }
+      $("elFilterStatus").onchange = loadEmployeeLoans;
+      $("elSave").onclick = async () => {
+        try {
+          const body = { employeeId: $("elEmp").value, date: $("elDate").value, amount: $("elAmount").value, interestRate: $("elRate").value || "0", installments: Number($("elInst").value || "1"), bankAccountId: $("elBank").value, memo: $("elMemo").value };
+          const r = await api("/employee-loans", { method: "POST", body: JSON.stringify(body) });
+          setMsg("elMsg", `${r.number} · pokok ${money(r.principal)} · bunga ${money(r.interestAmount)} · angsuran ${money(r.installmentAmount)} x ${r.installments}`, "ok");
+          $("elAmount").value = ""; $("elMemo").value = "";
+          await loadEmployeeLoans();
+        } catch (e) { setMsg("elMsg", e.message, "err"); }
+      };
+      $("elReportLoad").onclick = async () => {
+        try {
+          const q = new URLSearchParams();
+          if ($("elReportFrom").value) q.set("from", $("elReportFrom").value);
+          if ($("elReportTo").value) q.set("to", $("elReportTo").value);
+          const r = await api(`/reports/employee-loans${q.toString() ? `?${q}` : ""}`);
+          const t = r.totals || {};
+          $("elReportSummary").innerHTML = `Pinjaman <b>${(r.data || []).length}</b> · Pokok <b>${money(t.principal)}</b> · Bunga <b>${money(t.interest)}</b> · Dibayar <b>${money(t.paid)}</b> · Sisa <b>${money(t.remaining)}</b>`;
+          setMsg("elMsg", `${(r.summary || []).length} karyawan punya pinjaman`, "ok");
+        } catch (e) { setMsg("elMsg", e.message, "err"); }
+      };
       $("taxSave").onclick = async () => {
         try {
           const r = await api("/taxes", { method: "POST", body: JSON.stringify({ code: $("taxCode").value, name: $("taxName").value, kind: $("taxKind").value, rate: $("taxRate").value || "0" }) });

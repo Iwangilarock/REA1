@@ -348,6 +348,7 @@ export const DEFAULT_COA: { code: string; name: string; type: AccountType }[] = 
   { code: "1110", name: "Bank", type: "ASSET" },
   { code: "1150", name: "PPN Masukan", type: "ASSET" },
   { code: "1160", name: "PPh 23 Dibayar Dimuka", type: "ASSET" },
+  { code: "1170", name: "Piutang Karyawan", type: "ASSET" },
   { code: "1190", name: "Piutang Belum Ditagih", type: "ASSET" },
   { code: "1200", name: "Piutang Usaha", type: "ASSET" },
   { code: "1250", name: "Uang Muka Pembelian", type: "ASSET" },

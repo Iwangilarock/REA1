@@ -3,6 +3,7 @@ import { LedgerController } from "./ledger.controller.js";
 import { CashController } from "./cash.controller.js";
 import { PurchasingController } from "./purchasing.controller.js";
 import { PurchaseRequisitionController } from "./purchase-requisition.controller.js";
+import { EmployeeLoanController } from "./employee-loan.controller.js";
 import { SalesController } from "./sales.controller.js";
 import { InventoryController } from "./inventory.controller.js";
 import { ManufacturingController } from "./manufacturing.controller.js";
@@ -31,6 +32,7 @@ import { IntegrationsController } from "./integrations.controller.js";
     CashController,
     PurchasingController,
     PurchaseRequisitionController,
+    EmployeeLoanController,
     SalesController,
     InventoryController,
     ManufacturingController,
