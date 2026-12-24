@@ -11,6 +11,7 @@ import {
   resolveWarehouseId,
 } from "./inventory.service.js";
 import { resolveDueDate } from "./terms.js";
+import { resolveContact } from "./master-data.service.js";
 
 const SCALE = 10000n;
 
@@ -81,9 +82,9 @@ function normalizeLines(lines: SalesLineInput[] | undefined): {
 
 async function getSoRow(db: Queryable, companyId: string, id: string) {
   const r = await db.query<{
-    id: string; number: string; date: string; customer_name: string; status: string; memo: string; total: string; created_at: string;
+    id: string; number: string; date: string; customer_name: string; contact_id: string | null; status: string; memo: string; total: string; created_at: string;
   }>(
-    `SELECT id, number, date, customer_name, status, memo, total, created_at
+    `SELECT id, number, date, customer_name, contact_id, status, memo, total, created_at
        FROM sales_orders WHERE id = $1 AND company_id = $2`,
     [id, companyId],
   );
@@ -106,18 +107,23 @@ async function getSoLines(db: Queryable, companyId: string, soId: string) {
 export async function createSalesOrder(
   db: Queryable,
   ctx: { companyId: string; userId: string },
-  body: { date: string; customerName: string; memo?: string; lines: SalesLineInput[] },
+  body: { date: string; customerName?: string; contactId?: string; memo?: string; lines: SalesLineInput[] },
 ) {
-  if (!body?.date || !body?.customerName) throw new LedgerError("date and customerName required", 400);
+  const contact = body?.contactId
+    ? await resolveContact(db, ctx.companyId, body.contactId, "CUSTOMER")
+    : null;
+  const customerName = body?.customerName || contact?.name || "";
+  const contactId = contact?.id ?? null;
+  if (!body?.date || !customerName) throw new LedgerError("date and customerName required", 400);
   const lines = normalizeLines(body.lines);
   for (const l of lines) l.itemId = await resolveItemId(db, ctx.companyId, l.itemId);
   const total = lines.reduce((acc, l) => acc + l.amount, 0n);
   const number = await nextNumber(db, ctx.companyId, "SO", "sales_orders");
   const id = randomUUID();
   await db.query(
-    `INSERT INTO sales_orders (id, company_id, number, date, customer_name, status, memo, total)
-     VALUES ($1,$2,$3,$4,$5,'DRAFT',$6,$7)`,
-    [id, ctx.companyId, number, body.date, body.customerName, body.memo ?? "", fmt(total)],
+    `INSERT INTO sales_orders (id, company_id, number, date, customer_name, contact_id, status, memo, total)
+     VALUES ($1,$2,$3,$4,$5,$6,'DRAFT',$7,$8)`,
+    [id, ctx.companyId, number, body.date, customerName, contactId, body.memo ?? "", fmt(total)],
   );
   for (const l of lines) {
     await db.query(
@@ -138,7 +144,8 @@ export async function createSalesOrder(
     id,
     number,
     status: "DRAFT",
-    customerName: body.customerName,
+    customerName,
+    contactId,
     date: body.date,
     memo: body.memo ?? "",
     total: fmt(total),
@@ -147,7 +154,7 @@ export async function createSalesOrder(
 
 export async function listSalesOrders(db: Queryable, companyId: string) {
   const r = await db.query(
-    `SELECT id, number, date, customer_name, status, memo, total, created_at
+    `SELECT id, number, date, customer_name, contact_id, status, memo, total, created_at
        FROM sales_orders WHERE company_id = $1
       ORDER BY date DESC, number DESC`,
     [companyId],
@@ -200,12 +207,16 @@ export async function updateSalesOrder(
   db: Queryable,
   ctx: { companyId: string; userId: string },
   id: string,
-  body: { date?: string; customerName?: string; memo?: string; lines?: SalesLineInput[] },
+  body: { date?: string; customerName?: string; contactId?: string; memo?: string; lines?: SalesLineInput[] },
 ) {
   const so = await getSoRow(db, ctx.companyId, id);
   if (so.status !== "DRAFT") throw new LedgerError("Only DRAFT sales order can be updated", 400);
   const date = body.date ?? so.date;
-  const customerName = body.customerName ?? so.customer_name;
+  const contact = body.contactId
+    ? await resolveContact(db, ctx.companyId, body.contactId, "CUSTOMER")
+    : null;
+  const customerName = body.customerName || contact?.name || so.customer_name;
+  const contactId = contact?.id ?? so.contact_id;
   const memo = body.memo ?? so.memo;
   let total = dec(so.total);
   if (body.lines !== undefined) {
@@ -222,9 +233,9 @@ export async function updateSalesOrder(
     }
   }
   await db.query(
-    `UPDATE sales_orders SET date = $1, customer_name = $2, memo = $3, total = $4
-      WHERE id = $5 AND company_id = $6`,
-    [date, customerName, memo, fmt(total), id, ctx.companyId],
+    `UPDATE sales_orders SET date = $1, customer_name = $2, memo = $3, total = $4, contact_id = $5
+      WHERE id = $6 AND company_id = $7`,
+    [date, customerName, memo, fmt(total), contactId, id, ctx.companyId],
   );
   await audit(db, {
     companyId: ctx.companyId,
@@ -556,11 +567,11 @@ async function returnsAndAppliedForInvoice(
 
 async function getInvoiceRow(db: Queryable, companyId: string, id: string) {
   const r = await db.query<{
-    id: string; number: string; date: string; customer_name: string; so_id: string | null;
+    id: string; number: string; date: string; customer_name: string; contact_id: string | null; so_id: string | null;
     status: string; tax_amount: string; total: string; journal_id: string; memo: string; created_at: string;
     due_date: string | null; payment_term_id: string | null;
   }>(
-    `SELECT id, number, date, customer_name, so_id, status, tax_amount, total, journal_id, memo, created_at,
+    `SELECT id, number, date, customer_name, contact_id, so_id, status, tax_amount, total, journal_id, memo, created_at,
             due_date, payment_term_id
        FROM sales_invoices WHERE id = $1 AND company_id = $2`,
     [id, companyId],
@@ -575,7 +586,8 @@ export async function createSalesInvoice(
   ctx: { companyId: string; userId: string },
   body: {
     date: string;
-    customerName: string;
+    customerName?: string;
+    contactId?: string;
     soId?: string;
     taxAmount?: string | number;
     memo?: string;
@@ -584,7 +596,12 @@ export async function createSalesInvoice(
     lines: SalesLineInput[];
   },
 ) {
-  if (!body?.date || !body?.customerName) throw new LedgerError("date and customerName required", 400);
+  const contact = body?.contactId
+    ? await resolveContact(db, ctx.companyId, body.contactId, "CUSTOMER")
+    : null;
+  const customerName = body?.customerName || contact?.name || "";
+  const contactId = contact?.id ?? null;
+  if (!body?.date || !customerName) throw new LedgerError("date and customerName required", 400);
   const due = await resolveDueDate(db, ctx.companyId, body.date, body.paymentTermId, body.dueDate);
   const lines = normalizeLines(body.lines);
   const total = lines.reduce((acc, l) => acc + l.amount, 0n);
@@ -633,11 +650,11 @@ export async function createSalesInvoice(
   const id = randomUUID();
   await db.query(
     `INSERT INTO sales_invoices
-       (id, company_id, number, date, customer_name, so_id, status, tax_amount, total, journal_id, memo,
+       (id, company_id, number, date, customer_name, contact_id, so_id, status, tax_amount, total, journal_id, memo,
         due_date, payment_term_id)
-     VALUES ($1,$2,$3,$4,$5,$6,'POSTED',$7,$8,$9,$10,$11,$12)`,
+     VALUES ($1,$2,$3,$4,$5,$6,$7,'POSTED',$8,$9,$10,$11,$12,$13)`,
     [
-      id, ctx.companyId, number, body.date, body.customerName,
+      id, ctx.companyId, number, body.date, customerName, contactId,
       body.soId ?? null, fmt(tax), fmt(total), journal.id, body.memo ?? "",
       due.dueDate, due.paymentTermId,
     ],
@@ -661,7 +678,8 @@ export async function createSalesInvoice(
   return {
     id,
     number,
-    customerName: body.customerName,
+    customerName,
+    contactId,
     date: body.date,
     soId: body.soId ?? null,
     status: "POSTED",
@@ -677,10 +695,10 @@ export async function createSalesInvoice(
 
 export async function listSalesInvoices(db: Queryable, companyId: string) {
   const r = await db.query<{
-    id: string; number: string; date: string; customer_name: string; so_id: string | null;
+    id: string; number: string; date: string; customer_name: string; contact_id: string | null; so_id: string | null;
     status: string; tax_amount: string; total: string; journal_id: string; memo: string; created_at: string;
   }>(
-    `SELECT id, number, date, customer_name, so_id, status, tax_amount, total, journal_id, memo, created_at,
+    `SELECT id, number, date, customer_name, contact_id, so_id, status, tax_amount, total, journal_id, memo, created_at,
             due_date, payment_term_id
        FROM sales_invoices WHERE company_id = $1
       ORDER BY date DESC, number DESC`,

@@ -204,6 +204,22 @@ async function resolveContactCategory(
   return categoryId;
 }
 
+export async function resolveContact(
+  db: Queryable,
+  companyId: string,
+  contactId: string,
+  kind: "CUSTOMER" | "SUPPLIER",
+): Promise<{ id: string; name: string }> {
+  const r = await db.query<{ id: string; name: string; type: string }>(
+    `SELECT id, name, type FROM contacts WHERE id = $1 AND company_id = $2`,
+    [contactId, companyId],
+  );
+  const c = r.rows[0];
+  if (!c) throw new LedgerError("Contact not found", 404);
+  if (c.type !== kind && c.type !== "BOTH") throw new LedgerError(`Contact must be ${kind}`, 400);
+  return { id: c.id, name: c.name };
+}
+
 export async function listContacts(db: Queryable, companyId: string, type?: string, q?: string) {
   const params: unknown[] = [companyId];
   const where = ["c.company_id = $1"];

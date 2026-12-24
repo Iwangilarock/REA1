@@ -206,6 +206,7 @@
           <h3 style="font-size:14px;color:var(--mut)">Purchase Order</h3>
           <div class="row" style="margin-bottom:8px">
             <label>Tanggal<input id="poDate" type="date" /></label>
+            <label>Kontak<select id="poContact"><option value="">— manual —</option></select></label>
             <label>Supplier<input id="poSupplier" placeholder="Nama supplier" /></label>
             <label>Memo<input id="poMemo" placeholder="Memo" /></label>
           </div>
@@ -246,6 +247,7 @@
           <h3 style="font-size:14px;color:var(--mut)">Bill</h3>
           <div class="row" style="margin-bottom:8px">
             <label>Tanggal<input id="piDate" type="date" /></label>
+            <label>Kontak<select id="piContact"><option value="">— manual —</option></select></label>
             <label>Supplier<input id="piSupplier" placeholder="Nama supplier" /></label>
             <label>PO (opsional)<select id="piPo"></select></label>
             <label>Syarat Pembayaran<select id="piTerm"><option value="">— jatuh tempo = tanggal</option></select></label>
@@ -292,6 +294,7 @@
           <h3 style="font-size:14px;color:var(--mut)">Sales Order</h3>
           <div class="row" style="margin-bottom:8px">
             <label>Tanggal<input id="soDate" type="date" /></label>
+            <label>Kontak<select id="soContact"><option value="">— manual —</option></select></label>
             <label>Pelanggan<input id="soCustomer" placeholder="Nama pelanggan" /></label>
             <label>Memo<input id="soMemo" placeholder="Memo" /></label>
           </div>
@@ -332,6 +335,7 @@
           <h3 style="font-size:14px;color:var(--mut)">Faktur (SI)</h3>
           <div class="row" style="margin-bottom:8px">
             <label>Tanggal<input id="siDate" type="date" /></label>
+            <label>Kontak<select id="siContact"><option value="">— manual —</option></select></label>
             <label>Pelanggan<input id="siCustomer" placeholder="Nama pelanggan" /></label>
             <label>SO (opsional)<select id="siSo"></select></label>
             <label>Syarat Pembayaran<select id="siTerm"><option value="">— jatuh tempo = tanggal</option></select></label>
@@ -1862,10 +1866,22 @@
           if (cur) $(id).value = cur;
         } catch (e) { /* terms optional */ }
       }
+      async function fillContactSelects() {
+        let cts = [];
+        try { cts = (await api("/contacts")).data || []; } catch (e) { return; }
+        for (const [id, kind] of [["poContact", "SUPPLIER"], ["piContact", "SUPPLIER"], ["soContact", "CUSTOMER"], ["siContact", "CUSTOMER"]]) {
+          const sel = $(id); if (!sel) continue;
+          const cur = sel.value;
+          sel.innerHTML = `<option value="">— manual —</option>` + cts.filter((c) => c.type === kind || c.type === "BOTH").map((c) => `<option value="${c.id}">${c.code} · ${c.name}</option>`).join("");
+          sel.value = cur;
+        }
+      }
+
       async function loadPurchasingTab() {
         if (!state.accounts.length) await loadAccounts();
         try {
           fillTermSelect("piTerm");
+          await fillContactSelects();
           await loadBanksForPurchase();
           await loadPurchaseOrders();
           await loadGoodsReceipts();
@@ -1916,11 +1932,11 @@
           const lines = readLines("poLines").filter((l) => l.description || Number(l.qty));
           const res = await api("/purchase-orders", {
             method: "POST",
-            body: JSON.stringify({ date: $("poDate").value, supplierName: $("poSupplier").value, memo: $("poMemo").value, lines }),
+            body: JSON.stringify({ date: $("poDate").value, supplierName: $("poSupplier").value || undefined, contactId: $("poContact").value || undefined, memo: $("poMemo").value, lines }),
           });
           setMsg("poMsg", `PO ${res.number} dibuat`, "ok");
           $("poLines").innerHTML = ""; purchaseLineRow("poLines");
-          $("poSupplier").value = ""; $("poMemo").value = "";
+          $("poSupplier").value = ""; $("poContact").value = ""; $("poMemo").value = "";
           await loadPurchaseOrders(); renderPurchaseDocs();
         } catch (e) { setMsg("poMsg", e.message, "err"); }
       };
@@ -1973,7 +1989,8 @@
         try {
           const body = {
             date: $("piDate").value,
-            supplierName: $("piSupplier").value,
+            supplierName: $("piSupplier").value || undefined,
+            contactId: $("piContact").value || undefined,
             poId: $("piPo").value || undefined,
             paymentTermId: $("piTerm").value || undefined,
             taxAmount: $("piTax").value || "0",
@@ -1983,7 +2000,7 @@
           const res = await api("/purchase-invoices", { method: "POST", body: JSON.stringify(body) });
           setMsg("piMsg", `Tagihan ${res.number} diposting`, "ok");
           $("piLines").innerHTML = ""; purchaseLineRow("piLines");
-          $("piSupplier").value = ""; $("piTax").value = "0"; $("piMemo").value = "";
+          $("piSupplier").value = ""; $("piContact").value = ""; $("piTax").value = "0"; $("piMemo").value = "";
           await loadPurchaseInvoices(); renderPurchaseDocs();
         } catch (e) { setMsg("piMsg", e.message, "err"); }
       };
@@ -2075,6 +2092,7 @@
         if (!state.accounts.length) await loadAccounts();
         try {
           fillTermSelect("siTerm");
+          await fillContactSelects();
           await loadBanksForSales();
           await loadSalesOrders();
           await loadDeliveries();
@@ -2125,11 +2143,11 @@
           const lines = readLines("soLines").filter((l) => l.description || Number(l.qty));
           const res = await api("/sales-orders", {
             method: "POST",
-            body: JSON.stringify({ date: $("soDate").value, customerName: $("soCustomer").value, memo: $("soMemo").value, lines }),
+            body: JSON.stringify({ date: $("soDate").value, customerName: $("soCustomer").value || undefined, contactId: $("soContact").value || undefined, memo: $("soMemo").value, lines }),
           });
           setMsg("soMsg", `SO ${res.number} dibuat`, "ok");
           $("soLines").innerHTML = ""; purchaseLineRow("soLines");
-          $("soCustomer").value = ""; $("soMemo").value = "";
+          $("soCustomer").value = ""; $("soContact").value = ""; $("soMemo").value = "";
           await loadSalesOrders(); renderSalesDocs();
         } catch (e) { setMsg("soMsg", e.message, "err"); }
       };
@@ -2182,7 +2200,8 @@
         try {
           const body = {
             date: $("siDate").value,
-            customerName: $("siCustomer").value,
+            customerName: $("siCustomer").value || undefined,
+            contactId: $("siContact").value || undefined,
             soId: $("siSo").value || undefined,
             paymentTermId: $("siTerm").value || undefined,
             taxAmount: $("siTax").value || "0",
@@ -2192,7 +2211,7 @@
           const res = await api("/sales-invoices", { method: "POST", body: JSON.stringify(body) });
           setMsg("siMsg", `Faktur ${res.number} diposting`, "ok");
           $("siLines").innerHTML = ""; purchaseLineRow("siLines");
-          $("siCustomer").value = ""; $("siTax").value = "0"; $("siMemo").value = "";
+          $("siCustomer").value = ""; $("siContact").value = ""; $("siTax").value = "0"; $("siMemo").value = "";
           await loadSalesInvoices(); renderSalesDocs();
         } catch (e) { setMsg("siMsg", e.message, "err"); }
       };

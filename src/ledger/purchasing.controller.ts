@@ -36,7 +36,7 @@ export class PurchasingController {
   @Post("purchase-orders")
   async createPo(
     @Req() req: Request,
-    @Body() body: { date: string; supplierName: string; memo?: string; lines: PurchaseLineInput[] },
+    @Body() body: { date: string; supplierName?: string; contactId?: string; memo?: string; lines: PurchaseLineInput[] },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "purchasing");
@@ -62,7 +62,7 @@ export class PurchasingController {
   async updatePo(
     @Req() req: Request,
     @Param("id") id: string,
-    @Body() body: { date?: string; supplierName?: string; memo?: string; lines?: PurchaseLineInput[] },
+    @Body() body: { date?: string; supplierName?: string; contactId?: string; memo?: string; lines?: PurchaseLineInput[] },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "purchasing");
