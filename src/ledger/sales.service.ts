@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal } from "../ledger.js";
 import {
+  consumeStockFifo,
   deleteMovementsByRef,
   divAmount,
   getStockState,
@@ -302,14 +303,16 @@ export async function createDelivery(
     itemId: string | null; warehouseId: string | null; costUnit: bigint; costAmount: bigint;
   }[] = [];
   const stockCache = new Map<string, { qty: bigint; value: bigint }>();
+  const fifoCache = new Map<string, { qty: bigint; cost: bigint }>();
 
   for (const l of body.lines) {
     if (!l?.soLineId) throw new LedgerError("soLineId required per line", 400);
     const pl = await db.query<{
       id: string; description: string; qty: string; unit_price: string;
-      item_id: string | null; item_code: string | null;
+      item_id: string | null; item_code: string | null; cost_method: string | null;
     }>(
-      `SELECT sol.id, sol.description, sol.qty, sol.unit_price, sol.item_id, i.code AS item_code
+      `SELECT sol.id, sol.description, sol.qty, sol.unit_price, sol.item_id, i.code AS item_code,
+              i.cost_method
          FROM sales_order_lines sol
          LEFT JOIN items i ON i.id = sol.item_id
         WHERE sol.id = $1 AND sol.so_id = $2 AND sol.company_id = $3`,
@@ -333,22 +336,38 @@ export async function createDelivery(
       itemId = soLine.item_id;
       warehouseId = await resolveWarehouseId(db, ctx.companyId, l.warehouseId ?? body.warehouseId);
       const key = `${itemId}:${warehouseId}`;
-      let st = stockCache.get(key);
-      if (!st) {
+      if (soLine.cost_method === "FIFO") {
         const cur = await getStockState(db, ctx.companyId, itemId, warehouseId);
-        st = { qty: cur.qty, value: cur.value };
+        const prev = fifoCache.get(key) ?? { qty: 0n, cost: 0n };
+        const available = cur.qty - prev.qty;
+        if (qty > available) {
+          throw new LedgerError(
+            `Insufficient stock for item ${soLine.item_code ?? soLine.description}; available ${fmt(available)}, requested ${fmt(qty)}`,
+            400,
+          );
+        }
+        const total = (await consumeStockFifo(db, ctx.companyId, itemId, warehouseId, prev.qty + qty)).totalCost;
+        costAmount = total - prev.cost;
+        costUnit = divAmount(costAmount, qty);
+        fifoCache.set(key, { qty: prev.qty + qty, cost: total });
+      } else {
+        let st = stockCache.get(key);
+        if (!st) {
+          const cur = await getStockState(db, ctx.companyId, itemId, warehouseId);
+          st = { qty: cur.qty, value: cur.value };
+        }
+        if (qty > st.qty) {
+          throw new LedgerError(
+            `Insufficient stock for item ${soLine.item_code ?? soLine.description}; available ${fmt(st.qty)}, requested ${fmt(qty)}`,
+            400,
+          );
+        }
+        costUnit = st.qty > 0n ? divAmount(st.value, st.qty) : 0n;
+        costAmount = mulAmount(qty, costUnit);
+        st.qty -= qty;
+        st.value -= costAmount;
+        stockCache.set(key, st);
       }
-      if (qty > st.qty) {
-        throw new LedgerError(
-          `Insufficient stock for item ${soLine.item_code ?? soLine.description}; available ${fmt(st.qty)}, requested ${fmt(qty)}`,
-          400,
-        );
-      }
-      costUnit = st.qty > 0n ? divAmount(st.value, st.qty) : 0n;
-      costAmount = mulAmount(qty, costUnit);
-      st.qty -= qty;
-      st.value -= costAmount;
-      stockCache.set(key, st);
     }
     prepared.push({
       soLineId: soLine.id,

@@ -4,15 +4,27 @@ import { getDb } from "../db.js";
 import { authenticate, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
 import {
+  countStockOpname,
   createItem,
   createItemAdjustment,
+  createItemTransfer,
+  createStockOpname,
   createWarehouse,
+  getItemLayers,
   getItemRow,
+  getStockOpname,
+  listItemLocations,
   listItems,
+  listItemTransfers,
+  listStockOpnames,
   listWarehouses,
+  postStockOpname,
+  stockMinimumReport,
   stockReport,
   updateItem,
   updateWarehouse,
+  voidItemTransfer,
+  voidStockOpname,
 } from "./inventory.service.js";
 
 async function ctxOf(req: Request) {
@@ -27,7 +39,7 @@ export class InventoryController {
   async createItem(
     @Req() req: Request,
     @Body()
-    body: { code: string; name: string; unit?: string; sellingPrice?: string | number; costMethod?: string },
+    body: { code: string; name: string; unit?: string; sellingPrice?: string | number; costMethod?: string; minQty?: string | number },
   ) {
     const { db, ctx } = await ctxOf(req);
     requireWrite(ctx);
@@ -51,7 +63,7 @@ export class InventoryController {
     @Req() req: Request,
     @Param("id") id: string,
     @Body()
-    body: { code?: string; name?: string; unit?: string; sellingPrice?: string | number; costMethod?: string; isActive?: boolean },
+    body: { code?: string; name?: string; unit?: string; sellingPrice?: string | number; costMethod?: string; minQty?: string | number; isActive?: boolean },
   ) {
     const { db, ctx } = await ctxOf(req);
     requireWrite(ctx);
@@ -109,5 +121,104 @@ export class InventoryController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return stockReport(db, ctx.companyId, { itemId, warehouseId, date });
+  }
+
+  @Get("items/:id/layers")
+  async getItemLayers(@Req() req: Request, @Param("id") id: string, @Query("warehouseId") warehouseId?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return getItemLayers(db, ctx.companyId, id, warehouseId);
+  }
+
+  @Get("item-locations")
+  async listItemLocations(@Req() req: Request, @Query("itemId") itemId?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return listItemLocations(db, ctx.companyId, itemId);
+  }
+
+  @Post("item-transfers")
+  async createItemTransfer(
+    @Req() req: Request,
+    @Body()
+    body: { date: string; itemId: string; fromWarehouseId: string; toWarehouseId: string; qty: string | number; memo?: string },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return createItemTransfer(db, ctx, body);
+  }
+
+  @Get("item-transfers")
+  async listItemTransfers(
+    @Req() req: Request,
+    @Query("itemId") itemId?: string,
+    @Query("warehouseId") warehouseId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return listItemTransfers(db, ctx.companyId, { itemId, warehouseId });
+  }
+
+  @Post("item-transfers/:id/void")
+  async voidItemTransfer(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return voidItemTransfer(db, ctx, id);
+  }
+
+  @Post("stock-opnames")
+  async createStockOpname(
+    @Req() req: Request,
+    @Body() body: { date: string; warehouseId: string; memo?: string; itemIds?: string[] },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return createStockOpname(db, ctx, body);
+  }
+
+  @Get("stock-opnames")
+  async listStockOpnames(@Req() req: Request, @Query("status") status?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return listStockOpnames(db, ctx.companyId, { status });
+  }
+
+  @Get("stock-opnames/:id")
+  async getStockOpname(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    return getStockOpname(db, ctx.companyId, id);
+  }
+
+  @Post("stock-opnames/:id/count")
+  async countStockOpname(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() body: { lines: { itemId: string; countedQty: string | number }[] },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return countStockOpname(db, ctx, id, body);
+  }
+
+  @Post("stock-opnames/:id/post")
+  async postStockOpname(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return postStockOpname(db, ctx, id);
+  }
+
+  @Post("stock-opnames/:id/void")
+  async voidStockOpname(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return voidStockOpname(db, ctx, id);
+  }
+
+  @Get("reports/stock-minimum")
+  async stockMinimum(@Req() req: Request) {
+    const { db, ctx } = await ctxOf(req);
+    return stockMinimumReport(db, ctx.companyId);
+  }
+
+  @Get("reports/stock-low")
+  async stockLow(@Req() req: Request) {
+    const { db, ctx } = await ctxOf(req);
+    return stockMinimumReport(db, ctx.companyId);
   }
 }

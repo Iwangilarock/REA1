@@ -22,6 +22,7 @@ async function reverseJournal(
   });
 }
 import {
+  consumeStockFifo,
   divAmount,
   getItemRow,
   getStockState,
@@ -381,8 +382,13 @@ export async function createMaterialIssue(
       throw new LedgerError(`Insufficient stock for item ${item.code}; available ${fmt(available)}, requested ${fmt(qty)}`, 400);
     }
     stockCache.set(item.id, available - qty);
-    const unitCost = await itemAverage(db, ctx.companyId, item.id);
-    prepared.push({ itemId: item.id, qty, unitCost, amount: mulAmount(qty, unitCost) });
+    if (item.cost_method === "FIFO") {
+      const fifo = await consumeStockFifo(db, ctx.companyId, item.id, warehouse.id, qty);
+      prepared.push({ itemId: item.id, qty, unitCost: divAmount(fifo.totalCost, qty), amount: fifo.totalCost });
+    } else {
+      const unitCost = await itemAverage(db, ctx.companyId, item.id);
+      prepared.push({ itemId: item.id, qty, unitCost, amount: mulAmount(qty, unitCost) });
+    }
   }
   const totalCost = prepared.reduce((acc, l) => acc + l.amount, 0n);
   const number = await nextNumber(db, ctx.companyId, "MS", "material_issues");
