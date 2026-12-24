@@ -70,6 +70,7 @@
           <button data-tab="pembelian">Pembelian</button>
           <button data-tab="penjualan">Penjualan</button>
           <button data-tab="persediaan">Persediaan</button>
+          <button data-tab="manufaktur">Manufaktur</button>
         </div>
 
         <section id="tab-coa" class="card">
@@ -414,6 +415,100 @@
             <tbody id="mvBody"></tbody>
           </table>
         </section>
+
+        <section id="tab-manufaktur" class="card hidden">
+          <h3 style="font-size:14px;color:var(--mut)">Bill of Materials (BOM)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Barang Jadi<select id="bomFg"></select></label>
+            <label>Qty Output<input id="bomQty" type="number" step="0.0001" value="1" /></label>
+            <button id="bomAddLine" class="ghost">Tambah Komponen</button>
+            <button id="bomSave">Simpan BOM</button>
+          </div>
+          <table class="lines">
+            <thead><tr><th>Komponen</th><th class="num">Qty</th><th></th></tr></thead>
+            <tbody id="bomLines"></tbody>
+          </table>
+          <p id="bomMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>No</th><th>Barang Jadi</th><th class="num">Qty</th><th>Status</th></tr></thead>
+            <tbody id="bomBody"></tbody>
+          </table>
+
+          <h3 style="font-size:14px;color:var(--mut)">Manufacturing Order (MO)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>BOM<select id="moBom"></select></label>
+            <label>Qty<input id="moQty" type="number" step="0.0001" value="1" /></label>
+            <label>Tanggal<input id="moDate" type="date" /></label>
+            <label>Memo<input id="moMemo" /></label>
+            <button id="moSave">Buat MO</button>
+          </div>
+          <p id="moMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>No</th><th>BOM</th><th>Barang</th><th class="num">Qty</th><th>Tanggal</th><th>Status</th><th></th></tr></thead>
+            <tbody id="moBody"></tbody>
+          </table>
+
+          <h3 style="font-size:14px;color:var(--mut)">Work Order (WO)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>MO Terkonfirmasi<select id="woMo"></select></label>
+            <label>Qty<input id="woQty" type="number" step="0.0001" value="1" /></label>
+            <label>Tanggal<input id="woDate" type="date" /></label>
+            <button id="woSave">Buat WO</button>
+          </div>
+          <p id="woMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>No</th><th>MO</th><th>Barang</th><th class="num">Qty</th><th class="num">Diterima</th><th>Status</th><th class="num">Variance</th><th></th></tr></thead>
+            <tbody id="woBody"></tbody>
+          </table>
+
+          <h3 style="font-size:14px;color:var(--mut)">Pengambilan Bahan (MS)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>WO Aktif<select id="msWo"></select></label>
+            <label>Gudang<select id="msWh"></select></label>
+            <label>Tanggal<input id="msDate" type="date" /></label>
+            <label>Memo<input id="msMemo" /></label>
+            <button id="msAddLine" class="ghost">Tambah Bahan</button>
+            <button id="msSave">Posting MS</button>
+          </div>
+          <table class="lines">
+            <thead><tr><th>Barang</th><th class="num">Qty</th><th></th></tr></thead>
+            <tbody id="msLines"></tbody>
+          </table>
+          <p id="msMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>No</th><th>WO</th><th>Gudang</th><th>Tanggal</th><th class="num">Total Biaya</th><th>Status</th><th></th></tr></thead>
+            <tbody id="msBody"></tbody>
+          </table>
+
+          <h3 style="font-size:14px;color:var(--mut)">Alokasi Biaya (CDT)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>WO Aktif<select id="cdtWo"></select></label>
+            <label>Tanggal<input id="cdtDate" type="date" /></label>
+            <label>Jumlah<input id="cdtAmount" type="number" step="0.01" /></label>
+            <label>Akun Kredit<select id="cdtAcc"></select></label>
+            <label>Memo<input id="cdtMemo" /></label>
+            <button id="cdtSave">Posting CDT</button>
+          </div>
+          <p id="cdtMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>No</th><th>WO</th><th>Tanggal</th><th class="num">Jumlah</th><th>Akun Kredit</th><th>Status</th><th></th></tr></thead>
+            <tbody id="cdtBody"></tbody>
+          </table>
+
+          <h3 style="font-size:14px;color:var(--mut)">Penerimaan Barang Jadi (FGS)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>WO Aktif<select id="fgsWo"></select></label>
+            <label>Gudang<select id="fgsWh"></select></label>
+            <label>Tanggal<input id="fgsDate" type="date" /></label>
+            <label>Qty<input id="fgsQty" type="number" step="0.0001" /></label>
+            <button id="fgsSave">Posting FGS</button>
+          </div>
+          <p id="fgsMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>No</th><th>WO</th><th>Gudang</th><th>Tanggal</th><th class="num">Qty</th><th class="num">Harga Standar</th><th class="num">Jumlah</th><th>Status</th><th></th></tr></thead>
+            <tbody id="fgsBody"></tbody>
+          </table>
+        </section>
       </section>
     </main>
 
@@ -476,13 +571,14 @@
 
       document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => {
         document.querySelectorAll("[data-tab]").forEach((x) => x.classList.toggle("active", x === b));
-        ["coa", "journal", "tb", "ledger", "cash", "pembelian", "penjualan", "persediaan"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
+        ["coa", "journal", "tb", "ledger", "cash", "pembelian", "penjualan", "persediaan", "manufaktur"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
         if (b.dataset.tab === "tb") loadTrialBalance();
         if (b.dataset.tab === "ledger") loadLedgerAccounts();
         if (b.dataset.tab === "cash") loadCashTab();
         if (b.dataset.tab === "pembelian") loadPurchasingTab();
         if (b.dataset.tab === "penjualan") loadSalesTab();
         if (b.dataset.tab === "persediaan") loadInventoryTab();
+        if (b.dataset.tab === "manufaktur") loadManufacturingTab();
       });
 
       async function loadAccounts() {
@@ -1220,6 +1316,140 @@
       };
 
       $("stLoad").onclick = () => loadStockReport().catch((e) => setMsg("stockTotal", e.message, "err"));
+
+      // ------------------------------------------------------------ Manufaktur
+      const mfg = { items: [], whs: [], accounts: [] };
+      const optItems = () => mfg.items.map((i) => `<option value="${i.id}">${i.code} · ${i.name}</option>`).join("");
+      const optWhs = () => mfg.whs.map((w) => `<option value="${w.id}">${w.name}</option>`).join("");
+      const setSel = (id, html, val) => { const el = $(id); const v = val ?? el.value; el.innerHTML = html; if ([...el.options].some((o) => o.value === v)) el.value = v; };
+      const docBtns = (items) => items.map((x) => `<button class="ghost" onclick="${x.fn}">${x.label}</button>`).join(" ");
+
+      function addBomLine() {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td><select class="bomCompItem">${optItems()}</select></td>
+          <td><input class="bomCompQty" type="number" step="0.0001" value="1" /></td>
+          <td><button type="button" class="ghost">×</button></td>`;
+        tr.querySelector("button").onclick = () => tr.remove();
+        $("bomLines").appendChild(tr);
+      }
+      function addMsLine() {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td><select class="msLineItem">${optItems()}</select></td>
+          <td><input class="msLineQty" type="number" step="0.0001" value="1" /></td>
+          <td><button type="button" class="ghost">×</button></td>`;
+        tr.querySelector("button").onclick = () => tr.remove();
+        $("msLines").appendChild(tr);
+      }
+
+      async function loadManufacturingTab(keepMsg) {
+        try {
+          const [items, whs, accs, boms, mos, wos, mss, cdts, fgss] = await Promise.all([
+            api("/items"), api("/warehouses"), api("/accounts"), api("/boms"),
+            api("/manufacturing-orders"), api("/work-orders"), api("/material-issues"),
+            api("/cost-allocations"), api("/finished-goods-receipts"),
+          ]);
+          mfg.items = items.data || [];
+          mfg.whs = whs.data || [];
+          mfg.accounts = accs.data || accs || [];
+          const wosArr = wos.data || [];
+          const openWos = wosArr.filter((w) => w.status === "OPEN");
+          const confirmedMos = (mos.data || []).filter((m) => m.status === "CONFIRMED");
+
+          setSel("bomFg", optItems());
+          setSel("moBom", (boms.data || []).filter((b) => b.is_active !== false).map((b) => `<option value="${b.id}">${b.number} · ${b.item_code} ${b.item_name}</option>`).join(""));
+          setSel("woMo", confirmedMos.map((m) => `<option value="${m.id}">${m.number} · ${m.item_code} (${m.qty})</option>`).join(""));
+          const woOpts = openWos.map((w) => `<option value="${w.id}">${w.number} · ${w.item_code} sisa ${Number(w.qty) - Number(w.received_qty)}</option>`).join("");
+          setSel("woMo", confirmedMos.map((m) => `<option value="${m.id}">${m.number} · ${m.item_code} (${m.qty})</option>`).join(""));
+          for (const id of ["msWo", "cdtWo", "fgsWo"]) setSel(id, woOpts);
+          for (const id of ["msWh", "fgsWh"]) setSel(id, optWhs());
+          setSel("cdtAcc", mfg.accounts.filter((a) => a.type === "EXPENSE" && a.is_active !== false).map((a) => `<option value="${a.id}">${a.code} ${a.name}</option>`).join(""));
+          const acc5210 = [...$("cdtAcc").options].find((o) => o.text.startsWith("5210"));
+          if (acc5210) $("cdtAcc").value = acc5210.value;
+
+          $("bomBody").innerHTML = (boms.data || []).map((b) => `<tr><td>${b.number}</td><td>${b.item_code} · ${b.item_name}</td><td class="num">${money(b.qty)}</td><td>${b.is_active === false ? "Nonaktif" : "Aktif"}</td></tr>`).join("");
+          $("moBody").innerHTML = (mos.data || []).map((m) => `<tr><td>${m.number}</td><td>${m.bom_number}</td><td>${m.item_code} · ${m.item_name}</td><td class="num">${money(m.qty)}</td><td>${String(m.date).slice(0, 10)}</td><td>${m.status}</td><td>${m.status === "DRAFT" ? `<button class="ghost" onclick="mfgConfirmMo('${m.id}')">Konfirmasi</button> <button class="ghost" onclick="mfgVoidMo('${m.id}')">Void</button>` : m.status === "CONFIRMED" ? `<button class="ghost" onclick="mfgVoidMo('${m.id}')">Void</button>` : ""}</td></tr>`).join("");
+          $("woBody").innerHTML = wosArr.map((w) => `<tr><td>${w.number}</td><td>${w.mo_number}</td><td>${w.item_code} · ${w.item_name}</td><td class="num">${money(w.qty)}</td><td class="num">${money(w.received_qty)}</td><td>${w.status}</td><td class="num">${w.variance_amount != null ? money(w.variance_amount) : ""}</td><td>${w.status === "OPEN" ? `<button class="ghost" onclick="mfgCloseWo('${w.id}')">Tutup WO</button>` : ""}</td></tr>`).join("");
+          $("msBody").innerHTML = (mss.data || []).map((m) => `<tr><td>${m.number}</td><td>${m.wo_number}</td><td>${m.warehouse_name}</td><td>${String(m.date).slice(0, 10)}</td><td class="num">${money(m.total_cost)}</td><td>${m.status}</td><td>${m.status === "POSTED" ? `<button class="ghost" onclick="mfgVoidMs('${m.id}')">Void</button>` : ""}</td></tr>`).join("");
+          $("cdtBody").innerHTML = (cdts.data || []).map((c) => `<tr><td>${c.number}</td><td>${c.wo_number}</td><td>${String(c.date).slice(0, 10)}</td><td class="num">${money(c.amount)}</td><td>${c.credit_account_code} ${c.credit_account_name}</td><td>${c.status}</td><td>${c.status === "POSTED" ? `<button class="ghost" onclick="mfgVoidCdt('${c.id}')">Void</button>` : ""}</td></tr>`).join("");
+          $("fgsBody").innerHTML = (fgss.data || []).map((f) => `<tr><td>${f.number}</td><td>${f.wo_number}</td><td>${f.warehouse_name}</td><td>${String(f.date).slice(0, 10)}</td><td class="num">${money(f.qty)}</td><td class="num">${money(f.unit_cost)}</td><td class="num">${money(f.amount)}</td><td>${f.status}</td><td>${f.status === "POSTED" ? `<button class="ghost" onclick="mfgVoidFgs('${f.id}')">Void</button>` : ""}</td></tr>`).join("");
+
+          for (const id of ["moDate", "woDate", "msDate", "cdtDate", "fgsDate"]) if ($(id) && !$(id).value) $(id).value = todayStr();
+        } catch (e) { setMsg("bomMsg", e.message, "err"); }
+      }
+
+      window.mfgConfirmMo = async (id) => { try { await api(`/manufacturing-orders/${id}/confirm`, { method: "POST", body: JSON.stringify({}) }); setMsg("moMsg", "MO dikonfirmasi", "ok"); await loadManufacturingTab(); } catch (e) { setMsg("moMsg", e.message, "err"); } };
+      window.mfgVoidMo = async (id) => { try { await api(`/manufacturing-orders/${id}/void`, { method: "POST", body: JSON.stringify({}) }); setMsg("moMsg", "MO di-void", "ok"); await loadManufacturingTab(); } catch (e) { setMsg("moMsg", e.message, "err"); } };
+      window.mfgCloseWo = async (id) => { try { const r = await api(`/work-orders/${id}/close`, { method: "POST", body: JSON.stringify({}) }); setMsg("woMsg", `WO ditutup, variance ${money(r.variance_amount)}`, "ok"); await loadManufacturingTab(); } catch (e) { setMsg("woMsg", e.message, "err"); } };
+      window.mfgVoidMs = async (id) => { try { await api(`/material-issues/${id}/void`, { method: "POST", body: JSON.stringify({}) }); setMsg("msMsg", "MS di-void", "ok"); await loadManufacturingTab(); } catch (e) { setMsg("msMsg", e.message, "err"); } };
+      window.mfgVoidCdt = async (id) => { try { await api(`/cost-allocations/${id}/void`, { method: "POST", body: JSON.stringify({}) }); setMsg("cdtMsg", "CDT di-void", "ok"); await loadManufacturingTab(); } catch (e) { setMsg("cdtMsg", e.message, "err"); } };
+      window.mfgVoidFgs = async (id) => { try { await api(`/finished-goods-receipts/${id}/void`, { method: "POST", body: JSON.stringify({}) }); setMsg("fgsMsg", "FGS di-void", "ok"); await loadManufacturingTab(); } catch (e) { setMsg("fgsMsg", e.message, "err"); } };
+
+      $("bomAddLine").onclick = addBomLine;
+      $("msAddLine").onclick = addMsLine;
+
+      $("bomSave").onclick = async () => {
+        try {
+          const lines = [...$("bomLines").querySelectorAll("tr")].map((tr) => ({
+            itemId: tr.querySelector(".bomCompItem").value,
+            qty: tr.querySelector(".bomCompQty").value,
+          })).filter((l) => l.itemId);
+          const r = await api("/boms", { method: "POST", body: JSON.stringify({ itemId: $("bomFg").value, qty: $("bomQty").value, lines }) });
+          setMsg("bomMsg", `BOM ${r.number} disimpan`, "ok");
+          $("bomLines").innerHTML = "";
+          await loadManufacturingTab();
+        } catch (e) { setMsg("bomMsg", e.message, "err"); }
+      };
+
+      $("moSave").onclick = async () => {
+        try {
+          const r = await api("/manufacturing-orders", { method: "POST", body: JSON.stringify({ bomId: $("moBom").value, qty: $("moQty").value, date: $("moDate").value, memo: $("moMemo").value }) });
+          setMsg("moMsg", `MO ${r.number} dibuat`, "ok");
+          $("moMemo").value = "";
+          await loadManufacturingTab();
+        } catch (e) { setMsg("moMsg", e.message, "err"); }
+      };
+
+      $("woSave").onclick = async () => {
+        try {
+          const r = await api("/work-orders", { method: "POST", body: JSON.stringify({ moId: $("woMo").value, qty: $("woQty").value, date: $("woDate").value }) });
+          setMsg("woMsg", `WO ${r.number} dibuat`, "ok");
+          await loadManufacturingTab();
+        } catch (e) { setMsg("woMsg", e.message, "err"); }
+      };
+
+      $("msSave").onclick = async () => {
+        try {
+          const lines = [...$("msLines").querySelectorAll("tr")].map((tr) => ({
+            itemId: tr.querySelector(".msLineItem").value,
+            qty: tr.querySelector(".msLineQty").value,
+          })).filter((l) => l.itemId);
+          const r = await api("/material-issues", { method: "POST", body: JSON.stringify({ woId: $("msWo").value, warehouseId: $("msWh").value, date: $("msDate").value, memo: $("msMemo").value, lines }) });
+          setMsg("msMsg", `MS ${r.number} diposting · total ${money(r.total_cost)}`, "ok");
+          $("msLines").innerHTML = "";
+          $("msMemo").value = "";
+          await loadManufacturingTab();
+        } catch (e) { setMsg("msMsg", e.message, "err"); }
+      };
+
+      $("cdtSave").onclick = async () => {
+        try {
+          const body = { woId: $("cdtWo").value, date: $("cdtDate").value, amount: $("cdtAmount").value, memo: $("cdtMemo").value };
+          if ($("cdtAcc").value) body.creditAccountId = $("cdtAcc").value;
+          const r = await api("/cost-allocations", { method: "POST", body: JSON.stringify(body) });
+          setMsg("cdtMsg", `CDT ${r.number} diposting`, "ok");
+          $("cdtAmount").value = ""; $("cdtMemo").value = "";
+          await loadManufacturingTab();
+        } catch (e) { setMsg("cdtMsg", e.message, "err"); }
+      };
+
+      $("fgsSave").onclick = async () => {
+        try {
+          const r = await api("/finished-goods-receipts", { method: "POST", body: JSON.stringify({ woId: $("fgsWo").value, warehouseId: $("fgsWh").value, date: $("fgsDate").value, qty: $("fgsQty").value }) });
+          setMsg("fgsMsg", `FGS ${r.number} · ${money(r.qty)} @ ${money(r.unit_cost)} = ${money(r.amount)}`, "ok");
+          $("fgsQty").value = "";
+          await loadManufacturingTab();
+        } catch (e) { setMsg("fgsMsg", e.message, "err"); }
+      };
 
       if (state.token) showApp(null);
     </script>
