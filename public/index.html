@@ -72,6 +72,7 @@
           <button data-tab="persediaan">Persediaan</button>
           <button data-tab="manufaktur">Manufaktur</button>
           <button data-tab="aset">Aset Tetap</button>
+          <button data-tab="valas">Valas &amp; Payout</button>
         </div>
 
         <section id="tab-coa" class="card">
@@ -554,6 +555,67 @@
             <tbody id="depBody"></tbody>
           </table>
         </section>
+
+        <section id="tab-valas" class="card hidden">
+          <h3 style="font-size:14px;color:var(--mut)">Kurs Valas (IDR per 1 unit)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Mata Uang<select id="fxCur"><option value="USD">USD</option><option value="CNY">CNY</option></select></label>
+            <label>Tanggal<input id="fxRateDate" type="date" /></label>
+            <label>Kurs<input id="fxRateVal" type="number" step="0.0001" /></label>
+            <button id="fxRateSave">Simpan Kurs</button>
+          </div>
+          <p id="fxRateMsg" class="msg"></p>
+          <table><thead><tr><th>Mata Uang</th><th>Tanggal</th><th class="num">Kurs</th></tr></thead><tbody id="fxRateBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut)">Rekening Valas</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Akun Bank<select id="fxAccBank"></select></label>
+            <label>Mata Uang<select id="fxAccCur"><option value="USD">USD</option><option value="CNY">CNY</option></select></label>
+            <button id="fxAccSave">Tambah Rekening Valas</button>
+          </div>
+          <p id="fxAccMsg" class="msg"></p>
+          <table><thead><tr><th>Rekening Bank</th><th>Mata Uang</th><th class="num">Saldo Valas</th><th class="num">Nilai Buku (IDR)</th></tr></thead><tbody id="fxAccBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut)">Transaksi Valas</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Rekening<select id="fxTxAcc"></select></label>
+            <label>Jenis<select id="fxTxType"><option value="IN">MASUK (beli/terima)</option><option value="OUT">KELUAR (jual/pakai)</option></select></label>
+            <label>Tanggal<input id="fxTxDate" type="date" /></label>
+            <label>Qty Valas<input id="fxTxQty" type="number" step="0.0001" /></label>
+            <label>Kurs (opsional)<input id="fxTxRate" type="number" step="0.0001" /></label>
+            <label>Akun Lawan<select id="fxTxCounter"></select></label>
+            <label>Memo<input id="fxTxMemo" /></label>
+            <button id="fxTxSave">Posting</button>
+          </div>
+          <p id="fxTxMsg" class="msg"></p>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>Jenis</th><th>Rekening</th><th class="num">Qty</th><th class="num">Kurs</th><th class="num">Nilai (IDR)</th><th>Status</th><th></th></tr></thead><tbody id="fxTxBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut)">Revaluasi Kurs (akhir periode)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Tanggal<input id="fxRevDate" type="date" /></label>
+            <label>Memo<input id="fxRevMemo" /></label>
+            <button id="fxRevSave">Posting Revaluasi</button>
+          </div>
+          <p id="fxRevMsg" class="msg"></p>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>Status</th><th>Memo</th><th></th></tr></thead><tbody id="fxRevBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut)">Payout e-Commerce</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Tanggal<input id="mpDate" type="date" /></label>
+            <label>Channel<select id="mpChannel">
+              <option value="SHOPEE">SHOPEE</option><option value="TOKOPEDIA">TOKOPEDIA</option>
+              <option value="TIKTOKSHOP">TIKTOKSHOP</option><option value="LAZADA">LAZADA</option>
+              <option value="BLIBLI">BLIBLI</option><option value="OTHER">OTHER</option>
+            </select></label>
+            <label>Akun Bank<select id="mpBank"></select></label>
+            <label>Bruto<input id="mpGross" type="number" step="0.01" /></label>
+            <label>Biaya/Admin<input id="mpFee" type="number" step="0.01" value="0" /></label>
+            <label>Memo<input id="mpMemo" /></label>
+            <button id="mpSave">Posting Payout</button>
+          </div>
+          <p id="mpMsg" class="msg"></p>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>Channel</th><th>Bank</th><th class="num">Bruto</th><th class="num">Biaya</th><th class="num">Net Diterima</th><th>Status</th><th></th></tr></thead><tbody id="mpBody"></tbody></table>
+        </section>
       </section>
     </main>
 
@@ -616,7 +678,7 @@
 
       document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => {
         document.querySelectorAll("[data-tab]").forEach((x) => x.classList.toggle("active", x === b));
-        ["coa", "journal", "tb", "ledger", "cash", "pembelian", "penjualan", "persediaan", "manufaktur", "aset"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
+        ["coa", "journal", "tb", "ledger", "cash", "pembelian", "penjualan", "persediaan", "manufaktur", "aset", "valas"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
         if (b.dataset.tab === "tb") loadTrialBalance();
         if (b.dataset.tab === "ledger") loadLedgerAccounts();
         if (b.dataset.tab === "cash") loadCashTab();
@@ -625,6 +687,7 @@
         if (b.dataset.tab === "persediaan") loadInventoryTab();
         if (b.dataset.tab === "manufaktur") loadManufacturingTab();
         if (b.dataset.tab === "aset") loadFixedAssetsTab();
+        if (b.dataset.tab === "valas") loadFxTab();
       });
 
       async function loadAccounts() {
@@ -1553,6 +1616,88 @@
           $("depMemo").value = "";
           await loadFixedAssetsTab();
         } catch (e) { setMsg("depMsg", e.message, "err"); }
+      };
+
+      let fxState = { accounts: [], banks: [] };
+      async function loadFxTab() {
+        try {
+          if (!state.accounts.length) await loadAccounts();
+          const [banks, accs, rates, txs, revs, mps] = await Promise.all([
+            api("/bank-accounts"), api("/fx-accounts"), api("/currencies/rates"),
+            api("/fx-transactions"), api("/fx-revaluations"), api("/marketplace-payouts"),
+          ]);
+          fxState.banks = banks.data || [];
+          cashState.banks = fxState.banks;
+          fxState.accounts = accs.data || [];
+          $("fxRateBody").innerHTML = (rates.data || []).map((r) => `<tr><td>${r.currency_code}</td><td>${r.date}</td><td class="num">${money(r.rate)}</td></tr>`).join("");
+          $("fxAccBody").innerHTML = fxState.accounts.map((a) => `<tr><td>${a.bank_name}</td><td>${a.currency_code}</td><td class="num">${money(a.qty)}</td><td class="num">${money(a.book_value)}</td></tr>`).join("");
+          $("fxAccBank").innerHTML = bankOptions("", true);
+          $("mpBank").innerHTML = bankOptions("", true);
+          $("fxTxAcc").innerHTML = fxState.accounts.map((a) => `<option value="${a.id}">${a.bank_name} · ${a.currency_code} (${money(a.qty)})</option>`).join("");
+          $("fxTxCounter").innerHTML = accountOptions("");
+          $("fxTxBody").innerHTML = (txs.data || []).map((t) => `<tr data-id="${t.id}">
+            <td>${t.number}</td><td>${t.date}</td><td>${t.type}</td><td>${t.bank_name}</td>
+            <td class="num">${money(t.qty)} ${t.currency_code}</td><td class="num">${money(t.rate)}</td><td class="num">${money(t.amount)}</td>
+            <td>${t.status}</td><td>${t.status === "POSTED" ? `<button class="fxTxVoid">Void</button>` : ""}</td></tr>`).join("");
+          $("fxRevBody").innerHTML = (revs.data || []).map((r) => `<tr data-id="${r.id}">
+            <td>${r.number}</td><td>${r.date}</td><td>${r.status}</td><td>${r.memo || ""}</td>
+            <td>${r.status === "POSTED" ? `<button class="fxRevVoid">Void</button>` : ""}</td></tr>`).join("");
+          $("mpBody").innerHTML = (mps.data || []).map((p) => `<tr data-id="${p.id}">
+            <td>${p.number}</td><td>${p.date}</td><td>${p.channel}</td><td>${p.bank_name}</td>
+            <td class="num">${money(p.gross_amount)}</td><td class="num">${money(p.fee_amount)}</td><td class="num">${money(p.net_amount)}</td>
+            <td>${p.status}</td><td>${p.status === "POSTED" ? `<button class="mpVoid">Void</button>` : ""}</td></tr>`).join("");
+          const bind = (cls, url, msgId, name) => $(cls === "fxTxVoid" ? "fxTxBody" : cls === "fxRevVoid" ? "fxRevBody" : "mpBody")
+            .querySelectorAll("." + cls).forEach((b) => b.onclick = async () => {
+              try {
+                await api(`${url}/${b.closest("tr").dataset.id}/void`, { method: "POST" });
+                setMsg(msgId, `${name} di-void`, "ok");
+                await loadFxTab();
+              } catch (e) { setMsg(msgId, e.message, "err"); }
+            });
+          bind("fxTxVoid", "/fx-transactions", "fxTxMsg", "Transaksi");
+          bind("fxRevVoid", "/fx-revaluations", "fxRevMsg", "Revaluasi");
+          bind("mpVoid", "/marketplace-payouts", "mpMsg", "Payout");
+        } catch (e) { setMsg("fxRateMsg", e.message, "err"); }
+      }
+      $("fxRateSave").onclick = async () => {
+        try {
+          const r = await api("/currencies/rates", { method: "POST", body: JSON.stringify({ currencyCode: $("fxCur").value, date: $("fxRateDate").value, rate: $("fxRateVal").value }) });
+          setMsg("fxRateMsg", `Kurs ${r.currency_code} ${r.date} = ${money(r.rate)} disimpan`, "ok");
+          await loadFxTab();
+        } catch (e) { setMsg("fxRateMsg", e.message, "err"); }
+      };
+      $("fxAccSave").onclick = async () => {
+        try {
+          const r = await api("/fx-accounts", { method: "POST", body: JSON.stringify({ bankAccountId: $("fxAccBank").value, currencyCode: $("fxAccCur").value }) });
+          setMsg("fxAccMsg", `Rekening valas ${r.currency_code} dibuat`, "ok");
+          await loadFxTab();
+        } catch (e) { setMsg("fxAccMsg", e.message, "err"); }
+      };
+      $("fxTxSave").onclick = async () => {
+        try {
+          const body = { fxAccountId: $("fxTxAcc").value, date: $("fxTxDate").value, type: $("fxTxType").value, qty: $("fxTxQty").value, counterAccountId: $("fxTxCounter").value, memo: $("fxTxMemo").value };
+          if ($("fxTxRate").value) body.rate = $("fxTxRate").value;
+          const r = await api("/fx-transactions", { method: "POST", body: JSON.stringify(body) });
+          setMsg("fxTxMsg", `${r.number} diposting · ${money(r.qty)} @ ${money(r.rate)} = ${money(r.amount)}`, "ok");
+          $("fxTxQty").value = ""; $("fxTxRate").value = ""; $("fxTxMemo").value = "";
+          await loadFxTab();
+        } catch (e) { setMsg("fxTxMsg", e.message, "err"); }
+      };
+      $("fxRevSave").onclick = async () => {
+        try {
+          const r = await api("/fx-revaluations", { method: "POST", body: JSON.stringify({ date: $("fxRevDate").value, memo: $("fxRevMemo").value }) });
+          setMsg("fxRevMsg", `Revaluasi ${r.number} diposting`, "ok");
+          $("fxRevMemo").value = "";
+          await loadFxTab();
+        } catch (e) { setMsg("fxRevMsg", e.message, "err"); }
+      };
+      $("mpSave").onclick = async () => {
+        try {
+          const r = await api("/marketplace-payouts", { method: "POST", body: JSON.stringify({ date: $("mpDate").value, channel: $("mpChannel").value, bankAccountId: $("mpBank").value, grossAmount: $("mpGross").value, feeAmount: $("mpFee").value || "0", memo: $("mpMemo").value }) });
+          setMsg("mpMsg", `Payout ${r.number} diposting · net ${money(r.net_amount)}`, "ok");
+          $("mpGross").value = ""; $("mpFee").value = "0"; $("mpMemo").value = "";
+          await loadFxTab();
+        } catch (e) { setMsg("mpMsg", e.message, "err"); }
       };
 
       if (state.token) showApp(null);
