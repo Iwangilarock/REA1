@@ -205,6 +205,7 @@ export const DEFAULT_COA: { code: string; name: string; type: AccountType }[] = 
   { code: "5100", name: "Harga Pokok Penjualan", type: "EXPENSE" },
   { code: "5210", name: "Beban Tenaga Kerja", type: "EXPENSE" },
   { code: "5220", name: "Beban Overhead Pabrik", type: "EXPENSE" },
+  { code: "5230", name: "Beban Marketplace", type: "EXPENSE" },
   { code: "5320", name: "Selisih Harga Pokok Produksi", type: "EXPENSE" },
   { code: "5990", name: "Selisih Persediaan", type: "EXPENSE" },
   { code: "6100", name: "Beban Gaji", type: "EXPENSE" },

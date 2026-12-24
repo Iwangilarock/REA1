@@ -6,8 +6,10 @@ import { SalesController } from "./sales.controller.js";
 import { InventoryController } from "./inventory.controller.js";
 import { ManufacturingController } from "./manufacturing.controller.js";
 import { FixedAssetsController } from "./fixed-assets.controller.js";
+import { FxController } from "./fx.controller.js";
+import { MarketplaceController } from "./marketplace.controller.js";
 
 @Module({
-  controllers: [LedgerController, CashController, PurchasingController, SalesController, InventoryController, ManufacturingController, FixedAssetsController],
+  controllers: [LedgerController, CashController, PurchasingController, SalesController, InventoryController, ManufacturingController, FixedAssetsController, FxController, MarketplaceController],
 })
 export class LedgerModule {}
