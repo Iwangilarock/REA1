@@ -76,6 +76,7 @@
           <button data-tab="laporan">Laporan</button>
           <button data-tab="pengaturan">Pengaturan</button>
           <button data-tab="pajak">Pajak &amp; Payroll</button>
+          <button data-tab="dp">DP &amp; Retur</button>
         </div>
 
         <section id="tab-coa" class="card">
@@ -670,6 +671,84 @@
           <p id="setMsg" class="msg"></p>
         </section>
 
+        <section id="tab-dp" class="card hidden">
+          <h3 style="font-size:14px;color:var(--mut)">Uang Muka Penjualan (DP Pelanggan)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Tanggal<input id="sdpDate" type="date" /></label>
+            <label>Pelanggan<input id="sdpName" /></label>
+            <label>Jumlah<input id="sdpAmount" type="number" step="0.01" /></label>
+            <label>Bank<select id="sdpBank"></select></label>
+            <label>Memo<input id="sdpMemo" /></label>
+            <button id="sdpSave">Terima DP</button>
+          </div>
+          <p id="sdpMsg" class="msg"></p>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>Pelanggan</th><th class="num">Jumlah</th><th class="num">Terpakai</th><th class="num">Sisa</th><th>Bank</th><th>Status</th><th></th></tr></thead><tbody id="sdpBody"></tbody></table>
+          <div class="row" style="margin:8px 0">
+            <label>DP<select id="sdpApplyDp"></select></label>
+            <label>Faktur Penjualan<select id="sdpApplyInv"></select></label>
+            <label>Jumlah (kosong = otomatis)<input id="sdpApplyAmount" type="number" step="0.01" /></label>
+            <button id="sdpApply">Terapkan ke Faktur</button>
+          </div>
+          <p id="sdpApplyMsg" class="msg"></p>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Uang Muka Pembelian (DP Pemasok)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Tanggal<input id="pdpDate" type="date" /></label>
+            <label>Pemasok<input id="pdpName" /></label>
+            <label>Jumlah<input id="pdpAmount" type="number" step="0.01" /></label>
+            <label>Bank<select id="pdpBank"></select></label>
+            <label>Memo<input id="pdpMemo" /></label>
+            <button id="pdpSave">Bayar DP</button>
+          </div>
+          <p id="pdpMsg" class="msg"></p>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>Pemasok</th><th class="num">Jumlah</th><th class="num">Terpakai</th><th class="num">Sisa</th><th>Bank</th><th>Status</th><th></th></tr></thead><tbody id="pdpBody"></tbody></table>
+          <div class="row" style="margin:8px 0">
+            <label>DP<select id="pdpApplyDp"></select></label>
+            <label>Faktur Pembelian<select id="pdpApplyInv"></select></label>
+            <label>Jumlah (kosong = otomatis)<input id="pdpApplyAmount" type="number" step="0.01" /></label>
+            <button id="pdpApply">Terapkan ke Faktur</button>
+          </div>
+          <p id="pdpApplyMsg" class="msg"></p>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Retur Penjualan</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Faktur Penjualan<select id="rtsInv"></select></label>
+            <label>Tanggal<input id="rtsDate" type="date" /></label>
+            <label>Deskripsi<input id="rtsDesc" /></label>
+            <label>Qty<input id="rtsQty" type="number" step="0.0001" value="1" /></label>
+            <label>Harga<input id="rtsPrice" type="number" step="0.01" /></label>
+            <label>PPN<input id="rtsTax" type="number" step="0.01" /></label>
+            <label>Refund ke Bank<select id="rtsBank"></select></label>
+            <label>Memo<input id="rtsMemo" /></label>
+            <button id="rtsSave">Buat Retur</button>
+          </div>
+          <p id="rtsMsg" class="msg"></p>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>Faktur</th><th>Pelanggan</th><th class="num">Nilai</th><th class="num">PPN</th><th>Refund</th><th>Status</th><th></th></tr></thead><tbody id="rtsBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Retur Pembelian</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Faktur Pembelian<select id="rtpInv"></select></label>
+            <label>Tanggal<input id="rtpDate" type="date" /></label>
+            <label>Deskripsi<input id="rtpDesc" /></label>
+            <label>Qty<input id="rtpQty" type="number" step="0.0001" value="1" /></label>
+            <label>Harga<input id="rtpPrice" type="number" step="0.01" /></label>
+            <label>PPN<input id="rtpTax" type="number" step="0.01" /></label>
+            <label>Refund ke Bank<select id="rtpBank"></select></label>
+            <label>Memo<input id="rtpMemo" /></label>
+            <button id="rtpSave">Buat Retur</button>
+          </div>
+          <p id="rtpMsg" class="msg"></p>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>Faktur</th><th>Pemasok</th><th class="num">Nilai</th><th class="num">PPN</th><th>Refund</th><th>Status</th><th></th></tr></thead><tbody id="rtpBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Aging Utang (per tanggal)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Per Tanggal<input id="apDate" type="date" /></label>
+            <button id="apLoad">Hitung Aging Utang</button>
+          </div>
+          <p id="apMsg" class="msg"></p>
+          <p id="apSummary"></p>
+          <table><thead><tr><th>No</th><th>Pemasok</th><th>Tanggal</th><th class="num">Utang</th><th class="num">Dibayar</th><th class="num">Sisa</th><th class="num">Hari</th><th>Bucket</th></tr></thead><tbody id="apBody"></tbody></table>
+        </section>
         <section id="tab-pajak" class="card hidden">
           <h3 style="font-size:14px;color:var(--mut)">Master Pajak</h3>
           <div class="row" style="margin-bottom:8px">
@@ -816,7 +895,7 @@
 
       document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => {
         document.querySelectorAll("[data-tab]").forEach((x) => x.classList.toggle("active", x === b));
-        ["coa", "journal", "tb", "ledger", "cash", "pembelian", "penjualan", "persediaan", "manufaktur", "aset", "valas", "laporan", "pengaturan", "pajak"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
+        ["coa", "journal", "tb", "ledger", "cash", "pembelian", "penjualan", "persediaan", "manufaktur", "aset", "valas", "laporan", "pengaturan", "pajak", "dp"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
         if (b.dataset.tab === "tb") loadTrialBalance();
         if (b.dataset.tab === "ledger") loadLedgerAccounts();
         if (b.dataset.tab === "cash") loadCashTab();
@@ -829,6 +908,7 @@
         if (b.dataset.tab === "laporan") loadReportsTab();
         if (b.dataset.tab === "pengaturan") loadSettingsTab();
         if (b.dataset.tab === "pajak") loadTaxTab();
+        if (b.dataset.tab === "dp") loadDpTab();
       });
 
       async function loadAccounts() {
@@ -2020,6 +2100,134 @@
           $("prsSummary").innerHTML = `Periode ${r.period} · Bruto <b>${money(r.total_gross)}</b> · PPh 21 <b>${money(r.total_pph21)}</b> · Net <b>${money(r.total_net)}</b>`;
           setMsg("prsMsg", `${(r.rows || []).length} payroll pada ${r.period}`, "ok");
         } catch (e) { setMsg("prsMsg", e.message, "err"); }
+      };
+
+      const optInvoices = (sel, list, partyKey) => `<option value="">— pilih faktur —</option>` + list.filter((x) => x.status !== "VOID").map((x) => `<option value="${x.id}">${x.number} · ${x[partyKey]} · sisa ${money(x.remaining)}</option>`).join("");
+      async function loadDpTab() {
+        const today = new Date().toISOString().slice(0, 10);
+        ["sdpDate", "pdpDate", "rtsDate", "rtpDate", "apDate"].forEach((id) => { if (!$(id).value) $(id).value = today; });
+        try {
+          const banks = await api("/bank-accounts");
+          cashState.banks = banks.data || [];
+          ["sdpBank", "pdpBank", "rtsBank", "rtpBank"].forEach((id) => $(id).innerHTML = bankOptions($(id).value, true));
+        } catch (e) { setMsg("sdpMsg", e.message, "err"); }
+        try {
+          const r = await api("/sales-down-payments");
+          const rows = r.data || [];
+          $("sdpBody").innerHTML = rows.map((x) => `<tr><td>${x.number}</td><td>${x.date.slice(0,10)}</td><td>${x.customer_name}</td>
+            <td class="num">${money(x.amount)}</td><td class="num">${money(x.applied_amount)}</td><td class="num">${money(x.remaining)}</td><td>${x.bank_name || "Kas"}</td><td>${x.status}</td>
+            <td>${x.status === "POSTED" ? `<button class="ghost sdpVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
+          $("sdpBody").querySelectorAll(".sdpVoid").forEach((b) => b.onclick = async () => {
+            try { await api(`/sales-down-payments/${b.dataset.id}/void`, { method: "POST", body: "{}" }); setMsg("sdpMsg", "DP dibatalkan", "ok"); await loadDpTab(); }
+            catch (e2) { setMsg("sdpMsg", e2.message, "err"); }
+          });
+          $("sdpApplyDp").innerHTML = `<option value="">— pilih DP —</option>` + rows.filter((x) => x.status === "POSTED" && Number(String(x.remaining).replace(/[^\d.-]/g, "")) > 0).map((x) => `<option value="${x.id}">${x.number} · ${x.customer_name} · sisa ${money(x.remaining)}</option>`).join("");
+        } catch (e) { setMsg("sdpMsg", e.message, "err"); }
+        try {
+          const r = await api("/purchase-down-payments");
+          const rows = r.data || [];
+          $("pdpBody").innerHTML = rows.map((x) => `<tr><td>${x.number}</td><td>${x.date.slice(0,10)}</td><td>${x.supplier_name}</td>
+            <td class="num">${money(x.amount)}</td><td class="num">${money(x.applied_amount)}</td><td class="num">${money(x.remaining)}</td><td>${x.bank_name || "Kas"}</td><td>${x.status}</td>
+            <td>${x.status === "POSTED" ? `<button class="ghost pdpVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
+          $("pdpBody").querySelectorAll(".pdpVoid").forEach((b) => b.onclick = async () => {
+            try { await api(`/purchase-down-payments/${b.dataset.id}/void`, { method: "POST", body: "{}" }); setMsg("pdpMsg", "DP dibatalkan", "ok"); await loadDpTab(); }
+            catch (e2) { setMsg("pdpMsg", e2.message, "err"); }
+          });
+          $("pdpApplyDp").innerHTML = `<option value="">— pilih DP —</option>` + rows.filter((x) => x.status === "POSTED" && Number(String(x.remaining).replace(/[^\d.-]/g, "")) > 0).map((x) => `<option value="${x.id}">${x.number} · ${x.supplier_name} · sisa ${money(x.remaining)}</option>`).join("");
+        } catch (e) { setMsg("pdpMsg", e.message, "err"); }
+        try {
+          const si = await api("/sales-invoices"); $("sdpApplyInv").innerHTML = optInvoices("", si.data || [], "customer_name"); $("rtsInv").innerHTML = optInvoices("", (si.data || []).filter((x) => Number(String(x.remaining).replace(/[^\d.-]/g, "")) > 0), "customer_name");
+        } catch (e) { setMsg("rtsMsg", e.message, "err"); }
+        try {
+          const pi = await api("/purchase-invoices"); $("pdpApplyInv").innerHTML = optInvoices("", pi.data || [], "supplier_name"); $("rtpInv").innerHTML = optInvoices("", (pi.data || []).filter((x) => Number(String(x.remaining).replace(/[^\d.-]/g, "")) > 0), "supplier_name");
+        } catch (e) { setMsg("rtpMsg", e.message, "err"); }
+        try {
+          const r = await api("/sales-returns");
+          $("rtsBody").innerHTML = (r.data || []).map((x) => `<tr><td>${x.number}</td><td>${x.date.slice(0,10)}</td><td>${x.invoice_number}</td><td>${x.customer_name || ""}</td>
+            <td class="num">${money(x.total)}</td><td class="num">${money(x.tax_amount)}</td><td>${x.refund_bank_account_id ? "Bank" : "Potong Piutang"}</td><td>${x.status}</td>
+            <td>${x.status === "POSTED" ? `<button class="ghost rtsVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
+          $("rtsBody").querySelectorAll(".rtsVoid").forEach((b) => b.onclick = async () => {
+            try { await api(`/sales-returns/${b.dataset.id}/void`, { method: "POST", body: "{}" }); setMsg("rtsMsg", "Retur dibatalkan", "ok"); await loadDpTab(); }
+            catch (e2) { setMsg("rtsMsg", e2.message, "err"); }
+          });
+        } catch (e) { setMsg("rtsMsg", e.message, "err"); }
+        try {
+          const r = await api("/purchase-returns");
+          $("rtpBody").innerHTML = (r.data || []).map((x) => `<tr><td>${x.number}</td><td>${x.date.slice(0,10)}</td><td>${x.invoice_number}</td><td>${x.supplier_name || ""}</td>
+            <td class="num">${money(x.total)}</td><td class="num">${money(x.tax_amount)}</td><td>${x.refund_bank_account_id ? "Bank" : "Potong Utang"}</td><td>${x.status}</td>
+            <td>${x.status === "POSTED" ? `<button class="ghost rtpVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
+          $("rtpBody").querySelectorAll(".rtpVoid").forEach((b) => b.onclick = async () => {
+            try { await api(`/purchase-returns/${b.dataset.id}/void`, { method: "POST", body: "{}" }); setMsg("rtpMsg", "Retur dibatalkan", "ok"); await loadDpTab(); }
+            catch (e2) { setMsg("rtpMsg", e2.message, "err"); }
+          });
+        } catch (e) { setMsg("rtpMsg", e.message, "err"); }
+      }
+      $("sdpSave").onclick = async () => {
+        try {
+          const r = await api("/sales-down-payments", { method: "POST", body: JSON.stringify({ date: $("sdpDate").value, customerName: $("sdpName").value, amount: $("sdpAmount").value || "0", bankAccountId: $("sdpBank").value || undefined, memo: $("sdpMemo").value }) });
+          setMsg("sdpMsg", `${r.number} diterima`, "ok");
+          $("sdpName").value = ""; $("sdpAmount").value = ""; $("sdpMemo").value = "";
+          await loadDpTab();
+        } catch (e) { setMsg("sdpMsg", e.message, "err"); }
+      };
+      $("sdpApply").onclick = async () => {
+        try {
+          const body = { invoiceId: $("sdpApplyInv").value };
+          if ($("sdpApplyAmount").value) body.amount = $("sdpApplyAmount").value;
+          const r = await api(`/sales-down-payments/${$("sdpApplyDp").value}/apply`, { method: "POST", body: JSON.stringify(body) });
+          setMsg("sdpApplyMsg", `DP diterapkan ${money(r.amount ?? r.appliedAmount ?? "")}`, "ok");
+          $("sdpApplyAmount").value = "";
+          await loadDpTab();
+        } catch (e) { setMsg("sdpApplyMsg", e.message, "err"); }
+      };
+      $("pdpSave").onclick = async () => {
+        try {
+          const r = await api("/purchase-down-payments", { method: "POST", body: JSON.stringify({ date: $("pdpDate").value, supplierName: $("pdpName").value, amount: $("pdpAmount").value || "0", bankAccountId: $("pdpBank").value || undefined, memo: $("pdpMemo").value }) });
+          setMsg("pdpMsg", `${r.number} dibayar`, "ok");
+          $("pdpName").value = ""; $("pdpAmount").value = ""; $("pdpMemo").value = "";
+          await loadDpTab();
+        } catch (e) { setMsg("pdpMsg", e.message, "err"); }
+      };
+      $("pdpApply").onclick = async () => {
+        try {
+          const body = { invoiceId: $("pdpApplyInv").value };
+          if ($("pdpApplyAmount").value) body.amount = $("pdpApplyAmount").value;
+          const r = await api(`/purchase-down-payments/${$("pdpApplyDp").value}/apply`, { method: "POST", body: JSON.stringify(body) });
+          setMsg("pdpApplyMsg", `DP diterapkan ${money(r.amount ?? r.appliedAmount ?? "")}`, "ok");
+          $("pdpApplyAmount").value = "";
+          await loadDpTab();
+        } catch (e) { setMsg("pdpApplyMsg", e.message, "err"); }
+      };
+      $("rtsSave").onclick = async () => {
+        try {
+          const body = { invoiceId: $("rtsInv").value, date: $("rtsDate").value, lines: [{ description: $("rtsDesc").value, qty: $("rtsQty").value || "1", unitPrice: $("rtsPrice").value || "0" }], taxAmount: $("rtsTax").value || "0", memo: $("rtsMemo").value };
+          if ($("rtsBank").value) body.refundBankAccountId = $("rtsBank").value;
+          const r = await api("/sales-returns", { method: "POST", body: JSON.stringify(body) });
+          setMsg("rtsMsg", `${r.number} · retur ${money(r.totalReturn)}`, "ok");
+          $("rtsDesc").value = ""; $("rtsPrice").value = ""; $("rtsTax").value = ""; $("rtsMemo").value = "";
+          await loadDpTab();
+        } catch (e) { setMsg("rtsMsg", e.message, "err"); }
+      };
+      $("rtpSave").onclick = async () => {
+        try {
+          const body = { invoiceId: $("rtpInv").value, date: $("rtpDate").value, lines: [{ description: $("rtpDesc").value, qty: $("rtpQty").value || "1", unitPrice: $("rtpPrice").value || "0" }], taxAmount: $("rtpTax").value || "0", memo: $("rtpMemo").value };
+          if ($("rtpBank").value) body.refundBankAccountId = $("rtpBank").value;
+          const r = await api("/purchase-returns", { method: "POST", body: JSON.stringify(body) });
+          setMsg("rtpMsg", `${r.number} · retur ${money(r.totalReturn)}`, "ok");
+          $("rtpDesc").value = ""; $("rtpPrice").value = ""; $("rtpTax").value = ""; $("rtpMemo").value = "";
+          await loadDpTab();
+        } catch (e) { setMsg("rtpMsg", e.message, "err"); }
+      };
+      $("apLoad").onclick = async () => {
+        try {
+          const r = await api(`/reports/aging-payable?asOf=${$("apDate").value}`);
+          const t = r.totals || {};
+          $("apSummary").innerHTML = `Current ${money(t.current)} · 1-30 ${money(t.d1_30)} · 31-60 ${money(t.d31_60)} · 61-90 ${money(t.d61_90)} · >90 ${money(t.over_90)} · <b>Total ${money(t.total)}</b>`;
+          $("apBody").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.number}</td><td>${x.supplier_name}</td><td>${x.date}</td>
+            <td class="num">${money(x.payable)}</td><td class="num">${money(x.paid)}</td><td class="num">${money(x.outstanding)}</td>
+            <td class="num">${x.days}</td><td>${x.bucket}</td></tr>`).join("");
+          setMsg("apMsg", `${(r.rows || []).length} faktur belum lunas per ${r.as_of}`, "ok");
+        } catch (e) { setMsg("apMsg", e.message, "err"); }
       };
 
       if (state.token) showApp(null);
