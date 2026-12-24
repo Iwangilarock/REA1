@@ -754,6 +754,47 @@
           <p id="cogsMsg" class="msg"></p>
           <table><thead><tr><th>Komponen</th><th class="num">Nilai</th></tr></thead><tbody id="cogsBody"></tbody></table>
           <table id="gpiWrap" class="hidden" style="margin-top:8px"><thead><tr><th>Barang</th><th class="num">Qty Jual</th><th class="num">Pendapatan</th><th class="num">HPP</th><th class="num">Laba Kotor</th><th class="num">Margin %</th></tr></thead><tbody id="gpiBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Neraca (Balance Sheet)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Per Tanggal<input id="bsDate" type="date" /></label>
+            <button id="bsLoad">Tampil</button>
+            <button id="bsCsv" class="ghost">Unduh CSV</button>
+          </div>
+          <p id="bsMsg" class="msg"></p>
+          <table><thead><tr><th>Kode</th><th>Akun</th><th class="num">Saldo</th></tr></thead><tbody id="bsBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Laba Rugi (pakai rentang tanggal di atas)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <button id="isLoad">Tampil</button>
+            <button id="isCsv" class="ghost">Unduh CSV</button>
+          </div>
+          <p id="isMsg" class="msg"></p>
+          <table><thead><tr><th>Kode</th><th>Akun</th><th class="num">Saldo</th></tr></thead><tbody id="isBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Neraca Saldo per Tanggal</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Per Tanggal<input id="tbAsOf" type="date" /></label>
+            <button id="tbaLoad">Tampil</button>
+            <button id="tbaCsv" class="ghost">Unduh CSV</button>
+          </div>
+          <p id="tbaMsg" class="msg"></p>
+          <table><thead><tr><th>Kode</th><th>Akun</th><th>Tipe</th><th class="num">Debit</th><th class="num">Kredit</th><th class="num">Saldo</th></tr></thead><tbody id="tbaBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Unduh CSV Laporan Lain</h3>
+          <div class="row" style="margin-bottom:8px">
+            <button class="ghost" data-csv="aging-receivable" data-date="agDate">Umur Piutang</button>
+            <button class="ghost" data-csv="cash-flow" data-range="1">Arus Kas</button>
+            <button class="ghost" data-csv="cash-flow-detail" data-range="1">Arus Kas Rinci</button>
+            <button class="ghost" data-csv="cash-flow-indirect" data-range="1">Arus Kas Tidak Langsung</button>
+            <button class="ghost" data-csv="sales-by-customer" data-range="1">Penjualan per Pelanggan</button>
+            <button class="ghost" data-csv="cogs" data-range="1">HPP</button>
+            <button class="ghost" data-csv="gross-profit-by-item" data-range="1">Laba Kotor per Barang</button>
+            <button class="ghost" data-csv="assets-by-location">Aset per Lokasi</button>
+            <button class="ghost" data-csv="production-cost" data-range="1">HPP Produksi</button>
+            <button class="ghost" data-csv="production-summary" data-range="1">Ringkasan Produksi</button>
+          </div>
+          <p id="csvMsg" class="msg"></p>
         </section>
 
         <section id="tab-pengaturan" class="card hidden">
@@ -1018,6 +1059,62 @@
       }
 
       function setMsg(id, text, kind = "") { const el = $(id); el.textContent = text || ""; el.className = "msg " + kind; }
+
+      async function downloadCsv(report, params, msgId) {
+        try {
+          const q = new URLSearchParams({ report });
+          Object.entries(params || {}).forEach(([k, v]) => { if (v) q.set(k, v); });
+          const headers = {};
+          if (state.token) headers.Authorization = "Bearer " + state.token;
+          if (state.companyId) headers["X-Company-Id"] = state.companyId;
+          const res = await fetch("/api/v1/reports/export?" + q.toString(), { headers });
+          if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.message || d.error || res.statusText); }
+          const cd = res.headers.get("Content-Disposition") || "";
+          const name = (cd.match(/filename="([^"]+)"/) || [])[1] || report + ".csv";
+          const blob = await res.blob();
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+          if (msgId) setMsg(msgId, "CSV " + name, "ok");
+        } catch (e) { if (msgId) setMsg(msgId, e.message, "err"); else alert(e.message); }
+      }
+
+      async function loadBalanceSheet() {
+        try {
+          const r = await api(`/reports/balance-sheet?asOf=${$("bsDate").value}`);
+          const line = (sign) => (l) => `<tr><td>${l.code}</td><td>${l.name}</td><td class="num">${money(sign * Number(l.balance))}</td></tr>`;
+          $("bsBody").innerHTML = `<tr><td colspan="3" style="font-weight:600">ASET</td></tr>` + (r.lines.ASSET || []).map(line(1)).join("")
+            + `<tr><td colspan="2" style="font-weight:600">Total Aset</td><td class="num"><b>${money(r.assets)}</b></td></tr>`
+            + `<tr><td colspan="3" style="font-weight:600">LIABILITAS</td></tr>` + (r.lines.LIABILITY || []).map(line(-1)).join("")
+            + `<tr><td colspan="2">Total Liabilitas</td><td class="num"><b>${money(r.liabilities)}</b></td></tr>`
+            + `<tr><td colspan="3" style="font-weight:600">EKUITAS</td></tr>` + (r.lines.EQUITY || []).map(line(-1)).join("")
+            + `<tr><td colspan="2">Laba Ditahan (berjalan)</td><td class="num">${money(r.retainedEarnings)}</td></tr>`
+            + `<tr><td colspan="2">Total Ekuitas</td><td class="num"><b>${money(r.equity)}</b></td></tr>`
+            + `<tr><td colspan="2"><b>Total Liabilitas + Ekuitas</b></td><td class="num"><b>${money(r.totalLiabilitiesEquity)}</b></td></tr>`;
+          setMsg("bsMsg", `Per ${r.asOf} · seimbang: ${r.balanced ? "ya" : "TIDAK"}`, r.balanced ? "ok" : "err");
+        } catch (e) { setMsg("bsMsg", e.message, "err"); }
+      }
+      async function loadIncomeStatement() {
+        try {
+          const r = await api(`/reports/income-statement?from=${$("cfFrom").value}&to=${$("cfTo").value}`);
+          const line = (sign) => (l) => `<tr><td>${l.code}</td><td>${l.name}</td><td class="num">${money(sign * Number(l.balance))}</td></tr>`;
+          $("isBody").innerHTML = `<tr><td colspan="3" style="font-weight:600">PENDAPATAN</td></tr>` + (r.lines.REVENUE || []).map(line(-1)).join("")
+            + `<tr><td colspan="2" style="font-weight:600">Total Pendapatan</td><td class="num"><b>${money(r.revenue)}</b></td></tr>`
+            + `<tr><td colspan="3" style="font-weight:600">BEBAN</td></tr>` + (r.lines.EXPENSE || []).map(line(1)).join("")
+            + `<tr><td colspan="2" style="font-weight:600">Total Beban</td><td class="num"><b>${money(r.expense)}</b></td></tr>`
+            + `<tr><td colspan="2"><b>Laba Bersih</b></td><td class="num"><b>${money(r.netIncome)}</b></td></tr>`;
+          setMsg("isMsg", `${r.from || "awal"} s/d ${r.to || "akhir"}`, "ok");
+        } catch (e) { setMsg("isMsg", e.message, "err"); }
+      }
+      async function loadTrialBalanceAsOf() {
+        try {
+          const q = $("tbAsOf").value ? `?asOf=${$("tbAsOf").value}` : "";
+          const r = await api(`/reports/trial-balance${q}`);
+          $("tbaBody").innerHTML = (r.lines || []).map((l) => `<tr><td>${l.code}</td><td>${l.name}</td><td>${l.type}</td><td class="num">${money(l.debit)}</td><td class="num">${money(l.credit)}</td><td class="num">${money(l.balance)}</td></tr>`).join("")
+            + `<tr style="font-weight:600"><td colspan="3">Total</td><td class="num">${money(r.totalDebit)}</td><td class="num">${money(r.totalCredit)}</td><td class="num">${r.balanced ? "Seimbang" : "TIDAK"}</td></tr>`;
+          setMsg("tbaMsg", $("tbAsOf").value ? `s/d ${$("tbAsOf").value}` : "semua periode", "ok");
+        } catch (e) { setMsg("tbaMsg", e.message, "err"); }
+      }
 
       let authMode = "login";
       document.querySelectorAll("[data-auth]").forEach((b) => b.onclick = () => {
@@ -2398,6 +2495,8 @@
         if (!$("agDate").value) $("agDate").value = today;
         if (!$("cfFrom").value) { $("cfFrom").value = today.slice(0, 8) + "01"; $("cfTo").value = today; }
         if (!$("scFrom").value) { $("scFrom").value = today.slice(0, 8) + "01"; $("scTo").value = today; }
+        if (!$("bsDate").value) $("bsDate").value = today;
+        if (!$("tbAsOf").value) $("tbAsOf").value = today;
         if (!$("setFyMonth").options.length) {
           const names = ["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
           $("setFyMonth").innerHTML = names.map((n, i) => `<option value="${i + 1}">${i + 1} — ${n}</option>`).join("");
@@ -2490,6 +2589,21 @@
           setMsg("cogsMsg", `${r.rows.length} barang · ${r.from} s/d ${r.to}`, "ok");
         } catch (e) { setMsg("cogsMsg", e.message, "err"); }
       };
+      $("bsLoad").onclick = loadBalanceSheet;
+      $("bsCsv").onclick = () => downloadCsv("balance-sheet", { asOf: $("bsDate").value }, "bsMsg");
+      $("isLoad").onclick = loadIncomeStatement;
+      $("isCsv").onclick = () => downloadCsv("income-statement", { from: $("cfFrom").value, to: $("cfTo").value }, "isMsg");
+      $("tbaLoad").onclick = loadTrialBalanceAsOf;
+      $("tbaCsv").onclick = () => downloadCsv("trial-balance", { asOf: $("tbAsOf").value }, "tbaMsg");
+      document.querySelectorAll("button[data-csv]").forEach((b) => {
+        b.onclick = () => {
+          const params = {};
+          if (b.dataset.date) params.asOf = $(b.dataset.date).value;
+          if (b.dataset.range) { params.from = $("cfFrom").value; params.to = $("cfTo").value; }
+          downloadCsv(b.dataset.csv, params, "csvMsg");
+        };
+      });
+
       async function loadSettingsTab() {
         if (!$("setFyMonth").options.length) {
           const names = ["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
