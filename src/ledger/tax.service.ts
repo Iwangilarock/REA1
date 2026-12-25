@@ -175,6 +175,16 @@ export async function createSerial(
 
 // ------------------------------------------------------------ invoices
 
+function dateIso(v: string | Date | null): string {
+  if (v === null || v === undefined) return "";
+  if (v instanceof Date) {
+    const m = String(v.getMonth() + 1).padStart(2, "0");
+    const d = String(v.getDate()).padStart(2, "0");
+    return `${v.getFullYear()}-${m}-${d}`;
+  }
+  return String(v).slice(0, 10);
+}
+
 export async function createTaxInvoice(
   db: Queryable,
   ctx: { companyId: string; userId: string },
@@ -187,12 +197,17 @@ export async function createTaxInvoice(
     description?: string;
     salesInvoiceId?: string;
     prefix?: string;
+    partnerNpwp?: string;
+    transactionCode?: string;
   },
 ) {
   if (!body?.date || !body?.direction || !body?.partnerName) {
     throw new LedgerError("date, direction and partnerName required", 400);
   }
   if (body.direction !== "OUT" && body.direction !== "IN") throw new LedgerError("Invalid direction", 400);
+  const transactionCode = body.transactionCode || "04";
+  if (!/^\d{2}$/.test(transactionCode)) throw new LedgerError("transactionCode must be 2 digits", 400);
+  const partnerNpwp = body.partnerNpwp ?? "";
   const date = String(body.date).slice(0, 10);
   const year = Number(date.slice(0, 4));
   const prefix = body.prefix || "FP";
@@ -232,9 +247,9 @@ export async function createTaxInvoice(
   const id = randomUUID();
   await db.query(
     `INSERT INTO tax_invoices
-       (id, company_id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, description, sales_invoice_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-    [id, ctx.companyId, number, date, taxInvoiceNo, body.direction, body.partnerName, fmt(dpp), fmt(ppn), body.description ?? "", salesInvoiceId],
+       (id, company_id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, description, sales_invoice_id, partner_npwp, transaction_code)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+    [id, ctx.companyId, number, date, taxInvoiceNo, body.direction, body.partnerName, fmt(dpp), fmt(ppn), body.description ?? "", salesInvoiceId, partnerNpwp, transactionCode],
   );
   await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "POST", entity: "tax_invoice", entityId: id, detail: { number, taxInvoiceNo } });
   return {
@@ -248,6 +263,8 @@ export async function createTaxInvoice(
     ppn: fmt(ppn),
     description: body.description ?? "",
     sales_invoice_id: salesInvoiceId,
+    partner_npwp: partnerNpwp,
+    transaction_code: transactionCode,
     status: "POSTED",
   };
 }
@@ -257,14 +274,75 @@ export async function listTaxInvoices(db: Queryable, companyId: string, directio
   const params: unknown[] = [companyId];
   if (direction) { params.push(direction); where.push(`direction = $${params.length}`); }
   if (month) { params.push(month); where.push(`to_char(date,'YYYY-MM') = $${params.length}`); }
-  const r = await db.query(
+  const r = await db.query<{
+    id: string; number: string; date: string; tax_invoice_no: string; direction: string; partner_name: string;
+    dpp: string; ppn: string; description: string; sales_invoice_id: string | null;
+    partner_npwp: string; transaction_code: string; status: string; created_at: string;
+  }>(
     `SELECT id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, description,
-            sales_invoice_id, status, created_at
+            sales_invoice_id, partner_npwp, transaction_code, status, created_at
        FROM tax_invoices WHERE ${where.join(" AND ")}
       ORDER BY date DESC, number DESC`,
     params,
   );
-  return { data: r.rows };
+  return {
+    data: r.rows.map((row) => ({
+      ...row,
+      date: dateIso(row.date),
+      dpp: fmt(dec(row.dpp)),
+      ppn: fmt(dec(row.ppn)),
+    })),
+  };
+}
+
+// e-Faktur CSV: one row per tax invoice, compatible with the DJP e-Faktur desktop import.
+export async function efakturCsv(db: Queryable, companyId: string, direction?: string, month?: string) {
+  if (direction && direction !== "OUT" && direction !== "IN") throw new LedgerError("Invalid direction", 400);
+  if (month && !/^\d{4}-\d{2}$/.test(month)) throw new LedgerError("month must be YYYY-MM", 400);
+  const where = ["company_id = $1", "status = 'POSTED'"];
+  const params: unknown[] = [companyId];
+  if (direction) { params.push(direction); where.push(`direction = $${params.length}`); }
+  if (month) { params.push(month); where.push(`to_char(date,'YYYY-MM') = $${params.length}`); }
+  const r = await db.query<{
+    number: string; date: string; tax_invoice_no: string; direction: string; partner_name: string;
+    partner_npwp: string; transaction_code: string; dpp: string; ppn: string; description: string;
+  }>(
+    `SELECT number, date, tax_invoice_no, direction, partner_name, partner_npwp, transaction_code, dpp, ppn, description
+       FROM tax_invoices WHERE ${where.join(" AND ")}
+      ORDER BY date, number`,
+    params,
+  );
+  const rows = r.rows.map((row) => {
+    const dpp = dec(row.dpp);
+    const ppn = dec(row.ppn);
+    const date = dateIso(row.date);
+    const [yyyy, mm, dd] = date.split("-");
+    return [
+      "FK",
+      row.transaction_code || "04",
+      "0",
+      row.tax_invoice_no.split("-").pop() ?? "",
+      mm,
+      yyyy,
+      `${dd}/${mm}/${yyyy}`,
+      row.partner_npwp,
+      row.partner_name,
+      row.direction === "OUT" ? "010" : "020",
+      fmt(dpp),
+      fmt(ppn),
+      fmt(dpp + ppn),
+      row.description ?? "",
+    ];
+  });
+  const suffix = [direction ?? "ALL", month ?? "ALL"].join("-");
+  return {
+    filename: `efaktur-${suffix}.csv`,
+    header: [
+      "FK", "KD_JENIS_TRANSAKSI", "FG_PENGGANTI", "NOMOR_FAKTUR", "MASA_PAJAK", "TAHUN_PAJAK",
+      "TANGGAL_FAKTUR", "NPWP", "NAMA", "KODE_JENIS", "DPP", "PPN", "JUMLAH", "KETERANGAN",
+    ],
+    rows,
+  };
 }
 
 export async function voidTaxInvoice(db: Queryable, ctx: { companyId: string; userId: string }, id: string) {
@@ -304,7 +382,7 @@ export async function vatReturn(db: Queryable, companyId: string, month?: string
   for (const row of r.rows) {
     const item = {
       number: row.number,
-      date: String(row.date).slice(0, 10),
+      date: dateIso(row.date),
       tax_invoice_no: row.tax_invoice_no,
       partner_name: row.partner_name,
       dpp: fmt(dec(row.dpp)),

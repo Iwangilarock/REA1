@@ -46,6 +46,17 @@ async function api(s: Ctx, path: string, body?: unknown, method?: string) {
   return call(`/api/v1${path}`, { token: s.token, companyId: s.companyId, body, method });
 }
 
+async function raw(s: Ctx, path: string) {
+  const res = await fetch(`${base}/api/v1${path}`, {
+    headers: { Authorization: `Bearer ${s.token}`, "X-Company-Id": s.companyId },
+  });
+  return {
+    status: res.status,
+    text: await res.text(),
+    disposition: res.headers.get("content-disposition") ?? "",
+  };
+}
+
 async function serial(s: Ctx, startNo: number, endNo: number, prefix = "FP", year = 2026) {
   const r = await api(s, "/tax-invoice-serials", { prefix, year, startNo, endNo });
   expect(r.status, JSON.stringify(r.body)).toBe(201);
@@ -365,5 +376,72 @@ describe("F10 employees and payroll", () => {
     expect(febRep.body.rows.length).toBe(0);
     const bad = await api(s, "/reports/payroll-summary");
     expect(bad.status).toBe(400);
+  });
+});
+
+describe("F26.3 advanced tax", () => {
+  it("stores partner NPWP and transaction code, validates the code", async () => {
+    const s = await setup();
+    await serial(s, 1, 100);
+    const bad = await api(s, "/tax-invoices", {
+      date: "2026-01-05", direction: "OUT", partnerName: "A", transactionCode: "123", dpp: "100", ppn: "11",
+    });
+    expect(bad.status).toBe(400);
+    expect(bad.body.message).toBe("transactionCode must be 2 digits");
+    const r = await api(s, "/tax-invoices", {
+      date: "2026-01-05", direction: "OUT", partnerName: "PT Maju", partnerNpwp: "0123456789012345",
+      transactionCode: "01", dpp: "1000000", ppn: "110000", description: "Jasa",
+    });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(r.body.partner_npwp).toBe("0123456789012345");
+    expect(r.body.transaction_code).toBe("01");
+    const list = await api(s, "/tax-invoices");
+    expect(list.body.data[0].partner_npwp).toBe("0123456789012345");
+  });
+
+  it("exports posted e-Faktur rows with filters and excludes void", async () => {
+    const s = await setup();
+    await serial(s, 1, 100);
+    const out = await api(s, "/tax-invoices", {
+      date: "2026-01-10", direction: "OUT", partnerName: "PT Maju", partnerNpwp: "0123456789012345",
+      transactionCode: "01", dpp: "1000000", ppn: "110000", description: "Jasa",
+    });
+    expect(out.status).toBe(201);
+    const inp = await api(s, "/tax-invoices", {
+      date: "2026-01-12", direction: "IN", partnerName: "PT Supplier", dpp: "500000", ppn: "55000",
+    });
+    expect(inp.status).toBe(201);
+    const voided = await api(s, "/tax-invoices", {
+      date: "2026-01-15", direction: "OUT", partnerName: "PT Void", dpp: "100", ppn: "11",
+    });
+    await api(s, `/tax-invoices/${voided.body.id}/void`, {});
+    await api(s, "/tax-invoices", {
+      date: "2026-02-02", direction: "OUT", partnerName: "PT Feb", dpp: "100", ppn: "11",
+    });
+
+    const csv = await raw(s, "/reports/efaktur.csv?month=2026-01");
+    expect(csv.status).toBe(200);
+    expect(csv.disposition).toContain("efaktur-ALL-2026-01.csv");
+    const lines = csv.text.trim().split("\r\n");
+    expect(lines[0]).toBe(
+      "FK,KD_JENIS_TRANSAKSI,FG_PENGGANTI,NOMOR_FAKTUR,MASA_PAJAK,TAHUN_PAJAK,TANGGAL_FAKTUR,NPWP,NAMA,KODE_JENIS,DPP,PPN,JUMLAH,KETERANGAN",
+    );
+    expect(lines.length).toBe(3);
+    const outRow = lines[1].split(",");
+    expect(outRow[1]).toBe("01");
+    expect(outRow[4]).toBe("01");
+    expect(outRow[5]).toBe("2026");
+    expect(outRow[6]).toBe("10/01/2026");
+    expect(outRow[7]).toBe("0123456789012345");
+    expect(outRow[9]).toBe("010");
+    expect(outRow[10]).toBe("1000000.0000");
+    expect(outRow[11]).toBe("110000.0000");
+    expect(outRow[12]).toBe("1110000.0000");
+    expect(lines[2].split(",")[9]).toBe("020");
+
+    const inOnly = await raw(s, "/reports/efaktur.csv?direction=IN");
+    expect(inOnly.text.trim().split("\r\n").length).toBe(2);
+    const badDir = await raw(s, "/reports/efaktur.csv?direction=XX");
+    expect(badDir.status).toBe(400);
   });
 });

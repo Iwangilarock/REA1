@@ -4,6 +4,7 @@ import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
 import { toCsv } from "./report-csv.js";
+import { efakturCsv } from "./tax.service.js";
 import {
   createSerial,
   createTax,
@@ -28,6 +29,8 @@ import {
   createPph23Withholding,
   getPph23Withholding,
   listPph23Withholdings,
+  pph211721a1,
+  pph211721a1Csv,
   pph21Summary,
   pph21SummaryCsv,
   pph23Return,
@@ -283,6 +286,38 @@ export class TaxController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "payroll");
     const table = await pph21SummaryCsv(db, ctx.companyId, year);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/pph21-1721-a1")
+  async pph211721a1Report(@Req() req: Request, @Query("year") year?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
+    return pph211721a1(db, ctx.companyId, year);
+  }
+
+  @Get("reports/pph21-1721-a1.csv")
+  async pph211721a1ReportCsv(@Req() req: Request, @Res() res: Response, @Query("year") year?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
+    const table = await pph211721a1Csv(db, ctx.companyId, year);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/efaktur.csv")
+  async efakturReportCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("direction") direction?: string,
+    @Query("month") month?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await efakturCsv(db, ctx.companyId, direction, month);
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));

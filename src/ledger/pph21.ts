@@ -212,20 +212,24 @@ export function pph21Ter(gross: string | number, status: string): number {
 export interface Pph21AnnualResult {
   ptkp: number;
   biayaJabatan: number;
+  pension: number;
   pkp: number;
   tax: number;
 }
 
 const MAX_BIAYA_JABATAN = 6_000_000;
 
-export function pph21Annual(grossAnnual: string | number, status: string): Pph21AnnualResult {
+export function pph21Annual(grossAnnual: string | number, status: string, pensionAnnual: string | number = 0): Pph21AnnualResult {
   const ptkp = ptkpAmount(status);
   const grossDec = dec(grossAnnual);
   if (grossDec < 0n) throw new LedgerError("Gross must be non-negative", 400);
+  const pensionDec = dec(pensionAnnual);
+  if (pensionDec < 0n) throw new LedgerError("Pension contribution must be non-negative", 400);
   const grossRupiah = grossDec / 10000n;
+  const pensionRupiah = pensionDec / 10000n;
   const biayaRaw = grossRupiah / 20n;
   const biayaJabatan = biayaRaw > BigInt(MAX_BIAYA_JABATAN) ? BigInt(MAX_BIAYA_JABATAN) : biayaRaw;
-  let pkpRaw = grossRupiah - biayaJabatan - BigInt(ptkp);
+  let pkpRaw = grossRupiah - biayaJabatan - pensionRupiah - BigInt(ptkp);
   if (pkpRaw < 0n) pkpRaw = 0n;
   const pkp = (pkpRaw / 1000n) * 1000n;
 
@@ -249,6 +253,7 @@ export function pph21Annual(grossAnnual: string | number, status: string): Pph21
   return {
     ptkp,
     biayaJabatan: Number(biayaJabatan),
+    pension: Number(pensionRupiah),
     pkp: Number(pkp),
     tax: Number(tax),
   };

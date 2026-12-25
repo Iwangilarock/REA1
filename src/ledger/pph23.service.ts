@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal, reverseJournal } from "../ledger.js";
 import { isValidDateStr } from "./terms.js";
+import { pph21Annual } from "./pph21.js";
 
 function dateOnly(v: string | Date | null): string | null {
   if (v === null || v === undefined) return null;
@@ -384,12 +385,14 @@ export async function pph21Summary(db: Queryable, companyId: string, year?: stri
   if (!/^\d{4}$/.test(y)) throw new LedgerError("year must be YYYY", 400);
   const r = await db.query<{
     employee_id: string; employee_name: string; npwp: string; ptkp_status: string;
-    months: number; gross: string; pph21: string; net: string;
+    months: number; gross: string; pph21: string; pension_contribution: string; bpjs_health: string; net: string;
   }>(
     `SELECT p.employee_id, e.name AS employee_name, e.npwp, e.ptkp_status,
             count(DISTINCT p.period)::int AS months,
             COALESCE(SUM(p.gross),0) AS gross,
             COALESCE(SUM(p.pph21),0) AS pph21,
+            COALESCE(SUM(p.pension_contribution),0) AS pension_contribution,
+            COALESCE(SUM(p.bpjs_health),0) AS bpjs_health,
             COALESCE(SUM(p.net),0) AS net
        FROM payrolls p
        JOIN employees e ON e.id = p.employee_id
@@ -401,13 +404,19 @@ export async function pph21Summary(db: Queryable, companyId: string, year?: stri
   );
   let totalGross = 0n;
   let totalPph = 0n;
+  let totalPension = 0n;
+  let totalBpjs = 0n;
   let totalNet = 0n;
   const rows = r.rows.map((row) => {
     const gross = dec(row.gross);
     const pph = dec(row.pph21);
+    const pn = dec(row.pension_contribution);
+    const bp = dec(row.bpjs_health);
     const net = dec(row.net);
     totalGross += gross;
     totalPph += pph;
+    totalPension += pn;
+    totalBpjs += bp;
     totalNet += net;
     return {
       employeeId: row.employee_id,
@@ -417,13 +426,21 @@ export async function pph21Summary(db: Queryable, companyId: string, year?: stri
       months: row.months,
       gross: fmt(gross),
       pph21: fmt(pph),
+      pensionContribution: fmt(pn),
+      bpjsHealth: fmt(bp),
       net: fmt(net),
     };
   });
   return {
     year: y,
     rows,
-    total: { gross: fmt(totalGross), pph21: fmt(totalPph), net: fmt(totalNet) },
+    total: {
+      gross: fmt(totalGross),
+      pph21: fmt(totalPph),
+      pensionContribution: fmt(totalPension),
+      bpjsHealth: fmt(totalBpjs),
+      net: fmt(totalNet),
+    },
   };
 }
 
@@ -431,7 +448,7 @@ export async function pph21SummaryCsv(db: Queryable, companyId: string, year?: s
   const rep = await pph21Summary(db, companyId, year);
   return {
     filename: `pph21-summary-${rep.year}.csv`,
-    header: ["Tahun", "Nama", "NPWP", "PTKP", "Bulan", "Bruto", "PPh 21", "Neto"],
+    header: ["Tahun", "Nama", "NPWP", "PTKP", "Bulan", "Bruto", "PPh 21", "Iuran Pensiun", "BPJS Kesehatan", "Neto"],
     rows: rep.rows.map((row) => [
       rep.year,
       row.employeeName,
@@ -440,7 +457,112 @@ export async function pph21SummaryCsv(db: Queryable, companyId: string, year?: s
       row.months,
       row.gross,
       row.pph21,
+      row.pensionContribution,
+      row.bpjsHealth,
       row.net,
+    ]),
+  };
+}
+
+// Form 1721-A1 per employee per year: annual PPh 21 recomputed from posted payrolls.
+export async function pph211721a1(db: Queryable, companyId: string, year?: string) {
+  const y = year && year !== "" ? year : currentYear();
+  if (!/^\d{4}$/.test(y)) throw new LedgerError("year must be YYYY", 400);
+  const company = await db.query<{ npwp: string; name: string }>(
+    `SELECT COALESCE(cs.npwp, '') AS npwp, COALESCE(c.name, '') AS name
+       FROM companies c LEFT JOIN company_settings cs ON cs.company_id = c.id
+      WHERE c.id = $1`,
+    [companyId],
+  );
+  const r = await db.query<{
+    employee_id: string; employee_name: string; npwp: string; position: string; ptkp_status: string;
+    months: number; gross: string; pph21: string; pension_contribution: string; bpjs_health: string; net: string;
+  }>(
+    `SELECT p.employee_id, e.name AS employee_name, e.npwp, e.position, e.ptkp_status,
+            count(DISTINCT p.period)::int AS months,
+            COALESCE(SUM(p.gross),0) AS gross,
+            COALESCE(SUM(p.pph21),0) AS pph21,
+            COALESCE(SUM(p.pension_contribution),0) AS pension_contribution,
+            COALESCE(SUM(p.bpjs_health),0) AS bpjs_health,
+            COALESCE(SUM(p.net),0) AS net
+       FROM payrolls p
+       JOIN employees e ON e.id = p.employee_id
+      WHERE p.company_id = $1 AND p.period LIKE $2
+        AND COALESCE(p.status, 'POSTED') <> 'VOID'
+      GROUP BY p.employee_id, e.name, e.npwp, e.position, e.ptkp_status
+      ORDER BY e.name`,
+    [companyId, `${y}-%`],
+  );
+  let totalGross = 0n;
+  let totalWithheld = 0n;
+  let totalTax = 0n;
+  const rows = r.rows.map((row) => {
+    const gross = dec(row.gross);
+    const withheld = dec(row.pph21);
+    const pension = dec(row.pension_contribution);
+    const bpjs = dec(row.bpjs_health);
+    const annual = pph21Annual(fmt(gross), row.ptkp_status, fmt(pension));
+    const tax = BigInt(annual.tax) * 10000n;
+    const diff = tax - withheld;
+    totalGross += gross;
+    totalWithheld += withheld;
+    totalTax += tax;
+    return {
+      employee_id: row.employee_id,
+      employee_name: row.employee_name,
+      npwp: row.npwp,
+      position: row.position,
+      ptkp_status: row.ptkp_status,
+      months: row.months,
+      gross: fmt(gross),
+      biaya_jabatan: fmt(BigInt(annual.biayaJabatan) * 10000n),
+      pension_contribution: fmt(pension),
+      bpjs_health: fmt(bpjs),
+      ptkp: fmt(BigInt(annual.ptkp) * 10000n),
+      pkp: fmt(BigInt(annual.pkp) * 10000n),
+      tax_withheld: fmt(withheld),
+      tax_annual: fmt(tax),
+      tax_difference: fmt(diff),
+      net: fmt(dec(row.net)),
+    };
+  });
+  return {
+    year: y,
+    company: { name: company.rows[0]?.name ?? "", npwp: company.rows[0]?.npwp ?? "" },
+    rows,
+    total: {
+      gross: fmt(totalGross),
+      tax_withheld: fmt(totalWithheld),
+      tax_annual: fmt(totalTax),
+      tax_difference: fmt(totalTax - totalWithheld),
+    },
+  };
+}
+
+export async function pph211721a1Csv(db: Queryable, companyId: string, year?: string) {
+  const rep = await pph211721a1(db, companyId, year);
+  return {
+    filename: `1721-A1-${rep.year}.csv`,
+    header: [
+      "Tahun", "NPWP", "Nama", "Jabatan", "PTKP", "Masa Kerja (Bulan)", "Bruto", "Biaya Jabatan",
+      "Iuran Pensiun", "BPJS Kesehatan", "PTKP (Rp)", "PKP", "PPh 21 Disetor", "PPh 21 Terutang", "Selisih",
+    ],
+    rows: rep.rows.map((row) => [
+      rep.year,
+      row.npwp,
+      row.employee_name,
+      row.position,
+      row.ptkp_status,
+      row.months,
+      row.gross,
+      row.biaya_jabatan,
+      row.pension_contribution,
+      row.bpjs_health,
+      row.ptkp,
+      row.pkp,
+      row.tax_withheld,
+      row.tax_annual,
+      row.tax_difference,
     ]),
   };
 }

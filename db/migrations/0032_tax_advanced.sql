@@ -1,0 +1,12 @@
+-- F26.3: iuran pensiun/BPJS karyawan di payroll & PPh 21, data e-Faktur
+ALTER TABLE employees
+  ADD COLUMN IF NOT EXISTS pension_contribution NUMERIC(20,4) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS bpjs_health NUMERIC(20,4) NOT NULL DEFAULT 0;
+
+ALTER TABLE payrolls
+  ADD COLUMN IF NOT EXISTS pension_contribution NUMERIC(20,4) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS bpjs_health NUMERIC(20,4) NOT NULL DEFAULT 0;
+
+ALTER TABLE tax_invoices
+  ADD COLUMN IF NOT EXISTS partner_npwp TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS transaction_code TEXT NOT NULL DEFAULT '04';

@@ -227,14 +227,23 @@ describe("PPh 21 calculation library", () => {
     expect(pph21Annual(120_000_000, "TK/0")).toEqual({
       ptkp: 54_000_000,
       biayaJabatan: 6_000_000,
+      pension: 0,
       pkp: 60_000_000,
       tax: 3_000_000,
     });
     expect(pph21Annual(600_000_000, "TK/0")).toEqual({
       ptkp: 54_000_000,
       biayaJabatan: 6_000_000,
+      pension: 0,
       pkp: 540_000_000,
       tax: 106_000_000,
+    });
+    expect(pph21Annual(120_000_000, "TK/0", 2_400_000)).toEqual({
+      ptkp: 54_000_000,
+      biayaJabatan: 6_000_000,
+      pension: 2_400_000,
+      pkp: 57_600_000,
+      tax: 2_880_000,
     });
     const low = pph21Annual(60_000_000, "TK/0");
     expect(low.biayaJabatan).toBe(3_000_000);
@@ -243,6 +252,7 @@ describe("PPh 21 calculation library", () => {
     expect(pph21Annual(50_000_000, "TK/0")).toEqual({
       ptkp: 54_000_000,
       biayaJabatan: 2_500_000,
+      pension: 0,
       pkp: 0,
       tax: 0,
     });
@@ -789,9 +799,80 @@ describe("PPh 23 and PPh 21 SPT reports", () => {
     expect(csv.disposition).toContain("attachment");
     expect(csv.disposition).toContain("pph21-summary-2026.csv");
     const lines = csv.text.trim().split("\r\n");
-    expect(lines[0]).toBe("Tahun,Nama,NPWP,PTKP,Bulan,Bruto,PPh 21,Neto");
+    expect(lines[0]).toBe("Tahun,Nama,NPWP,PTKP,Bulan,Bruto,PPh 21,Iuran Pensiun,BPJS Kesehatan,Neto");
     expect(lines.length).toBe(2);
-    expect(lines[1]).toBe("2026,Budi,999,TK/0,1,8000000.0000,120000.0000,7880000.0000");
+    expect(lines[1]).toBe("2026,Budi,999,TK/0,1,8000000.0000,120000.0000,0.0000,0.0000,7880000.0000");
+  });
+
+  it("withholds iuran pensiun and BPJS, posts liability 2210", async () => {
+    const s = await setup();
+    const emp = await api(s, "/employees", {
+      name: "Sari", baseSalary: "8000000", ptkpStatus: "TK/0",
+      pensionContribution: "200000", bpjsHealth: "100000",
+    });
+    expect(emp.status, JSON.stringify(emp.body)).toBe(201);
+    expect(emp.body.pension_contribution).toBe("200000.0000");
+    expect(emp.body.bpjs_health).toBe("100000.0000");
+    const upd = await api(s, `/employees/${emp.body.id}`, { bpjsHealth: "150000" }, "PUT");
+    expect(upd.body.bpjs_health).toBe("150000.0000");
+
+    const p = await makePayroll(s, emp.body.id, { pph21Rate: "0" });
+    expect(p.pension_contribution).toBe("200000.0000");
+    expect(p.bpjs_health).toBe("150000.0000");
+    expect(p.total_deductions).toBe("350000.0000");
+    expect(p.net).toBe("7650000.0000");
+    const m = lineMap(await getJournal(s, p.journal_id));
+    expect(m["6100"].debit).toBe("8000000.0000");
+    expect(m["2210"].credit).toBe("350000.0000");
+
+    const list = await api(s, "/payrolls?period=2026-01");
+    expect(list.body.data[0].pension_contribution).toBe("200000.0000");
+    const sum = await api(s, "/reports/payroll-summary?period=2026-01");
+    expect(Number(sum.body.total_pension)).toBe(200000);
+    expect(Number(sum.body.total_bpjs)).toBe(150000);
+
+    const tooMuch = await api(s, "/payrolls", {
+      employeeId: emp.body.id, date: "2026-02-28", period: "2026-02",
+      bankAccountId: s.bankAccountId, gross: "100000", pensionContribution: "200000",
+    });
+    expect(tooMuch.status).toBe(400);
+    expect(tooMuch.body.message).toBe("Deductions exceed gross salary");
+  });
+
+  it("1721-A1 aggregates the year and reconciles withheld vs annual tax", async () => {
+    const s = await setup();
+    const emp = await api(s, "/employees", {
+      name: "Rina", npwp: "0123456789012345", position: "Staff",
+      baseSalary: "30000000", ptkpStatus: "TK/0", pensionContribution: "100000",
+    });
+    expect(emp.status, JSON.stringify(emp.body)).toBe(201);
+    await makePayroll(s, emp.body.id, { period: "2026-01", date: "2026-01-31", pph21Rate: "5" });
+    await makePayroll(s, emp.body.id, { period: "2026-02", date: "2026-02-28", pph21Rate: "5" });
+
+    const rep = await api(s, "/reports/pph21-1721-a1?year=2026");
+    expect(rep.status, JSON.stringify(rep.body)).toBe(200);
+    expect(rep.body.rows.length).toBe(1);
+    const row = rep.body.rows[0];
+    expect(row.months).toBe(2);
+    expect(Number(row.gross)).toBe(60000000);
+    expect(Number(row.pension_contribution)).toBe(200000);
+    const annual = pph21Annual(60_000_000, "TK/0", 200_000);
+    expect(annual.tax).toBeGreaterThan(0);
+    expect(Number(row.tax_annual)).toBe(annual.tax);
+    expect(Number(row.tax_withheld)).toBe(3000000);
+    expect(Number(row.tax_difference)).toBe(annual.tax - 3000000);
+    expect(Number(rep.body.total.tax_annual)).toBe(annual.tax);
+
+    const csv = await rawApi(s, "/reports/pph21-1721-a1.csv?year=2026");
+    expect(csv.contentType).toContain("text/csv");
+    expect(csv.disposition).toContain("1721-A1-2026.csv");
+    const lines = csv.text.trim().split("\r\n");
+    expect(lines[0]).toContain("PPh 21 Terutang");
+    expect(lines.length).toBe(2);
+    expect(lines[1]).toContain("Rina");
+
+    const bad = await api(s, "/reports/pph21-1721-a1?year=26");
+    expect(bad.status).toBe(400);
   });
 
   it("rejects invalid year on pph21-summary", async () => {
