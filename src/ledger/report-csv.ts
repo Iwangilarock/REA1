@@ -36,6 +36,7 @@ import {
   retainedEarnings,
   returnsByItem,
 } from "./finance-reports.service.js";
+import { bankLoanReport } from "./bank-loan.service.js";
 
 type Cell = string | number | null | undefined;
 type Table = { filename: string; header: string[]; rows: Cell[][] };
@@ -441,6 +442,14 @@ export async function buildReportCsv(
         filename: `period-comparison${suffix([from, to])}.csv`,
         header: ["Tipe", "Kode Akun", "Nama Akun", "Periode Ini", "Periode Lalu", "Perubahan", "Perubahan (%)"],
         rows: r.rows.map((x) => [x.type, x.code, x.name, x.current, x.previous, x.change, x.changePct]),
+      };
+    }
+    case "bank-loans": {
+      const r = await bankLoanReport(db, companyId, { from, to });
+      return {
+        filename: `bank-loans${suffix([from, to])}.csv`,
+        header: ["Nomor", "Tanggal", "Bank", "No Kontrak", "Pokok", "Bunga", "Total", "Dibayar", "Sisa", "Status", "Memo"],
+        rows: r.data.map((x) => [x.number, new Date(x.date).toISOString().slice(0, 10), x.bankName, x.contractNo, x.principal, x.interestAmount, x.totalAmount, x.paidPrincipal, x.paidInterest, x.remaining, x.status, x.memo]),
       };
     }
     default:

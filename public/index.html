@@ -185,6 +185,31 @@
             <thead><tr><th>Tanggal</th><th>Akun</th><th class="num">Saldo Buku</th><th class="num">Saldo Statement</th><th class="num">Selisih</th></tr></thead>
             <tbody id="recBody"></tbody>
           </table>
+
+          <h3 style="font-size:14px;color:var(--mut)">Pinjaman Bank</h3>
+          <table>
+            <thead><tr><th>Nomor</th><th>Tanggal</th><th>Bank</th><th class="num">Pokok</th><th class="num">Bunga</th><th class="num">Total</th><th class="num">Dibayar</th><th class="num">Sisa</th><th>Status</th><th></th></tr></thead>
+            <tbody id="loanBody"></tbody>
+          </table>
+          <div class="row" style="margin-top:12px">
+            <label>Bank<input id="loanBankName" placeholder="Bank Mandiri" /></label>
+            <label>No. Kontrak<input id="loanContract" placeholder="opsional" /></label>
+            <label>Tanggal<input id="loanDate" type="date" /></label>
+            <label>Jumlah<input id="loanAmount" type="number" step="0.01" /></label>
+            <label>Bunga %<input id="loanRate" type="number" step="0.01" value="0" /></label>
+            <label>Angsuran<input id="loanInst" type="number" min="1" value="1" /></label>
+            <label>Kas/Bank<select id="loanBank"></select></label>
+            <label>Memo<input id="loanMemo" placeholder="Memo" /></label>
+            <button id="loanAdd">Simpan Pinjaman</button>
+          </div>
+          <div class="row" style="margin-top:8px">
+            <label>Pinjaman<select id="loanPayLoan"></select></label>
+            <label>Tanggal Bayar<input id="loanPayDate" type="date" /></label>
+            <label>Jumlah Bayar<input id="loanPayAmount" type="number" step="0.01" /></label>
+            <label>Kas/Bank<select id="loanPayBank"></select></label>
+            <button id="loanPay">Bayar Angsuran</button>
+          </div>
+          <p id="loanMsg" class="msg"></p>
         </section>
 
         <section id="tab-ledger" class="card hidden">
@@ -2067,7 +2092,63 @@
         await loadBankAccounts();
         await loadCashTransactions();
         await loadReconciliations();
+        await loadBankLoans();
       }
+
+      const loanState = { rows: [] };
+
+      async function loadBankLoans() {
+        try {
+          const res = await api("/bank-loans");
+          loanState.rows = res.data || [];
+          $("loanBody").innerHTML = loanState.rows.map((l) => {
+            const paid = Number(l.paidPrincipal) + Number(l.paidInterest);
+            return `<tr><td>${l.number}</td><td>${String(l.date).slice(0, 10)}</td><td>${l.bankName}</td>
+              <td class="num">${money(l.principal)}</td><td class="num">${money(l.interestAmount)}</td><td class="num">${money(l.totalAmount)}</td>
+              <td class="num">${money(paid)}</td><td class="num">${money(l.remaining)}</td><td>${l.status}</td>
+              <td>${l.status === "ACTIVE" ? `<button class="ghost" data-loan-void="${l.id}">Void</button>` : ""}</td></tr>`;
+          }).join("");
+          $("loanBody").querySelectorAll("[data-loan-void]").forEach((b) => b.onclick = async () => {
+            try {
+              await api("/bank-loans/" + b.dataset.loanVoid + "/void", { method: "POST" });
+              setMsg("loanMsg", "Pinjaman dibatalkan", "ok");
+              await loadBankLoans();
+              await loadBankAccounts();
+            } catch (e) { setMsg("loanMsg", e.message, "err"); }
+          });
+          $("loanBank").innerHTML = bankOptions("", true);
+          $("loanPayBank").innerHTML = bankOptions("", true);
+          $("loanPayLoan").innerHTML = `<option value="">— pilih —</option>` + loanState.rows.filter((l) => l.status === "ACTIVE").map((l) => `<option value="${l.id}">${l.number} · ${l.bankName} · sisa ${money(l.remaining)}</option>`).join("");
+        } catch (e) { setMsg("loanMsg", e.message, "err"); }
+      }
+
+      $("loanAdd").onclick = async () => {
+        try {
+          await api("/bank-loans", { method: "POST", body: JSON.stringify({
+            date: $("loanDate").value || todayStr(), bankName: $("loanBankName").value, contractNo: $("loanContract").value || undefined,
+            amount: $("loanAmount").value, interestRate: $("loanRate").value || "0", installments: Number($("loanInst").value) || 1,
+            bankAccountId: $("loanBank").value || undefined, memo: $("loanMemo").value || undefined,
+          }) });
+          setMsg("loanMsg", "Pinjaman bank disimpan", "ok");
+          $("loanBankName").value = ""; $("loanContract").value = ""; $("loanAmount").value = ""; $("loanMemo").value = "";
+          await loadBankLoans();
+          await loadBankAccounts();
+          await loadCashTransactions();
+        } catch (e) { setMsg("loanMsg", e.message, "err"); }
+      };
+
+      $("loanPay").onclick = async () => {
+        try {
+          await api("/bank-loans/" + $("loanPayLoan").value + "/payments", { method: "POST", body: JSON.stringify({
+            date: $("loanPayDate").value || todayStr(), amount: $("loanPayAmount").value, bankAccountId: $("loanPayBank").value || undefined,
+          }) });
+          setMsg("loanMsg", "Angsuran dibayar", "ok");
+          $("loanPayAmount").value = "";
+          await loadBankLoans();
+          await loadBankAccounts();
+          await loadCashTransactions();
+        } catch (e) { setMsg("loanMsg", e.message, "err"); }
+      };
 
       async function loadBankAccounts() {
         try {

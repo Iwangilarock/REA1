@@ -4,6 +4,7 @@ import { CashController } from "./cash.controller.js";
 import { PurchasingController } from "./purchasing.controller.js";
 import { PurchaseRequisitionController } from "./purchase-requisition.controller.js";
 import { EmployeeLoanController } from "./employee-loan.controller.js";
+import { BankLoanController } from "./bank-loan.controller.js";
 import { SalesController } from "./sales.controller.js";
 import { SalesAdvancedController } from "./sales-advanced.controller.js";
 import { InventoryController } from "./inventory.controller.js";
@@ -35,6 +36,7 @@ import { PrintController } from "./print.controller.js";
     PurchasingController,
     PurchaseRequisitionController,
     EmployeeLoanController,
+    BankLoanController,
     SalesController,
     SalesAdvancedController,
     InventoryController,
