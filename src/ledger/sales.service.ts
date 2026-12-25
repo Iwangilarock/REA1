@@ -553,7 +553,7 @@ async function returnsAndAppliedForInvoice(
   invoiceId: string,
 ): Promise<bigint> {
   const ret = await db.query<{ total: string }>(
-    `SELECT COALESCE(SUM(total + tax_amount),0) AS total FROM sales_returns
+    `SELECT COALESCE(SUM(total + tax_amount - exchange_total - exchange_tax_amount),0) AS total FROM sales_returns
       WHERE company_id = $1 AND invoice_id = $2 AND status = 'POSTED'`,
     [companyId, invoiceId],
   );
@@ -562,7 +562,12 @@ async function returnsAndAppliedForInvoice(
       WHERE company_id = $1 AND kind = 'SALES' AND invoice_id = $2 AND status = 'POSTED'`,
     [companyId, invoiceId],
   );
-  return dec(ret.rows[0]?.total ?? "0") + dec(app.rows[0]?.amount ?? "0");
+  const retApp = await db.query<{ amount: string }>(
+    `SELECT COALESCE(SUM(amount),0) AS amount FROM return_applications
+      WHERE company_id = $1 AND kind = 'SALES' AND invoice_id = $2 AND status = 'POSTED'`,
+    [companyId, invoiceId],
+  );
+  return dec(ret.rows[0]?.total ?? "0") + dec(app.rows[0]?.amount ?? "0") + dec(retApp.rows[0]?.amount ?? "0");
 }
 
 async function getInvoiceRow(db: Queryable, companyId: string, id: string) {

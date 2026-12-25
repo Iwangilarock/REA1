@@ -64,7 +64,7 @@ async function reverseJournalLines(
 
 async function salesReturnSum(db: Queryable, companyId: string, invoiceId: string): Promise<bigint> {
   const r = await db.query<{ total: string }>(
-    `SELECT COALESCE(SUM(total + tax_amount),0) AS total FROM sales_returns
+    `SELECT COALESCE(SUM(total + tax_amount - exchange_total - exchange_tax_amount),0) AS total FROM sales_returns
       WHERE company_id = $1 AND invoice_id = $2 AND status = 'POSTED'`,
     [companyId, invoiceId],
   );
@@ -73,7 +73,7 @@ async function salesReturnSum(db: Queryable, companyId: string, invoiceId: strin
 
 async function purchaseReturnSum(db: Queryable, companyId: string, invoiceId: string): Promise<bigint> {
   const r = await db.query<{ total: string }>(
-    `SELECT COALESCE(SUM(total + tax_amount),0) AS total FROM purchase_returns
+    `SELECT COALESCE(SUM(total + tax_amount - exchange_total - exchange_tax_amount),0) AS total FROM purchase_returns
       WHERE company_id = $1 AND invoice_id = $2 AND status = 'POSTED'`,
     [companyId, invoiceId],
   );
@@ -108,6 +108,34 @@ async function dpAppliedForDp(
   return dec(r.rows[0]?.amount ?? "0");
 }
 
+async function returnApplicationSum(
+  db: Queryable,
+  companyId: string,
+  kind: "SALES" | "PURCHASE",
+  invoiceId: string,
+): Promise<bigint> {
+  const r = await db.query<{ amount: string }>(
+    `SELECT COALESCE(SUM(amount),0) AS amount FROM return_applications
+      WHERE company_id = $1 AND kind = $2 AND invoice_id = $3 AND status = 'POSTED'`,
+    [companyId, kind, invoiceId],
+  );
+  return dec(r.rows[0]?.amount ?? "0");
+}
+
+async function dpRefundForDp(
+  db: Queryable,
+  companyId: string,
+  kind: "SALES" | "PURCHASE",
+  downPaymentId: string,
+): Promise<bigint> {
+  const r = await db.query<{ amount: string }>(
+    `SELECT COALESCE(SUM(amount),0) AS amount FROM down_payment_refunds
+      WHERE company_id = $1 AND kind = $2 AND down_payment_id = $3 AND status = 'POSTED'`,
+    [companyId, kind, downPaymentId],
+  );
+  return dec(r.rows[0]?.amount ?? "0");
+}
+
 export async function salesInvoiceRemaining(db: Queryable, companyId: string, invoiceId: string): Promise<bigint> {
   const inv = await db.query<{ total: string; tax_amount: string }>(
     `SELECT total, tax_amount FROM sales_invoices WHERE id = $1 AND company_id = $2`,
@@ -122,7 +150,8 @@ export async function salesInvoiceRemaining(db: Queryable, companyId: string, in
   );
   const returns = await salesReturnSum(db, companyId, invoiceId);
   const applied = await dpAppliedSum(db, companyId, "SALES", invoiceId);
-  return dec(row.total) + dec(row.tax_amount) - dec(paid.rows[0]?.amount ?? "0") - returns - applied;
+  const retApplied = await returnApplicationSum(db, companyId, "SALES", invoiceId);
+  return dec(row.total) + dec(row.tax_amount) - dec(paid.rows[0]?.amount ?? "0") - returns - applied - retApplied;
 }
 
 export async function purchaseInvoiceRemaining(db: Queryable, companyId: string, invoiceId: string): Promise<bigint> {
@@ -139,7 +168,8 @@ export async function purchaseInvoiceRemaining(db: Queryable, companyId: string,
   );
   const returns = await purchaseReturnSum(db, companyId, invoiceId);
   const applied = await dpAppliedSum(db, companyId, "PURCHASE", invoiceId);
-  return dec(row.total) + dec(row.tax_amount) - dec(paid.rows[0]?.amount ?? "0") - returns - applied;
+  const retApplied = await returnApplicationSum(db, companyId, "PURCHASE", invoiceId);
+  return dec(row.total) + dec(row.tax_amount) - dec(paid.rows[0]?.amount ?? "0") - returns - applied - retApplied;
 }
 
 // ---------------------------------------------------------- down payments
@@ -147,7 +177,7 @@ export async function purchaseInvoiceRemaining(db: Queryable, companyId: string,
 interface DpRow {
   id: string; number: string; date: string; party_name: string; amount: string;
   bank_account_id: string | null; journal_id: string | null; status: string;
-  memo: string; created_at: string; bank_name: string | null; applied: string;
+  memo: string; created_at: string; bank_name: string | null; applied: string; refunded: string;
 }
 
 function dpListQuery(kind: "SALES" | "PURCHASE") {
@@ -157,7 +187,10 @@ function dpListQuery(kind: "SALES" | "PURCHASE") {
                  ba.name AS bank_name, t.journal_id, t.status, t.memo, t.created_at,
                  COALESCE((SELECT SUM(a.amount) FROM down_payment_applications a
                             WHERE a.company_id = t.company_id AND a.kind = '${kind}'
-                              AND a.down_payment_id = t.id AND a.status = 'POSTED'), 0) AS applied
+                              AND a.down_payment_id = t.id AND a.status = 'POSTED'), 0) AS applied,
+                 COALESCE((SELECT SUM(rf.amount) FROM down_payment_refunds rf
+                            WHERE rf.company_id = t.company_id AND rf.kind = '${kind}'
+                              AND rf.down_payment_id = t.id AND rf.status = 'POSTED'), 0) AS refunded
             FROM ${table} t
             LEFT JOIN bank_accounts ba ON ba.id = t.bank_account_id`;
 }
@@ -165,13 +198,15 @@ function dpListQuery(kind: "SALES" | "PURCHASE") {
 function mapDpRow(row: DpRow, kind: "SALES" | "PURCHASE") {
   const amount = dec(row.amount);
   const applied = dec(row.applied);
+  const refunded = dec(row.refunded ?? "0");
   const partyKey = kind === "SALES" ? "customer_name" : "supplier_name";
-  const { party_name, applied: _applied, ...rest } = row;
+  const { party_name, applied: _applied, refunded: _refunded, ...rest } = row;
   return {
     ...rest,
     [partyKey]: party_name,
     applied_amount: fmt(applied),
-    remaining: fmt(amount - applied),
+    refunded_amount: fmt(refunded),
+    remaining: fmt(amount - applied - refunded),
   };
 }
 
@@ -281,7 +316,17 @@ async function getDpDetail(db: Queryable, companyId: string, kind: "SALES" | "PU
       ORDER BY a.date, a.created_at`,
     [companyId, kind, id],
   );
-  return { ...mapDpRow(row, kind), applications: apps.rows };
+  const refunds = await db.query(
+    `SELECT rf.id, rf.number, rf.date, rf.amount, rf.bank_account_id, ba.name AS bank_name,
+            rf.journal_id, j.number AS journal_number, rf.status, rf.memo, rf.created_at
+       FROM down_payment_refunds rf
+       LEFT JOIN bank_accounts ba ON ba.id = rf.bank_account_id
+       LEFT JOIN journals j ON j.id = rf.journal_id
+      WHERE rf.company_id = $1 AND rf.kind = $2 AND rf.down_payment_id = $3
+      ORDER BY rf.date, rf.created_at`,
+    [companyId, kind, id],
+  );
+  return { ...mapDpRow(row, kind), applications: apps.rows, refunds: refunds.rows };
 }
 
 export async function getSalesDownPayment(db: Queryable, companyId: string, id: string) {
@@ -312,6 +357,8 @@ async function voidDownPayment(
   }
   const applied = await dpAppliedForDp(db, ctx.companyId, kind, id);
   if (applied > 0n) throw new LedgerError("Down payment has applied amounts", 400);
+  const refunded = await dpRefundForDp(db, ctx.companyId, kind, id);
+  if (refunded > 0n) throw new LedgerError("Down payment has refunds", 400);
 
   const revNumber = await reverseJournalLines(db, ctx, dp.journal_id, `Reversal of down payment ${dp.number}`);
   await db.query(`UPDATE ${table} SET status = 'VOID' WHERE id = $1 AND company_id = $2`, [id, ctx.companyId]);
@@ -375,7 +422,8 @@ async function applyDownPayment(
   }
 
   const dpApplied = await dpAppliedForDp(db, ctx.companyId, kind, id);
-  const dpRemaining = dec(dpRow.amount) - dpApplied;
+  const dpRefunded = await dpRefundForDp(db, ctx.companyId, kind, id);
+  const dpRemaining = dec(dpRow.amount) - dpApplied - dpRefunded;
   const invRemaining =
     kind === "SALES"
       ? await salesInvoiceRemaining(db, ctx.companyId, body.invoiceId)
@@ -480,6 +528,71 @@ function normalizeReturnLines(lines: ReturnLineInput[] | undefined) {
   });
 }
 
+async function applyReturnCredit(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  kind: "SALES" | "PURCHASE",
+  returnId: string,
+  returnNumber: string,
+  invoiceId: string,
+  date: string,
+  available: bigint,
+  requestedAmount?: string | number,
+): Promise<{ id: string; invoiceId: string; invoiceNumber: string; amount: string; journalId: string; journalNumber: string }> {
+  const targetTable = kind === "SALES" ? "sales_invoices" : "purchase_invoices";
+  const t = await db.query<{ id: string; number: string; status: string }>(
+    `SELECT id, number, status FROM ${targetTable} WHERE id = $1 AND company_id = $2`,
+    [invoiceId, ctx.companyId],
+  );
+  const target = t.rows[0];
+  if (!target) {
+    throw new LedgerError(kind === "SALES" ? "Sales invoice not found" : "Purchase invoice not found", 404);
+  }
+  if (target.status !== "POSTED" && target.status !== "PAID") {
+    throw new LedgerError("Invoice is not POSTED", 400);
+  }
+  const targetRemaining =
+    kind === "SALES"
+      ? await salesInvoiceRemaining(db, ctx.companyId, invoiceId)
+      : await purchaseInvoiceRemaining(db, ctx.companyId, invoiceId);
+  let amount: bigint;
+  if (requestedAmount === undefined || requestedAmount === null || requestedAmount === "") {
+    amount = available < targetRemaining ? available : targetRemaining;
+  } else {
+    amount = positiveAmount(requestedAmount);
+  }
+  if (amount <= 0n) throw new LedgerError("Amount exceeds return credit", 400);
+  if (amount > available) throw new LedgerError("Amount exceeds return credit", 400);
+  if (amount > targetRemaining) throw new LedgerError("Amount exceeds invoice remaining", 400);
+
+  const control = await accountIdByCode(db, ctx.companyId, kind === "SALES" ? "1200" : "2100");
+  const journal = await postJournal(db, {
+    companyId: ctx.companyId,
+    date,
+    memo: `Potong faktur ${returnNumber} ke ${target.number}`,
+    source: "RTA",
+    userId: ctx.userId,
+    lines: [
+      { accountId: control, debit: fmt(amount) },
+      { accountId: control, credit: fmt(amount) },
+    ],
+  });
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO return_applications (id, company_id, kind, return_id, invoice_id, date, amount, journal_id, status)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'POSTED')`,
+    [id, ctx.companyId, kind, returnId, invoiceId, date, fmt(amount), journal.id],
+  );
+  return {
+    id,
+    invoiceId,
+    invoiceNumber: target.number,
+    amount: fmt(amount),
+    journalId: journal.id,
+    journalNumber: journal.number,
+  };
+}
+
 async function createReturn(
   db: Queryable,
   ctx: { companyId: string; userId: string },
@@ -487,6 +600,8 @@ async function createReturn(
   body: {
     invoiceId: string; date: string; lines: ReturnLineInput[];
     taxAmount?: string | number; refundBankAccountId?: string; memo?: string; refNo?: string;
+    exchangeLines?: ReturnLineInput[]; exchangeTaxAmount?: string | number;
+    applyToInvoiceId?: string; applyAmount?: string | number;
   },
 ) {
   if (!body?.invoiceId || !body?.date) throw new LedgerError("invoiceId and date required", 400);
@@ -514,13 +629,39 @@ async function createReturn(
   }
   if (total + tax <= 0n) throw new LedgerError("Return total must be greater than 0", 400);
 
+  const exchangeLines = Array.isArray(body.exchangeLines) && body.exchangeLines.length > 0
+    ? normalizeReturnLines(body.exchangeLines)
+    : [];
+  const exchangeTotal = exchangeLines.reduce((acc, l) => acc + l.amount, 0n);
+  let exchangeTax = 0n;
+  if (body.exchangeTaxAmount !== undefined && body.exchangeTaxAmount !== null && body.exchangeTaxAmount !== "") {
+    exchangeTax = dec(body.exchangeTaxAmount);
+    if (exchangeTax < 0n) throw new LedgerError("exchangeTaxAmount cannot be negative", 400);
+  }
+  const hasExchange = exchangeLines.length > 0;
+  if (hasExchange && exchangeTotal + exchangeTax <= 0n) {
+    throw new LedgerError("exchangeLines total must be greater than 0", 400);
+  }
+
   const remaining =
     kind === "SALES"
       ? await salesInvoiceRemaining(db, ctx.companyId, body.invoiceId)
       : await purchaseInvoiceRemaining(db, ctx.companyId, body.invoiceId);
   if (total + tax > remaining) throw new LedgerError("Return exceeds invoice remaining", 400);
 
-  const refund = body.refundBankAccountId
+  if (body.applyToInvoiceId && body.applyToInvoiceId === body.invoiceId) {
+    throw new LedgerError("Cannot apply return to the same invoice", 400);
+  }
+
+  const returnGross = total + tax;
+  const exchangeGross = exchangeTotal + exchangeTax;
+  const diff = returnGross - exchangeGross;
+  if (hasExchange && diff < 0n && body.refundBankAccountId) {
+    throw new LedgerError("Cannot refund when exchange value exceeds return value", 400);
+  }
+
+  const needRefundBank = body.refundBankAccountId && (!hasExchange || diff > 0n);
+  const refund = needRefundBank
     ? await resolveBank(db, ctx.companyId, body.refundBankAccountId, "1100")
     : null;
 
@@ -530,21 +671,69 @@ async function createReturn(
   const prefix = kind === "SALES" ? "SR" : "PR";
   const number = await nextNumber(db, ctx.companyId, prefix, table);
 
-  let journalLines: { accountId: string; debit?: string; credit?: string }[];
+  let settlementType: string;
+  let settlementAmount: bigint;
+  if (hasExchange) {
+    if (diff > 0n) {
+      settlementType = refund ? "REFUND" : "CREDIT";
+      settlementAmount = diff;
+    } else if (diff < 0n) {
+      settlementType = "CHARGE";
+      settlementAmount = -diff;
+    } else {
+      settlementType = "NONE";
+      settlementAmount = 0n;
+    }
+  } else {
+    settlementType = refund ? "REFUND" : "CREDIT";
+    settlementAmount = refund ? returnGross : 0n;
+  }
+
+  const journalLines: { accountId: string; debit?: string; credit?: string }[] = [];
   if (kind === "SALES") {
     const revenue = await accountIdByCode(db, ctx.companyId, "4100");
     const vatOut = await accountIdByCode(db, ctx.companyId, "2110");
-    const creditAccount = refund ? refund.accountId : await accountIdByCode(db, ctx.companyId, "1200");
-    journalLines = [{ accountId: revenue, debit: fmt(total) }];
-    if (tax > 0n) journalLines.push({ accountId: vatOut, debit: fmt(tax) });
-    journalLines.push({ accountId: creditAccount, credit: fmt(total + tax) });
+    const ar = await accountIdByCode(db, ctx.companyId, "1200");
+    if (!hasExchange) {
+      const creditAccount = refund ? refund.accountId : ar;
+      journalLines.push({ accountId: revenue, debit: fmt(total) });
+      if (tax > 0n) journalLines.push({ accountId: vatOut, debit: fmt(tax) });
+      journalLines.push({ accountId: creditAccount, credit: fmt(returnGross) });
+    } else {
+      journalLines.push({ accountId: revenue, debit: fmt(total) });
+      if (tax > 0n) journalLines.push({ accountId: vatOut, debit: fmt(tax) });
+      journalLines.push({ accountId: revenue, credit: fmt(exchangeTotal) });
+      if (exchangeTax > 0n) journalLines.push({ accountId: vatOut, credit: fmt(exchangeTax) });
+      if (diff > 0n) {
+        journalLines.push({ accountId: refund ? refund.accountId : ar, credit: fmt(diff) });
+      } else if (diff < 0n) {
+        journalLines.push({ accountId: ar, debit: fmt(-diff) });
+      }
+    }
   } else {
     const inventory = await accountIdByCode(db, ctx.companyId, "1300");
     const vatIn = await accountIdByCode(db, ctx.companyId, "1150");
-    const debitAccount = refund ? refund.accountId : await accountIdByCode(db, ctx.companyId, "2100");
-    journalLines = [{ accountId: debitAccount, debit: fmt(total + tax) }];
-    journalLines.push({ accountId: inventory, credit: fmt(total) });
-    if (tax > 0n) journalLines.push({ accountId: vatIn, credit: fmt(tax) });
+    const ap = await accountIdByCode(db, ctx.companyId, "2100");
+    if (!hasExchange) {
+      const debitAccount = refund ? refund.accountId : ap;
+      journalLines.push({ accountId: debitAccount, debit: fmt(returnGross) });
+      journalLines.push({ accountId: inventory, credit: fmt(total) });
+      if (tax > 0n) journalLines.push({ accountId: vatIn, credit: fmt(tax) });
+    } else {
+      journalLines.push({ accountId: inventory, debit: fmt(exchangeTotal) });
+      if (exchangeTax > 0n) journalLines.push({ accountId: vatIn, debit: fmt(exchangeTax) });
+      journalLines.push({ accountId: inventory, credit: fmt(total) });
+      if (tax > 0n) journalLines.push({ accountId: vatIn, credit: fmt(tax) });
+      if (diff > 0n) {
+        journalLines.push({ accountId: refund ? refund.accountId : ap, debit: fmt(diff) });
+      } else if (diff < 0n) {
+        journalLines.push({ accountId: ap, credit: fmt(-diff) });
+      }
+    }
+  }
+  for (const l of journalLines) {
+    if (l.debit && dec(l.debit) === 0n) delete l.debit;
+    if (l.credit && dec(l.credit) === 0n) delete l.credit;
   }
 
   const journal = await postJournal(db, {
@@ -560,11 +749,13 @@ async function createReturn(
   await db.query(
     `INSERT INTO ${table}
        (id, company_id, number, date, invoice_id, ${partyCol}, ref_no, total, tax_amount,
-        refund_bank_account_id, journal_id, status, memo)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'POSTED',$12)`,
+        refund_bank_account_id, journal_id, status, memo,
+        exchange_total, exchange_tax_amount, settlement_type, settlement_amount)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'POSTED',$12,$13,$14,$15,$16)`,
     [
       id, ctx.companyId, number, body.date, body.invoiceId, partyName, body.refNo ?? "",
       fmt(total), fmt(tax), refund?.id ?? null, journal.id, body.memo ?? "",
+      fmt(exchangeTotal), fmt(exchangeTax), settlementType, fmt(settlementAmount),
     ],
   );
   const lineTable = kind === "SALES" ? "sales_return_lines" : "purchase_return_lines";
@@ -575,13 +766,38 @@ async function createReturn(
       [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount)],
     );
   }
+  const exLineTable = kind === "SALES" ? "sales_return_exchange_lines" : "purchase_return_exchange_lines";
+  for (const l of exchangeLines) {
+    await db.query(
+      `INSERT INTO ${exLineTable} (id, company_id, return_id, description, qty, unit_price, amount)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount)],
+    );
+  }
+
+  let application: { id: string; invoiceId: string; invoiceNumber: string; amount: string; journalId: string; journalNumber: string } | null = null;
+  if (body.applyToInvoiceId) {
+    let available = 0n;
+    if (!hasExchange && !refund) available = returnGross;
+    else if (hasExchange && !refund && diff > 0n) available = diff;
+    if (available <= 0n) throw new LedgerError("No return credit available to apply", 400);
+    application = await applyReturnCredit(
+      db, ctx, kind, id, number, body.applyToInvoiceId, body.date, available, body.applyAmount,
+    );
+  }
+
   await audit(db, {
     companyId: ctx.companyId,
     userId: ctx.userId,
     action: "POST",
     entity: kind === "SALES" ? "sales_return" : "purchase_return",
     entityId: id,
-    detail: { number, journal: journal.number, total: fmt(total), tax: fmt(tax) },
+    detail: {
+      number, journal: journal.number, total: fmt(total), tax: fmt(tax),
+      exchangeTotal: fmt(exchangeTotal), exchangeTax: fmt(exchangeTax),
+      settlementType, settlementAmount: fmt(settlementAmount),
+      applyToInvoiceId: body.applyToInvoiceId ?? null,
+    },
   });
   return {
     id,
@@ -593,6 +809,11 @@ async function createReturn(
     total: fmt(total),
     taxAmount: fmt(tax),
     totalReturn: fmt(total + tax),
+    exchangeTotal: fmt(exchangeTotal),
+    exchangeTaxAmount: fmt(exchangeTax),
+    exchangeTotalWithTax: fmt(exchangeGross),
+    settlementType,
+    settlementAmount: fmt(settlementAmount),
     refundBankAccountId: refund?.id ?? null,
     memo: body.memo ?? "",
     status: "POSTED",
@@ -604,6 +825,13 @@ async function createReturn(
       unit_price: fmt(l.unitPrice),
       amount: fmt(l.amount),
     })),
+    exchangeLines: exchangeLines.map((l) => ({
+      description: l.description,
+      qty: fmt(l.qty),
+      unit_price: fmt(l.unitPrice),
+      amount: fmt(l.amount),
+    })),
+    application,
   };
 }
 
@@ -613,6 +841,8 @@ export async function createSalesReturn(
   body: {
     invoiceId: string; date: string; lines: ReturnLineInput[];
     taxAmount?: string | number; refundBankAccountId?: string; memo?: string; refNo?: string;
+    exchangeLines?: ReturnLineInput[]; exchangeTaxAmount?: string | number;
+    applyToInvoiceId?: string; applyAmount?: string | number;
   },
 ) {
   return createReturn(db, ctx, "SALES", body);
@@ -624,6 +854,8 @@ export async function createPurchaseReturn(
   body: {
     invoiceId: string; date: string; lines: ReturnLineInput[];
     taxAmount?: string | number; refundBankAccountId?: string; memo?: string; refNo?: string;
+    exchangeLines?: ReturnLineInput[]; exchangeTaxAmount?: string | number;
+    applyToInvoiceId?: string; applyAmount?: string | number;
   },
 ) {
   return createReturn(db, ctx, "PURCHASE", body);
@@ -647,7 +879,8 @@ async function listReturns(
     `SELECT r.id, r.number, r.date, r.invoice_id, i.number AS invoice_number,
             r.${kind === "SALES" ? "customer_name" : "supplier_name"}, r.ref_no,
             r.total, r.tax_amount, r.refund_bank_account_id, r.journal_id, r.status,
-            r.memo, r.created_at
+            r.memo, r.created_at, r.exchange_total, r.exchange_tax_amount,
+            r.settlement_type, r.settlement_amount
        FROM ${table} r
        LEFT JOIN ${invTable} i ON i.id = r.invoice_id
       WHERE ${where}
@@ -686,7 +919,23 @@ async function getReturnDetail(
       WHERE return_id = $1 AND company_id = $2 ORDER BY id`,
     [id, companyId],
   );
-  return { ...row, lines: lines.rows };
+  const exTable = kind === "SALES" ? "sales_return_exchange_lines" : "purchase_return_exchange_lines";
+  const exchangeLines = await db.query(
+    `SELECT id, description, qty, unit_price, amount FROM ${exTable}
+      WHERE return_id = $1 AND company_id = $2 ORDER BY id`,
+    [id, companyId],
+  );
+  const applications = await db.query(
+    `SELECT ra.id, ra.invoice_id, i.number AS invoice_number, ra.date, ra.amount,
+            ra.journal_id, j.number AS journal_number, ra.status, ra.created_at
+       FROM return_applications ra
+       LEFT JOIN ${table === "sales_returns" ? "sales_invoices" : "purchase_invoices"} i ON i.id = ra.invoice_id
+       LEFT JOIN journals j ON j.id = ra.journal_id
+      WHERE ra.company_id = $1 AND ra.kind = $2 AND ra.return_id = $3
+      ORDER BY ra.created_at`,
+    [companyId, kind, id],
+  );
+  return { ...row, lines: lines.rows, exchangeLines: exchangeLines.rows, applications: applications.rows };
 }
 
 export async function getSalesReturn(db: Queryable, companyId: string, id: string) {
@@ -715,6 +964,12 @@ async function voidReturn(
   if (row.status === "VOID") {
     throw new LedgerError(kind === "SALES" ? "Sales return already void" : "Purchase return already void", 400);
   }
+  const app = await db.query<{ total: string }>(
+    `SELECT COALESCE(SUM(amount),0) AS total FROM return_applications
+      WHERE company_id = $1 AND kind = $2 AND return_id = $3 AND status = 'POSTED'`,
+    [ctx.companyId, kind, id],
+  );
+  if (dec(app.rows[0]?.total ?? "0") > 0n) throw new LedgerError("Return has applied credits", 400);
   const revNumber = await reverseJournalLines(db, ctx, row.journal_id, `Reversal of return ${row.number}`);
   await db.query(`UPDATE ${table} SET status = 'VOID' WHERE id = $1 AND company_id = $2`, [id, ctx.companyId]);
   await audit(db, {
@@ -742,4 +997,107 @@ export async function voidPurchaseReturn(
   id: string,
 ) {
   return voidReturn(db, ctx, "PURCHASE", id);
+}
+
+async function refundDownPayment(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  kind: "SALES" | "PURCHASE",
+  id: string,
+  body: { date?: string; amount?: string | number; bankAccountId?: string; memo?: string },
+) {
+  const table = kind === "SALES" ? "sales_down_payments" : "purchase_down_payments";
+  const dp = await db.query<{
+    id: string; number: string; date: string; amount: string; bank_account_id: string | null; status: string;
+  }>(
+    `SELECT id, number, date, amount, bank_account_id, status FROM ${table} WHERE id = $1 AND company_id = $2`,
+    [id, ctx.companyId],
+  );
+  const dpRow = dp.rows[0];
+  if (!dpRow) {
+    throw new LedgerError(kind === "SALES" ? "Sales down payment not found" : "Purchase down payment not found", 404);
+  }
+  if (dpRow.status !== "POSTED") throw new LedgerError("Down payment is not POSTED", 400);
+
+  const applied = await dpAppliedForDp(db, ctx.companyId, kind, id);
+  const refunded = await dpRefundForDp(db, ctx.companyId, kind, id);
+  const remaining = dec(dpRow.amount) - applied - refunded;
+  if (remaining <= 0n) throw new LedgerError("No refundable down payment remaining", 400);
+
+  const amount =
+    body?.amount === undefined || body.amount === null || body.amount === ""
+      ? remaining
+      : positiveAmount(body.amount);
+  if (amount > remaining) throw new LedgerError("Amount exceeds down payment remaining", 400);
+
+  const bank = await resolveBank(db, ctx.companyId, body?.bankAccountId ?? dpRow.bank_account_id ?? undefined, "1100");
+  const dpAccount = await accountIdByCode(db, ctx.companyId, kind === "SALES" ? "2130" : "1250");
+  const date = body?.date ?? dpRow.date;
+  const number = await nextNumber(db, ctx.companyId, kind === "SALES" ? "SDPR" : "PDPR", "down_payment_refunds");
+  const memo = body?.memo ?? `Refund uang muka ${dpRow.number}`;
+  const journal = await postJournal(db, {
+    companyId: ctx.companyId,
+    date,
+    memo,
+    source: number,
+    userId: ctx.userId,
+    lines:
+      kind === "SALES"
+        ? [
+            { accountId: dpAccount, debit: fmt(amount) },
+            { accountId: bank.accountId, credit: fmt(amount) },
+          ]
+        : [
+            { accountId: bank.accountId, debit: fmt(amount) },
+            { accountId: dpAccount, credit: fmt(amount) },
+          ],
+  });
+  const refundId = randomUUID();
+  await db.query(
+    `INSERT INTO down_payment_refunds
+       (id, company_id, kind, down_payment_id, number, date, amount, bank_account_id, journal_id, status, memo)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'POSTED',$10)`,
+    [refundId, ctx.companyId, kind, id, number, date, fmt(amount), bank.id, journal.id, body?.memo ?? ""],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "REFUND",
+    entity: kind === "SALES" ? "sales_down_payment" : "purchase_down_payment",
+    entityId: id,
+    detail: { number, downPayment: dpRow.number, journal: journal.number, amount: fmt(amount) },
+  });
+  return {
+    id: refundId,
+    number,
+    kind,
+    date,
+    downPaymentId: id,
+    downPaymentNumber: dpRow.number,
+    amount: fmt(amount),
+    bankAccountId: bank.id,
+    memo: body?.memo ?? "",
+    status: "POSTED",
+    journalId: journal.id,
+    journalNumber: journal.number,
+    downPaymentRemaining: fmt(remaining - amount),
+  };
+}
+
+export async function refundSalesDownPayment(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+  body: { date?: string; amount?: string | number; bankAccountId?: string; memo?: string },
+) {
+  return refundDownPayment(db, ctx, "SALES", id, body);
+}
+
+export async function refundPurchaseDownPayment(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+  body: { date?: string; amount?: string | number; bankAccountId?: string; memo?: string },
+) {
+  return refundDownPayment(db, ctx, "PURCHASE", id, body);
 }

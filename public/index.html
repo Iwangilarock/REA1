@@ -888,12 +888,13 @@
             <button id="sdpSave">Terima DP</button>
           </div>
           <p id="sdpMsg" class="msg"></p>
-          <table><thead><tr><th>No</th><th>Tanggal</th><th>Pelanggan</th><th class="num">Jumlah</th><th class="num">Terpakai</th><th class="num">Sisa</th><th>Bank</th><th>Status</th><th></th></tr></thead><tbody id="sdpBody"></tbody></table>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>Pelanggan</th><th class="num">Jumlah</th><th class="num">Terpakai</th><th class="num">Refund</th><th class="num">Sisa</th><th>Bank</th><th>Status</th><th></th></tr></thead><tbody id="sdpBody"></tbody></table>
           <div class="row" style="margin:8px 0">
             <label>DP<select id="sdpApplyDp"></select></label>
             <label>Faktur Penjualan<select id="sdpApplyInv"></select></label>
             <label>Jumlah (kosong = otomatis)<input id="sdpApplyAmount" type="number" step="0.01" /></label>
             <button id="sdpApply">Terapkan ke Faktur</button>
+            <button id="sdpRefund" class="ghost">Refund DP</button>
           </div>
           <p id="sdpApplyMsg" class="msg"></p>
 
@@ -907,12 +908,13 @@
             <button id="pdpSave">Bayar DP</button>
           </div>
           <p id="pdpMsg" class="msg"></p>
-          <table><thead><tr><th>No</th><th>Tanggal</th><th>Pemasok</th><th class="num">Jumlah</th><th class="num">Terpakai</th><th class="num">Sisa</th><th>Bank</th><th>Status</th><th></th></tr></thead><tbody id="pdpBody"></tbody></table>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>Pemasok</th><th class="num">Jumlah</th><th class="num">Terpakai</th><th class="num">Refund</th><th class="num">Sisa</th><th>Bank</th><th>Status</th><th></th></tr></thead><tbody id="pdpBody"></tbody></table>
           <div class="row" style="margin:8px 0">
             <label>DP<select id="pdpApplyDp"></select></label>
             <label>Faktur Pembelian<select id="pdpApplyInv"></select></label>
             <label>Jumlah (kosong = otomatis)<input id="pdpApplyAmount" type="number" step="0.01" /></label>
             <button id="pdpApply">Terapkan ke Faktur</button>
+            <button id="pdpRefund" class="ghost">Refund DP</button>
           </div>
           <p id="pdpApplyMsg" class="msg"></p>
 
@@ -926,10 +928,16 @@
             <label>PPN<input id="rtsTax" type="number" step="0.01" /></label>
             <label>Refund ke Bank<select id="rtsBank"></select></label>
             <label>Memo<input id="rtsMemo" /></label>
+            <label>Tukar Barang (Deskripsi)<input id="rtsExDesc" /></label>
+            <label>Tukar Qty<input id="rtsExQty" type="number" step="0.0001" value="1" /></label>
+            <label>Tukar Harga<input id="rtsExPrice" type="number" step="0.01" /></label>
+            <label>Tukar PPN<input id="rtsExTax" type="number" step="0.01" /></label>
+            <label>Potong Faktur<select id="rtsApplyInv"></select></label>
+            <label>Jumlah Potong (kosong = otomatis)<input id="rtsApplyAmount" type="number" step="0.01" /></label>
             <button id="rtsSave">Buat Retur</button>
           </div>
           <p id="rtsMsg" class="msg"></p>
-          <table><thead><tr><th>No</th><th>Tanggal</th><th>Faktur</th><th>Pelanggan</th><th class="num">Nilai</th><th class="num">PPN</th><th>Refund</th><th>Status</th><th></th></tr></thead><tbody id="rtsBody"></tbody></table>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>Faktur</th><th>Pelanggan</th><th class="num">Nilai</th><th class="num">PPN</th><th class="num">Tukar</th><th>Settlement</th><th>Refund</th><th>Status</th><th></th></tr></thead><tbody id="rtsBody"></tbody></table>
 
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Retur Pembelian</h3>
           <div class="row" style="margin-bottom:8px">
@@ -941,10 +949,16 @@
             <label>PPN<input id="rtpTax" type="number" step="0.01" /></label>
             <label>Refund ke Bank<select id="rtpBank"></select></label>
             <label>Memo<input id="rtpMemo" /></label>
+            <label>Tukar Barang (Deskripsi)<input id="rtpExDesc" /></label>
+            <label>Tukar Qty<input id="rtpExQty" type="number" step="0.0001" value="1" /></label>
+            <label>Tukar Harga<input id="rtpExPrice" type="number" step="0.01" /></label>
+            <label>Tukar PPN<input id="rtpExTax" type="number" step="0.01" /></label>
+            <label>Potong Faktur<select id="rtpApplyInv"></select></label>
+            <label>Jumlah Potong (kosong = otomatis)<input id="rtpApplyAmount" type="number" step="0.01" /></label>
             <button id="rtpSave">Buat Retur</button>
           </div>
           <p id="rtpMsg" class="msg"></p>
-          <table><thead><tr><th>No</th><th>Tanggal</th><th>Faktur</th><th>Pemasok</th><th class="num">Nilai</th><th class="num">PPN</th><th>Refund</th><th>Status</th><th></th></tr></thead><tbody id="rtpBody"></tbody></table>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>Faktur</th><th>Pemasok</th><th class="num">Nilai</th><th class="num">PPN</th><th class="num">Tukar</th><th>Settlement</th><th>Refund</th><th>Status</th><th></th></tr></thead><tbody id="rtpBody"></tbody></table>
 
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Aging Utang (per tanggal)</h3>
           <div class="row" style="margin-bottom:8px">
@@ -3359,7 +3373,7 @@
           const r = await api("/sales-down-payments");
           const rows = r.data || [];
           $("sdpBody").innerHTML = rows.map((x) => `<tr><td>${x.number}</td><td>${x.date.slice(0,10)}</td><td>${x.customer_name}</td>
-            <td class="num">${money(x.amount)}</td><td class="num">${money(x.applied_amount)}</td><td class="num">${money(x.remaining)}</td><td>${x.bank_name || "Kas"}</td><td>${x.status}</td>
+            <td class="num">${money(x.amount)}</td><td class="num">${money(x.applied_amount)}</td><td class="num">${money(x.refunded_amount || 0)}</td><td class="num">${money(x.remaining)}</td><td>${x.bank_name || "Kas"}</td><td>${x.status}</td>
             <td>${x.status === "POSTED" ? `<button class="ghost sdpVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
           $("sdpBody").querySelectorAll(".sdpVoid").forEach((b) => b.onclick = async () => {
             try { await api(`/sales-down-payments/${b.dataset.id}/void`, { method: "POST", body: "{}" }); setMsg("sdpMsg", "DP dibatalkan", "ok"); await loadDpTab(); }
@@ -3371,7 +3385,7 @@
           const r = await api("/purchase-down-payments");
           const rows = r.data || [];
           $("pdpBody").innerHTML = rows.map((x) => `<tr><td>${x.number}</td><td>${x.date.slice(0,10)}</td><td>${x.supplier_name}</td>
-            <td class="num">${money(x.amount)}</td><td class="num">${money(x.applied_amount)}</td><td class="num">${money(x.remaining)}</td><td>${x.bank_name || "Kas"}</td><td>${x.status}</td>
+            <td class="num">${money(x.amount)}</td><td class="num">${money(x.applied_amount)}</td><td class="num">${money(x.refunded_amount || 0)}</td><td class="num">${money(x.remaining)}</td><td>${x.bank_name || "Kas"}</td><td>${x.status}</td>
             <td>${x.status === "POSTED" ? `<button class="ghost pdpVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
           $("pdpBody").querySelectorAll(".pdpVoid").forEach((b) => b.onclick = async () => {
             try { await api(`/purchase-down-payments/${b.dataset.id}/void`, { method: "POST", body: "{}" }); setMsg("pdpMsg", "DP dibatalkan", "ok"); await loadDpTab(); }
@@ -3380,15 +3394,15 @@
           $("pdpApplyDp").innerHTML = `<option value="">— pilih DP —</option>` + rows.filter((x) => x.status === "POSTED" && Number(String(x.remaining).replace(/[^\d.-]/g, "")) > 0).map((x) => `<option value="${x.id}">${x.number} · ${x.supplier_name} · sisa ${money(x.remaining)}</option>`).join("");
         } catch (e) { setMsg("pdpMsg", e.message, "err"); }
         try {
-          const si = await api("/sales-invoices"); $("sdpApplyInv").innerHTML = optInvoices("", si.data || [], "customer_name"); $("rtsInv").innerHTML = optInvoices("", (si.data || []).filter((x) => Number(String(x.remaining).replace(/[^\d.-]/g, "")) > 0), "customer_name");
+          const si = await api("/sales-invoices"); $("sdpApplyInv").innerHTML = optInvoices("", si.data || [], "customer_name"); $("rtsInv").innerHTML = optInvoices("", (si.data || []).filter((x) => Number(String(x.remaining).replace(/[^\d.-]/g, "")) > 0), "customer_name"); $("rtsApplyInv").innerHTML = optInvoices("", (si.data || []).filter((x) => x.status !== "VOID"), "customer_name");
         } catch (e) { setMsg("rtsMsg", e.message, "err"); }
         try {
-          const pi = await api("/purchase-invoices"); $("pdpApplyInv").innerHTML = optInvoices("", pi.data || [], "supplier_name"); $("rtpInv").innerHTML = optInvoices("", (pi.data || []).filter((x) => Number(String(x.remaining).replace(/[^\d.-]/g, "")) > 0), "supplier_name");
+          const pi = await api("/purchase-invoices"); $("pdpApplyInv").innerHTML = optInvoices("", pi.data || [], "supplier_name"); $("rtpInv").innerHTML = optInvoices("", (pi.data || []).filter((x) => Number(String(x.remaining).replace(/[^\d.-]/g, "")) > 0), "supplier_name"); $("rtpApplyInv").innerHTML = optInvoices("", (pi.data || []).filter((x) => x.status !== "VOID"), "supplier_name");
         } catch (e) { setMsg("rtpMsg", e.message, "err"); }
         try {
           const r = await api("/sales-returns");
           $("rtsBody").innerHTML = (r.data || []).map((x) => `<tr><td>${x.number}</td><td>${x.date.slice(0,10)}</td><td>${x.invoice_number}</td><td>${x.customer_name || ""}</td>
-            <td class="num">${money(x.total)}</td><td class="num">${money(x.tax_amount)}</td><td>${x.refund_bank_account_id ? "Bank" : "Potong Piutang"}</td><td>${x.status}</td>
+            <td class="num">${money(x.total)}</td><td class="num">${money(x.tax_amount)}</td><td class="num">${money(x.exchange_total || 0)}</td><td>${x.settlement_type || "NONE"}${Number(x.settlement_amount || 0) ? " " + money(x.settlement_amount) : ""}</td><td>${x.refund_bank_account_id ? "Bank" : "Potong Piutang"}</td><td>${x.status}</td>
             <td>${x.status === "POSTED" ? `<button class="ghost rtsVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
           $("rtsBody").querySelectorAll(".rtsVoid").forEach((b) => b.onclick = async () => {
             try { await api(`/sales-returns/${b.dataset.id}/void`, { method: "POST", body: "{}" }); setMsg("rtsMsg", "Retur dibatalkan", "ok"); await loadDpTab(); }
@@ -3398,7 +3412,7 @@
         try {
           const r = await api("/purchase-returns");
           $("rtpBody").innerHTML = (r.data || []).map((x) => `<tr><td>${x.number}</td><td>${x.date.slice(0,10)}</td><td>${x.invoice_number}</td><td>${x.supplier_name || ""}</td>
-            <td class="num">${money(x.total)}</td><td class="num">${money(x.tax_amount)}</td><td>${x.refund_bank_account_id ? "Bank" : "Potong Utang"}</td><td>${x.status}</td>
+            <td class="num">${money(x.total)}</td><td class="num">${money(x.tax_amount)}</td><td class="num">${money(x.exchange_total || 0)}</td><td>${x.settlement_type || "NONE"}${Number(x.settlement_amount || 0) ? " " + money(x.settlement_amount) : ""}</td><td>${x.refund_bank_account_id ? "Bank" : "Potong Utang"}</td><td>${x.status}</td>
             <td>${x.status === "POSTED" ? `<button class="ghost rtpVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
           $("rtpBody").querySelectorAll(".rtpVoid").forEach((b) => b.onclick = async () => {
             try { await api(`/purchase-returns/${b.dataset.id}/void`, { method: "POST", body: "{}" }); setMsg("rtpMsg", "Retur dibatalkan", "ok"); await loadDpTab(); }
@@ -3424,6 +3438,18 @@
           await loadDpTab();
         } catch (e) { setMsg("sdpApplyMsg", e.message, "err"); }
       };
+      $("sdpRefund").onclick = async () => {
+        try {
+          const dpId = $("sdpApplyDp").value;
+          if (!dpId) throw new Error("Pilih DP dulu");
+          const body = {};
+          if ($("sdpApplyAmount").value) body.amount = $("sdpApplyAmount").value;
+          const r = await api(`/sales-down-payments/${dpId}/refund`, { method: "POST", body: JSON.stringify(body) });
+          setMsg("sdpApplyMsg", `Refund ${r.number} ${money(r.amount)} · sisa DP ${money(r.downPaymentRemaining)}`, "ok");
+          $("sdpApplyAmount").value = "";
+          await loadDpTab();
+        } catch (e) { setMsg("sdpApplyMsg", e.message, "err"); }
+      };
       $("pdpSave").onclick = async () => {
         try {
           const r = await api("/purchase-down-payments", { method: "POST", body: JSON.stringify({ date: $("pdpDate").value, supplierName: $("pdpName").value, amount: $("pdpAmount").value || "0", bankAccountId: $("pdpBank").value || undefined, memo: $("pdpMemo").value }) });
@@ -3442,13 +3468,30 @@
           await loadDpTab();
         } catch (e) { setMsg("pdpApplyMsg", e.message, "err"); }
       };
+      $("pdpRefund").onclick = async () => {
+        try {
+          const dpId = $("pdpApplyDp").value;
+          if (!dpId) throw new Error("Pilih DP dulu");
+          const body = {};
+          if ($("pdpApplyAmount").value) body.amount = $("pdpApplyAmount").value;
+          const r = await api(`/purchase-down-payments/${dpId}/refund`, { method: "POST", body: JSON.stringify(body) });
+          setMsg("pdpApplyMsg", `Refund ${r.number} ${money(r.amount)} · sisa DP ${money(r.downPaymentRemaining)}`, "ok");
+          $("pdpApplyAmount").value = "";
+          await loadDpTab();
+        } catch (e) { setMsg("pdpApplyMsg", e.message, "err"); }
+      };
       $("rtsSave").onclick = async () => {
         try {
           const body = { invoiceId: $("rtsInv").value, date: $("rtsDate").value, lines: [{ description: $("rtsDesc").value, qty: $("rtsQty").value || "1", unitPrice: $("rtsPrice").value || "0" }], taxAmount: $("rtsTax").value || "0", memo: $("rtsMemo").value };
           if ($("rtsBank").value) body.refundBankAccountId = $("rtsBank").value;
+          if ($("rtsExDesc").value) body.exchangeLines = [{ description: $("rtsExDesc").value, qty: $("rtsExQty").value || "1", unitPrice: $("rtsExPrice").value || "0" }];
+          if ($("rtsExTax").value) body.exchangeTaxAmount = $("rtsExTax").value;
+          if ($("rtsApplyInv").value) body.applyToInvoiceId = $("rtsApplyInv").value;
+          if ($("rtsApplyAmount").value) body.applyAmount = $("rtsApplyAmount").value;
           const r = await api("/sales-returns", { method: "POST", body: JSON.stringify(body) });
-          setMsg("rtsMsg", `${r.number} · retur ${money(r.totalReturn)}`, "ok");
+          setMsg("rtsMsg", `${r.number} · retur ${money(r.totalReturn)} · settlement ${r.settlementType} ${money(r.settlementAmount)}`, "ok");
           $("rtsDesc").value = ""; $("rtsPrice").value = ""; $("rtsTax").value = ""; $("rtsMemo").value = "";
+          $("rtsExDesc").value = ""; $("rtsExQty").value = "1"; $("rtsExPrice").value = ""; $("rtsExTax").value = ""; $("rtsApplyInv").value = ""; $("rtsApplyAmount").value = "";
           await loadDpTab();
         } catch (e) { setMsg("rtsMsg", e.message, "err"); }
       };
@@ -3456,9 +3499,14 @@
         try {
           const body = { invoiceId: $("rtpInv").value, date: $("rtpDate").value, lines: [{ description: $("rtpDesc").value, qty: $("rtpQty").value || "1", unitPrice: $("rtpPrice").value || "0" }], taxAmount: $("rtpTax").value || "0", memo: $("rtpMemo").value };
           if ($("rtpBank").value) body.refundBankAccountId = $("rtpBank").value;
+          if ($("rtpExDesc").value) body.exchangeLines = [{ description: $("rtpExDesc").value, qty: $("rtpExQty").value || "1", unitPrice: $("rtpExPrice").value || "0" }];
+          if ($("rtpExTax").value) body.exchangeTaxAmount = $("rtpExTax").value;
+          if ($("rtpApplyInv").value) body.applyToInvoiceId = $("rtpApplyInv").value;
+          if ($("rtpApplyAmount").value) body.applyAmount = $("rtpApplyAmount").value;
           const r = await api("/purchase-returns", { method: "POST", body: JSON.stringify(body) });
-          setMsg("rtpMsg", `${r.number} · retur ${money(r.totalReturn)}`, "ok");
+          setMsg("rtpMsg", `${r.number} · retur ${money(r.totalReturn)} · settlement ${r.settlementType} ${money(r.settlementAmount)}`, "ok");
           $("rtpDesc").value = ""; $("rtpPrice").value = ""; $("rtpTax").value = ""; $("rtpMemo").value = "";
+          $("rtpExDesc").value = ""; $("rtpExQty").value = "1"; $("rtpExPrice").value = ""; $("rtpExTax").value = ""; $("rtpApplyInv").value = ""; $("rtpApplyAmount").value = "";
           await loadDpTab();
         } catch (e) { setMsg("rtpMsg", e.message, "err"); }
       };

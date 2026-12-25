@@ -18,6 +18,8 @@ import {
   listPurchaseReturns,
   listSalesDownPayments,
   listSalesReturns,
+  refundPurchaseDownPayment,
+  refundSalesDownPayment,
   voidPurchaseDownPayment,
   voidPurchaseReturn,
   voidSalesDownPayment,
@@ -44,6 +46,10 @@ interface ReturnBody {
   refundBankAccountId?: string;
   memo?: string;
   refNo?: string;
+  exchangeLines?: ReturnLineBody[];
+  exchangeTaxAmount?: string | number;
+  applyToInvoiceId?: string;
+  applyAmount?: string | number;
 }
 
 @Controller("api/v1")
@@ -94,6 +100,18 @@ export class DownPaymentsController {
     return applySalesDownPayment(db, ctx, id, body);
   }
 
+  @Post("sales-down-payments/:id/refund")
+  async refundSalesDp(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() body: { date?: string; amount?: string | number; bankAccountId?: string; memo?: string },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
+    requireWrite(ctx);
+    return refundSalesDownPayment(db, ctx, id, body ?? {});
+  }
+
   @Get("purchase-down-payments")
   async listPurchaseDps(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
@@ -138,6 +156,18 @@ export class DownPaymentsController {
     await requireModulePermission(db, ctx, "purchasing");
     requireWrite(ctx);
     return applyPurchaseDownPayment(db, ctx, id, body);
+  }
+
+  @Post("purchase-down-payments/:id/refund")
+  async refundPurchaseDp(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() body: { date?: string; amount?: string | number; bankAccountId?: string; memo?: string },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
+    requireWrite(ctx);
+    return refundPurchaseDownPayment(db, ctx, id, body ?? {});
   }
 
   @Get("sales-returns")
