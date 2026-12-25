@@ -44,6 +44,15 @@ import {
   pph23ReturnCsv,
   voidPph23Withholding,
 } from "./pph23.service.js";
+import {
+  createPphFinalWithholding,
+  getPphFinalWithholding,
+  listPphFinalWithholdings,
+  pphFinalBupot,
+  pphFinalReturn,
+  pphFinalReturnCsv,
+  voidPphFinalWithholding,
+} from "./pph-final.service.js";
 
 async function ctxOf(req: Request) {
   const db = await getDb();
@@ -421,5 +430,86 @@ export class TaxController {
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("pph-final-withholdings")
+  async pphFinalList(
+    @Req() req: Request,
+    @Query("month") month?: string,
+    @Query("type") type?: string,
+    @Query("kind") kind?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return listPphFinalWithholdings(db, ctx.companyId, { month, type, kind });
+  }
+
+  @Get("pph-final-withholdings/:id")
+  async pphFinalGet(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return getPphFinalWithholding(db, ctx.companyId, id);
+  }
+
+  @Post("pph-final-withholdings")
+  async pphFinalCreate(
+    @Req() req: Request,
+    @Body()
+    body: {
+      date?: string;
+      taxKind?: string;
+      type?: string;
+      counterpartName?: string;
+      contactId?: string | null;
+      taxObject?: string;
+      baseAmount?: string | number;
+      rate?: string | number;
+      expenseAccountId?: string | null;
+      revenueAccountId?: string | null;
+      bankAccountId?: string;
+      note?: string;
+    },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    return createPphFinalWithholding(db, ctx, body);
+  }
+
+  @Post("pph-final-withholdings/:id/void")
+  @HttpCode(200)
+  async pphFinalVoid(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    return voidPphFinalWithholding(db, ctx, id);
+  }
+
+  @Get("reports/pph-final-return")
+  async pphFinalReport(@Req() req: Request, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return pphFinalReturn(db, ctx.companyId, month);
+  }
+
+  @Get("reports/pph-final-return.csv")
+  async pphFinalReportCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("month") month?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await pphFinalReturnCsv(db, ctx.companyId, month);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/pph-final-bupot")
+  async pphFinalBupotReport(@Req() req: Request, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return pphFinalBupot(db, ctx.companyId, month);
   }
 }

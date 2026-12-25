@@ -1781,6 +1781,34 @@
           <table><thead><tr><th>Karyawan</th><th>NPWP</th><th>PTKP</th><th>Jenis</th><th class="num">Transaksi</th><th class="num">Bruto</th><th class="num">PPh 21</th><th class="num">Iuran Pensiun</th><th class="num">BPJS</th><th class="num">Neto</th></tr></thead><tbody id="f27Pph21Body"></tbody></table>
           <p id="f27BupotSummary" style="margin-top:10px"></p>
           <table><thead><tr><th>Nomor</th><th>Tanggal</th><th>Lawan</th><th>NPWP</th><th>Objek Pajak</th><th class="num">Dasar</th><th class="num">Tarif %</th><th class="num">PPh 23</th></tr></thead><tbody id="f27BupotBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">PPh Final / PPh 4 ayat 2 / PPh 15 / 22 / 24</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Jenis Pajak<select id="pfKind"><option value="PPH_4_2">PPh 4 ayat 2</option><option value="PPH_FINAL">PPh Final</option><option value="PPH_15">PPh 15</option><option value="PPH_22">PPh 22</option><option value="PPH_24">PPh 24</option></select></label>
+            <label>Jenis<select id="pfType"><option value="WITHHELD">Kita Potong (bayar)</option><option value="RECEIVED">Kita Dipotong (terima)</option></select></label>
+            <label>Tanggal<input id="pfDate" type="date" /></label>
+            <label>Nama Lawan<input id="pfName" /></label>
+            <label>Objek Pajak<input id="pfObject" placeholder="Sewa tanah/bangunan" /></label>
+            <label>Dasar (Bruto)<input id="pfBase" type="number" step="0.01" /></label>
+            <label>Tarif %<input id="pfRate" type="number" step="0.01" /></label>
+            <label>Akun Beban<select id="pfExpAcc"></select></label>
+            <label>Akun Pendapatan<select id="pfRevAcc"></select></label>
+            <label>Bank<select id="pfBank"></select></label>
+            <label>Catatan<input id="pfNote" /></label>
+            <button id="pfSave">Terbitkan Bukti Potong</button>
+          </div>
+          <p id="pfMsg" class="msg"></p>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>Jenis Pajak</th><th>Jenis</th><th>Lawan</th><th>Objek</th><th class="num">Dasar</th><th class="num">Tarif %</th><th class="num">PPh</th><th>Status</th><th></th></tr></thead><tbody id="pfBody"></tbody></table>
+
+          <h4 style="font-size:13px;color:var(--mut);margin-top:14px">SPT Masa PPh Final</h4>
+          <div class="row" style="margin-bottom:8px">
+            <label>Bulan (YYYY-MM)<input id="pfMonth" placeholder="2026-01" /></label>
+            <button id="pfRepLoad">Tampilkan SPT</button>
+            <button id="pfRepCsv" class="ghost">CSV SPT</button>
+          </div>
+          <p id="pfRepMsg" class="msg"></p>
+          <p id="pfRepSummary"></p>
+          <table><thead><tr><th>Jenis Pajak</th><th>Jenis</th><th>Lawan</th><th>Objek</th><th class="num">Jml</th><th class="num">Dasar</th><th class="num">PPh Final</th></tr></thead><tbody id="pfRepBody"></tbody></table>
         </section>
       </section>
     </main>
@@ -5498,10 +5526,13 @@
           cashState.banks = banks.data || [];
           $("prBank").innerHTML = bankOptions($("prBank").value, true);
           $("p23Bank").innerHTML = bankOptions($("p23Bank").value, true);
+          $("pfBank").innerHTML = bankOptions($("pfBank").value, true);
           $("elBank").innerHTML = bankOptions($("elBank").value, true);
         } catch (e) { setMsg("prMsg", e.message, "err"); }
         if (!$("p23Date").value) $("p23Date").value = today;
+        if (!$("pfDate").value) $("pfDate").value = today;
         if (!$("p23Month").value) $("p23Month").value = today.slice(0, 7);
+        if (!$("pfMonth").value) $("pfMonth").value = today.slice(0, 7);
         if (!$("p21Year").value) $("p21Year").value = today.slice(0, 4);
         try {
           const accs = (await api("/accounts")).data || [];
@@ -5511,6 +5542,8 @@
             if (cur) $(id).value = cur;
           };
           fill("p23Acc", $("p23Type").value === "WITHHELD" ? "EXPENSE" : "REVENUE");
+          fill("pfExpAcc", "EXPENSE");
+          fill("pfRevAcc", "REVENUE");
         } catch (e) { setMsg("p23Msg", e.message, "err"); }
         try {
           const r = await api("/pph23-withholdings");
@@ -5523,6 +5556,17 @@
             catch (e2) { setMsg("p23Msg", e2.message, "err"); }
           });
         } catch (e) { setMsg("p23Msg", e.message, "err"); }
+        try {
+          const pf = await api("/pph-final-withholdings");
+          $("pfBody").innerHTML = (pf.data || []).map((x) => `<tr><td>${x.number}</td><td>${x.date}</td><td>${x.taxKind}</td>
+            <td>${x.type === "WITHHELD" ? "Dipotong" : "Dikenakan"}</td><td>${x.counterpartName}</td><td>${x.taxObject}</td>
+            <td class="num">${money(x.baseAmount)}</td><td class="num">${money(x.rate)}</td><td class="num">${money(x.amount)}</td><td>${x.status}</td>
+            <td>${x.status === "POSTED" ? `<button class="ghost pfVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
+          $("pfBody").querySelectorAll(".pfVoid").forEach((b) => b.onclick = async () => {
+            try { await api(`/pph-final-withholdings/${b.dataset.id}/void`, { method: "POST", body: "{}" }); setMsg("pfMsg", "Bukti potong di-void", "ok"); await loadTaxTab(); }
+            catch (e2) { setMsg("pfMsg", e2.message, "err"); }
+          });
+        } catch (e) { setMsg("pfMsg", e.message, "err"); }
         try {
           const t = await api("/taxes");
           $("taxBody").innerHTML = (t.data || []).map((x) => `<tr><td>${x.code}</td><td>${x.name}</td><td>${x.kind}</td>
@@ -6064,6 +6108,26 @@
         } catch (e) { setMsg(msgId, e.message, "err"); }
       }
       $("p23Csv").onclick = () => downloadAuthed(`/reports/pph23-return.csv?month=${encodeURIComponent($("p23Month").value)}`, "p23RepMsg");
+      $("pfSave").onclick = async () => {
+        try {
+          const body = { date: $("pfDate").value, taxKind: $("pfKind").value, type: $("pfType").value, counterpartName: $("pfName").value, taxObject: $("pfObject").value, baseAmount: $("pfBase").value, bankAccountId: $("pfBank").value, note: $("pfNote").value };
+          if ($("pfRate").value) body.rate = $("pfRate").value;
+          if ($("pfType").value === "WITHHELD") body.expenseAccountId = $("pfExpAcc").value; else body.revenueAccountId = $("pfRevAcc").value;
+          const r = await api("/pph-final-withholdings", { method: "POST", body: JSON.stringify(body) });
+          setMsg("pfMsg", `${r.number} terbit · PPh Final ${money(r.amount)}`, "ok");
+          $("pfName").value = ""; $("pfObject").value = ""; $("pfBase").value = "";
+          await loadTaxTab();
+        } catch (e) { setMsg("pfMsg", e.message, "err"); }
+      };
+      $("pfRepLoad").onclick = async () => {
+        try {
+          const r = await api(`/reports/pph-final-return?month=${encodeURIComponent($("pfMonth").value)}`);
+          $("pfRepSummary").innerHTML = `SPT Masa PPh Final ${r.month} · Dasar <b>${money(r.totals.baseAmount)}</b> · PPh Final <b>${money(r.totals.amount)}</b> (dipotong ${money(r.totals.withheld.amount)} · dipotong pihak lain ${money(r.totals.received.amount)})`;
+          $("pfRepBody").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.taxKind}</td><td>${x.type === "WITHHELD" ? "Dipotong" : "Dikenakan"}</td><td>${x.counterpartName}</td><td>${x.taxObject}</td><td class="num">${x.count}</td><td class="num">${money(x.baseAmount)}</td><td class="num">${money(x.amount)}</td></tr>`).join("");
+          setMsg("pfRepMsg", "Laporan dimuat", "ok");
+        } catch (e) { setMsg("pfRepMsg", e.message, "err"); }
+      };
+      $("pfRepCsv").onclick = () => downloadAuthed(`/reports/pph-final-return.csv?month=${encodeURIComponent($("pfMonth").value)}`, "pfRepMsg");
       $("p21Csv").onclick = () => downloadAuthed(`/reports/pph21-summary.csv?year=${encodeURIComponent($("p21Year").value)}`, "p23RepMsg");
       $("efCsv").onclick = () => {
         const q = new URLSearchParams();
