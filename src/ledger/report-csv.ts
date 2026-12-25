@@ -12,6 +12,8 @@ import {
   cogsReport,
   grossProfitByItem,
   grossProfitByCategory,
+  netWorthChart,
+  salesVsProfit,
   incomeStatement,
   profitAfterTax,
   projectProfitLoss,
@@ -192,6 +194,31 @@ export async function buildReportCsv(
           r.series.netIncome[i],
           r.series.netWorth[i],
         ]),
+      };
+    }
+    case "net-worth-chart": {
+      const r = await netWorthChart(db, companyId, q.from, q.to, q.granularity);
+      return {
+        filename: `net-worth-chart-${rangeTag}.csv`,
+        header: ["Periode", "Aset", "Liabilitas", "Harta Bersih", "Perubahan"],
+        rows: r.points.map((x) => [x.label, x.assets, x.liabilities, x.netWorth, x.delta]),
+      };
+    }
+    case "sales-vs-profit": {
+      const r = await salesVsProfit(db, companyId, q.from, q.to);
+      const rows: Cell[][] = [
+        ["Faktur Penjualan (subtotal)", r.invoices.subtotal],
+        ["Retur Penjualan (subtotal)", r.returns.subtotal],
+        ["Penjualan Bersih", r.netSales],
+        ["Pendapatan di Laba Rugi", r.revenue],
+        ["Selisih Penjualan vs Laba Rugi", r.salesVsProfit],
+        ["Total Beban", r.expense],
+        ["Laba Bersih", r.netIncome],
+      ];
+      return {
+        filename: `sales-vs-profit-${rangeTag}.csv`,
+        header: ["Komponen", "Jumlah"],
+        rows,
       };
     }
     case "aging-receivable": {

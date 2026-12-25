@@ -1383,10 +1383,33 @@
             <button class="ghost" data-adv="equity-changes">Perubahan Ekuitas</button>
             <button class="ghost" data-adv="cash-flow-multi">Arus Kas Multi Periode</button>
             <button class="ghost" data-adv="period-comparison">Perbandingan Periode</button>
+            <button class="ghost" data-adv="net-worth-chart">Grafik Harta Bersih</button>
+            <button class="ghost" data-adv="sales-vs-profit">Selisih Penjualan vs Laba Rugi</button>
           </div>
           <p id="advMsg" class="msg"></p>
           <div id="advSummary" class="row" style="margin-bottom:8px;gap:16px"></div>
           <div style="overflow-x:auto"><table id="advTable"><thead id="advHead"></thead><tbody id="advBody"></tbody></table></div>
+          <div id="nwChart" style="display:none;margin-top:10px"><canvas id="nwCanvas" height="200" style="width:100%;max-width:900px"></canvas></div>
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Format Laporan Tersimpan (F53)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Nama Format<input id="rfName" placeholder="Neraca Bulanan" /></label>
+            <label>Laporan<select id="rfReport">
+              <option value="net-worth-chart">Grafik Harta Bersih</option>
+              <option value="sales-vs-profit">Selisih Penjualan vs Laba Rugi</option>
+              <option value="period-comparison">Perbandingan Periode</option>
+              <option value="retained-earnings">Laba Ditahan</option>
+              <option value="cash-flow-multi">Arus Kas Multi Periode</option>
+              <option value="bank-history">Histori Bank</option>
+              <option value="ar-ledger">Buku Besar Piutang</option>
+              <option value="ap-ledger">Buku Besar Utang</option>
+              <option value="purchases-by-supplier">Pembelian per Pemasok</option>
+              <option value="gross-profit-by-category">Laba per Kategori</option>
+              <option value="profit-after-tax">Laba Setelah Pajak</option>
+            </select></label>
+            <button id="rfSave">Simpan Format</button>
+          </div>
+          <p id="rfMsg" class="msg"></p>
+          <table><thead><tr><th>Nama</th><th>Laporan</th><th>Konfigurasi</th><th></th></tr></thead><tbody id="rfBody"></tbody></table>
 
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Tutup Buku Periode</h3>
           <div class="row" style="margin-bottom:8px">
@@ -5364,7 +5387,27 @@
             q.delete("from");
             q.set("asOf", $("advTo").value || new Date().toISOString().slice(0, 10));
           }
+          if (name === "net-worth-chart") q.set("granularity", $("advGran").value);
           const r = await api(`/reports/${name}${q.toString() ? `?${q}` : ""}`);
+          if (name === "net-worth-chart") { renderNetWorth(r); return; }
+          if (name === "sales-vs-profit") {
+            const rows = [
+              { Komponen: "Faktur Penjualan (subtotal)", Jumlah: r.invoices.subtotal, Detail: `${r.invoices.count} faktur, PPN ${r.invoices.tax}` },
+              { Komponen: "Retur Penjualan (subtotal)", Jumlah: r.returns.subtotal, Detail: `${r.returns.count} retur` },
+              { Komponen: "Penjualan Bersih", Jumlah: r.netSales, Detail: "faktur dikurangi retur" },
+              { Komponen: "Pendapatan (Laba Rugi)", Jumlah: r.revenue, Detail: "akun 4xxx" },
+              { Komponen: "Total Beban", Jumlah: r.expense, Detail: "akun 5xxx-6xxx" },
+              { Komponen: "Laba Bersih", Jumlah: r.netIncome, Detail: `margin ${r.marginPct}%` },
+              { Komponen: "Selisih Penjualan vs Laba Rugi", Jumlah: r.salesVsProfit, Detail: "harus sama dengan Total Beban" },
+              { Komponen: "Selisih Faktur vs Buku Besar", Jumlah: r.invoiceVsLedger, Detail: r.balanced ? "seimbang" : "cek jurnal penjualan" },
+            ];
+            $("nwChart").style.display = "none";
+            $("advHead").innerHTML = `<tr><th>Komponen</th><th>Jumlah</th><th>Detail</th></tr>`;
+            $("advBody").innerHTML = rows.map((x) => `<tr><td>${x.Komponen}</td><td class="num">${x.Jumlah}</td><td>${x.Detail}</td></tr>`).join("");
+            $("advSummary").innerHTML = `Penjualan bersih: <b>${r.netSales}</b> · Laba bersih: <b>${r.netIncome}</b> · Margin: <b>${r.marginPct}%</b>`;
+            setMsg("advMsg", `${rows.length} baris`, "ok");
+            return;
+          }
           const rows = name === "bank-history" ? (r.entries || []) : (r.rows || []);
           const metaKeys = ["rows","entries","accounts","rows","totals","from","to","dateFormat","lines","taxLines","openingBalance","customer","supplier","byCustomer","bySupplier","applications","refunds","kind","party","type","granularity","columns","compareFrom","compareTo","retainedEarnings","unclosedNetIncome","total"];
           const keys = rows.length ? Object.keys(rows[0]) : Object.keys(r).filter((k) => !metaKeys.includes(k));
@@ -5377,6 +5420,77 @@
           setMsg("advMsg", `${rows.length} baris`, "ok");
         } catch (e) { setMsg("advMsg", e.message, "err"); }
       });
+      function renderNetWorth(r) {
+        const pts = r.points || [];
+        $("nwChart").style.display = "block";
+        $("advHead").innerHTML = "<tr><th>Periode</th><th class=\"num\">Aset</th><th class=\"num\">Liabilitas</th><th class=\"num\">Harta Bersih</th><th class=\"num\">Perubahan</th></tr>";
+        $("advBody").innerHTML = pts.map((p) => `<tr><td>${p.label}</td><td class="num">${p.assets}</td><td class="num">${p.liabilities}</td><td class="num">${p.netWorth}</td><td class="num">${p.delta}</td></tr>`).join("");
+        $("advSummary").innerHTML = `Harta bersih terakhir: <b>${r.latest ? r.latest.netWorth : "-"}</b> · Maks: <b>${r.maxAbs}</b>`;
+        const c = $("nwCanvas");
+        const dpr = window.devicePixelRatio || 1;
+        const W = c.clientWidth || 800, H = 200;
+        c.width = W * dpr; c.height = H * dpr;
+        const g = c.getContext("2d");
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        g.clearRect(0, 0, W, H);
+        const vals = pts.map((p) => Number(p.netWorth));
+        const max = Math.max(...vals, 1), min = Math.min(...vals, 0);
+        const pad = 28, bw = (W - pad * 2) / Math.max(pts.length, 1);
+        const zeroY = H - 20 - (0 - min) / (max - min || 1) * (H - 40);
+        g.strokeStyle = "#ccc"; g.beginPath(); g.moveTo(pad, zeroY); g.lineTo(W - pad, zeroY); g.stroke();
+        pts.forEach((p, i) => {
+          const v = Number(p.netWorth);
+          const y = H - 20 - (v - min) / (max - min || 1) * (H - 40);
+          const x = pad + i * bw + bw * 0.2;
+          g.fillStyle = v >= 0 ? "#2e7d32" : "#c62828";
+          g.fillRect(x, Math.min(y, zeroY), bw * 0.6, Math.abs(zeroY - y) || 1);
+          g.fillStyle = "#555"; g.font = "11px sans-serif"; g.textAlign = "center";
+          g.fillText(p.label, x + bw * 0.3, H - 6);
+        });
+        setMsg("advMsg", `${pts.length} periode`, "ok");
+      }
+      async function loadReportFormats() {
+        try {
+          const r = await api("/report-formats");
+          $("rfBody").innerHTML = (r.data || []).map((f) => `<tr><td>${f.name}</td><td>${f.report}</td><td><code>${JSON.stringify(f.config)}</code></td><td><button class="ghost" data-rf-load="${f.id}">Muat</button> <button class="ghost" data-rf-del="${f.id}">Hapus</button></td></tr>`).join("");
+          $("rfBody").querySelectorAll("[data-rf-load]").forEach((b) => b.onclick = () => applyReportFormat((r.data || []).find((f) => f.id === b.dataset.rfLoad)));
+          $("rfBody").querySelectorAll("[data-rf-del]").forEach((b) => b.onclick = async () => {
+            try { await api(`/report-formats/${b.dataset.rfDel}`, undefined, "DELETE"); setMsg("rfMsg", "Format dihapus", "ok"); loadReportFormats(); } catch (e) { setMsg("rfMsg", e.message, "err"); }
+          });
+        } catch (e) { setMsg("rfMsg", e.message, "err"); }
+      }
+      function applyReportFormat(f) {
+        if (!f) return;
+        const c = f.config || {};
+        $("advFrom").value = c.from || "";
+        $("advTo").value = c.to || c.asOf || "";
+        $("advParty").value = c.customer || c.supplier || "";
+        $("advType").value = c.type || "";
+        if (c.granularity) $("advGran").value = c.granularity;
+        const btn = document.querySelector(`[data-adv="${f.report}"]`);
+        if (btn) { btn.click(); setMsg("rfMsg", `Format "${f.name}" dimuat`, "ok"); }
+        else setMsg("rfMsg", `Tombol laporan ${f.report} tidak tersedia`, "err");
+      }
+      if ($("rfSave")) {
+        $("rfSave").onclick = async () => {
+          const name = $("rfName").value.trim();
+          if (!name) return setMsg("rfMsg", "Nama format wajib diisi", "err");
+          const config = {};
+          if ($("advFrom").value) config.from = $("advFrom").value;
+          if ($("advTo").value) config.to = $("advTo").value;
+          const party = $("advParty").value.trim();
+          if (party) config.customer = party;
+          if ($("advType").value) config.type = $("advType").value;
+          config.granularity = $("advGran").value;
+          try {
+            await api("/report-formats", { name, report: $("rfReport").value, config });
+            setMsg("rfMsg", `Format "${name}" disimpan`, "ok");
+            $("rfName").value = "";
+            loadReportFormats();
+          } catch (e) { setMsg("rfMsg", e.message, "err"); }
+        };
+        loadReportFormats();
+      }
       const FOB_OPTIONS = ["", "EXW", "FCA", "FAS", "FOB", "CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP"];
       const DOC_TYPE_LABELS = {
         SALES_INVOICE: "Faktur Penjualan", SALES_ORDER: "Sales Order", DELIVERY: "Surat Jalan",

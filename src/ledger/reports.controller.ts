@@ -1,4 +1,4 @@
-import { Controller, Get, Query, Req, Res } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, Res } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { buildReportCsv, toCsv } from "./report-csv.js";
 import { getDb } from "../db.js";
@@ -15,6 +15,8 @@ import {
   grossProfitByItem,
   grossProfitByCategory,
   profitAfterTax,
+  netWorthChart,
+  salesVsProfit,
   purchasesBySupplier,
   projectProfitLoss,
   unprocessedDeliveryQty,
@@ -40,6 +42,13 @@ import {
 } from "./finance-reports.service.js";
 import { budgetVariance } from "./misc.service.js";
 import { balanceByDimension, profitLossByDimension } from "./dimension-reports.service.js";
+import {
+  createReportFormat,
+  deleteReportFormat,
+  getReportFormat,
+  listReportFormats,
+  updateReportFormat,
+} from "./report-format.service.js";
 
 async function ctxOf(req: Request) {
   const db = await getDb();
@@ -175,6 +184,36 @@ export class ReportsController {
     return assetsByLocation(db, ctx.companyId);
   }
 
+  @Get("report-formats")
+  async listReportFormats(@Req() req: Request, @Query("report") report?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return listReportFormats(db, ctx.companyId, report);
+  }
+
+  @Get("report-formats/:id")
+  async getReportFormat(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    return getReportFormat(db, ctx.companyId, id);
+  }
+
+  @Post("report-formats")
+  async createReportFormat(@Req() req: Request, @Body() body: { name?: string; report?: string; config?: Record<string, string> }) {
+    const { db, ctx } = await ctxOf(req);
+    return createReportFormat(db, ctx, body ?? {});
+  }
+
+  @Patch("report-formats/:id")
+  async updateReportFormat(@Req() req: Request, @Param("id") id: string, @Body() body: { name?: string; report?: string; config?: Record<string, string> }) {
+    const { db, ctx } = await ctxOf(req);
+    return updateReportFormat(db, ctx, id, body ?? {});
+  }
+
+  @Delete("report-formats/:id")
+  async deleteReportFormat(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    return deleteReportFormat(db, ctx, id);
+  }
+
   @Get("reports/export")
   async export(
     @Req() req: Request,
@@ -272,6 +311,27 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return profitAfterTax(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/net-worth-chart")
+  async netWorthChart(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("granularity") granularity?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return netWorthChart(db, ctx.companyId, from, to, granularity);
+  }
+
+  @Get("reports/sales-vs-profit")
+  async salesVsProfit(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return salesVsProfit(db, ctx.companyId, from, to);
   }
 
   @Get("reports/unprocessed-sales-orders")

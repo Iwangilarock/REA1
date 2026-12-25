@@ -1777,3 +1777,103 @@ export async function projectProfitLoss(db: Queryable, companyId: string, fromRa
     totals: { projects: rows.length, revenue: fmt(tRev), expense: fmt(tExp), profit: fmt(tRev - tExp) },
   };
 }
+
+// -------------------------------------------------- F53 laporan
+export async function netWorthChart(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  granularityRaw?: string,
+  filters?: DimensionFilters,
+) {
+  const { from, to } = requireRange(fromRaw, toRaw);
+  const granularity = requireGranularity(granularityRaw);
+  const bs = await balanceSheetMulti(db, companyId, from, to, granularity, filters);
+  let prevNet: bigint | null = null;
+  let maxAbs = 0n;
+  const points = bs.columns.map((c) => {
+    const assets = dec(bs.totals.assets.values[c.key] ?? "0");
+    const liabilities = dec(bs.totals.liabilities.values[c.key] ?? "0");
+    const netWorth = assets - liabilities;
+    const delta = prevNet === null ? netWorth : netWorth - prevNet;
+    prevNet = netWorth;
+    const abs = netWorth < 0n ? -netWorth : netWorth;
+    if (abs > maxAbs) maxAbs = abs;
+    return {
+      key: c.key,
+      label: c.label,
+      asOf: c.asOf,
+      assets: fmt(assets),
+      liabilities: fmt(liabilities),
+      netWorth: fmt(netWorth),
+      delta: fmt(delta),
+    };
+  });
+  const latest = points.length ? points[points.length - 1] : null;
+  return {
+    from,
+    to,
+    granularity,
+    columns: bs.columns,
+    points,
+    maxAbs: fmt(maxAbs),
+    latest,
+  };
+}
+
+export async function salesVsProfit(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+) {
+  const { from, to } = requireRange(fromRaw, toRaw);
+  const inc = await incomeStatement(db, companyId, from, to);
+  const inv = await db.query<{ invoices: string; subtotal: string; tax: string; total: string }>(
+    `SELECT COUNT(*) AS invoices,
+            COALESCE(SUM(total - tax_amount),0) AS subtotal,
+            COALESCE(SUM(tax_amount),0) AS tax,
+            COALESCE(SUM(total),0) AS total
+       FROM sales_invoices
+      WHERE company_id = $1 AND status <> 'VOID' AND date >= $2 AND date <= $3`,
+    [companyId, from, to],
+  );
+  const ret = await db.query<{ returns: string; subtotal: string; tax: string; total: string }>(
+    `SELECT COUNT(*) AS returns,
+            COALESCE(SUM(total - tax_amount),0) AS subtotal,
+            COALESCE(SUM(tax_amount),0) AS tax,
+            COALESCE(SUM(total),0) AS total
+       FROM sales_returns
+      WHERE company_id = $1 AND status <> 'VOID' AND date >= $2 AND date <= $3`,
+    [companyId, from, to],
+  );
+  const i = inv.rows[0];
+  const r = ret.rows[0];
+  const invSubtotal = dec(i?.subtotal ?? "0");
+  const invTax = dec(i?.tax ?? "0");
+  const invTotal = dec(i?.total ?? "0");
+  const retSubtotal = dec(r?.subtotal ?? "0");
+  const retTax = dec(r?.tax ?? "0");
+  const retTotal = dec(r?.total ?? "0");
+  const netSales = invSubtotal - retSubtotal;
+  const revenue = dec(inc.revenue);
+  const expense = dec(inc.expense);
+  const netIncome = dec(inc.netIncome);
+  const salesVsProfit = revenue - netIncome;
+  const invoiceVsLedger = netSales - revenue;
+  return {
+    from,
+    to,
+    invoices: { count: Number(i?.invoices ?? 0), subtotal: fmt(invSubtotal), tax: fmt(invTax), total: fmt(invTotal) },
+    returns: { count: Number(r?.returns ?? 0), subtotal: fmt(retSubtotal), tax: fmt(retTax), total: fmt(retTotal) },
+    netSales: fmt(netSales),
+    revenue: fmt(revenue),
+    expense: fmt(expense),
+    netIncome: fmt(netIncome),
+    salesVsProfit: fmt(salesVsProfit),
+    invoiceVsLedger: fmt(invoiceVsLedger),
+    marginPct: pct2(netIncome, revenue),
+    balanced: salesVsProfit === expense,
+  };
+}
