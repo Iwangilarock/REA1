@@ -409,11 +409,13 @@
             <label>Harga Jual<input id="itPrice" type="number" step="0.01" value="0" /></label>
             <label>Stok Min<input id="itMin" type="number" step="0.0001" value="0" /></label>
             <label>Metode<select id="itMethod"><option value="AVG">Rata-rata</option><option value="FIFO">FIFO</option></select></label>
+            <label><input type="checkbox" id="itTrackSerial" /> Lacak Nomor Seri</label>
+            <label><input type="checkbox" id="itTrackBatch" /> Lacak Batch/Expiry</label>
             <button id="itAdd">Tambah Barang</button>
           </div>
           <p id="itMsg" class="msg"></p>
           <table>
-            <thead><tr><th>Kode</th><th>Nama</th><th>Satuan</th><th class="num">Harga Jual</th><th class="num">Stok Min</th><th>Metode</th><th>Status</th><th></th></tr></thead>
+            <thead><tr><th>Kode</th><th>Nama</th><th>Satuan</th><th class="num">Harga Jual</th><th class="num">Stok Min</th><th>Metode</th><th>Lacak</th><th>Status</th><th></th></tr></thead>
             <tbody id="itBody"></tbody>
           </table>
 
@@ -490,6 +492,8 @@
               <button id="opnSaveCount" class="ghost">Simpan Hitungan</button>
               <button id="opnPost">Posting Opname</button>
               <button id="opnVoid" class="ghost">Void Opname</button>
+              <label>Import Excel/CSV<input id="opnImportFile" type="file" accept=".xlsx,.csv,.txt" /></label>
+              <button id="opnImport" class="ghost">Import</button>
               <button id="opnClose" class="ghost">Tutup</button>
             </div>
             <p id="opnDetailMsg" class="msg"></p>
@@ -504,6 +508,24 @@
           </div>
           <p id="layMsg" class="msg"></p>
           <table><thead><tr><th>#</th><th>Tanggal</th><th>Sumber</th><th class="num">Qty</th><th class="num">Harga</th><th class="num">Nilai</th></tr></thead><tbody id="layBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Batch / Nomor Seri</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Barang<select id="lotItem"></select></label>
+            <label>Gudang<select id="lotWh"></select></label>
+            <label>Status<select id="lotStatus"><option value="">— semua —</option><option value="AVAILABLE">AVAILABLE</option><option value="ISSUED">ISSUED</option><option value="VOID">VOID</option></select></label>
+            <button id="lotLoad" class="ghost">Tampilkan Lot</button>
+          </div>
+          <p id="lotMsg" class="msg"></p>
+          <table><thead><tr><th>Barang</th><th>Gudang</th><th>Batch</th><th>Serial</th><th>Expired</th><th class="num">Qty</th><th class="num">Harga</th><th>Status</th><th>Sumber</th></tr></thead><tbody id="lotBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Laporan Batch Akan Expired</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Sampai Tanggal<input id="expBefore" type="date" /></label>
+            <button id="expLoad" class="ghost">Tampilkan Expired</button>
+          </div>
+          <p id="expMsg" class="msg"></p>
+          <table><thead><tr><th>Barang</th><th>Gudang</th><th>Batch</th><th>Expired</th><th class="num">Sisa Qty</th><th>Status</th></tr></thead><tbody id="expBody"></tbody></table>
         </section>
 
         <section id="tab-manufaktur" class="card hidden">
@@ -2460,7 +2482,9 @@
           invState.warehouses = whs.data || [];
           $("itBody").innerHTML = invState.items.map((i) => `<tr>
             <td>${i.code}</td><td>${i.name}</td><td>${i.unit}</td>
-            <td class="num">${money(i.selling_price)}</td><td class="num">${money(i.min_qty || "0")}</td><td>${i.cost_method || "AVG"}</td><td>${i.is_active === false ? "Nonaktif" : "Aktif"}</td>
+            <td class="num">${money(i.selling_price)}</td><td class="num">${money(i.min_qty || "0")}</td><td>${i.cost_method || "AVG"}</td>
+            <td>${[i.track_serial ? "Serial" : "", i.track_batch ? "Batch" : ""].filter(Boolean).join(" + ") || "—"}</td>
+            <td>${i.is_active === false ? "Nonaktif" : "Aktif"}</td>
             <td><button class="ghost itEdit" data-id="${i.id}">Edit</button></td></tr>`).join("");
           $("itBody").querySelectorAll(".itEdit").forEach((b) => b.onclick = async () => {
             const it = invState.items.find((x) => x.id === b.dataset.id);
@@ -2468,8 +2492,15 @@
             if (min === null) return;
             const method = prompt(`Metode biaya ${it.code}: AVG atau FIFO`, it.cost_method || "AVG");
             if (method === null) return;
+            const track = prompt(`Lacak ${it.code}: S=serial, B=batch, SB=keduanya, N=tidak ada`,
+              (it.track_serial ? "S" : "") + (it.track_batch ? "B" : "") || "N");
+            if (track === null) return;
+            const t = track.trim().toUpperCase();
             try {
-              await api(`/items/${it.id}`, { method: "PATCH", body: JSON.stringify({ minQty: min || "0", costMethod: method.trim().toUpperCase() }) });
+              await api(`/items/${it.id}`, { method: "PATCH", body: JSON.stringify({
+                minQty: min || "0", costMethod: method.trim().toUpperCase(),
+                trackSerial: t.includes("S"), trackBatch: t.includes("B"),
+              }) });
               setMsg("itMsg", `${it.code} diperbarui`, "ok");
               await loadInventoryTab();
             } catch (e) { setMsg("itMsg", e.message, "err"); }
@@ -2490,6 +2521,8 @@
           for (const id of ["trfDate", "opnDate"]) if (!$(id).value) $(id).value = todayStr();
           await loadStockReport();
           await loadInvExtras();
+          for (const id of ["lotItem", "lotWh"]) { const el = $(id); if (!el.options.length || el.options[0].value === "") { el.innerHTML = id === "lotItem" ? itemOpts : whOpts; } }
+          if (!$("expBefore").value) $("expBefore").value = todayStr();
         } catch (e) { setMsg("itMsg", e.message, "err"); }
       }
 
@@ -2515,9 +2548,11 @@
           await api("/items", { method: "POST", body: JSON.stringify({
             code: $("itCode").value, name: $("itName").value, unit: $("itUnit").value || "PCS", sellingPrice: $("itPrice").value || "0",
             minQty: $("itMin").value || "0", costMethod: $("itMethod").value,
+            trackSerial: $("itTrackSerial").checked, trackBatch: $("itTrackBatch").checked,
           }) });
           setMsg("itMsg", "Barang ditambahkan", "ok");
           $("itCode").value = ""; $("itName").value = ""; $("itPrice").value = "0"; $("itMin").value = "0";
+          $("itTrackSerial").checked = false; $("itTrackBatch").checked = false;
           await loadInventoryTab();
         } catch (e) { setMsg("itMsg", e.message, "err"); }
       };
@@ -2621,6 +2656,56 @@
         } catch (e) { setMsg("opnDetailMsg", e.message, "err"); }
       };
       $("opnClose").onclick = () => $("opnDetail").classList.add("hidden");
+      $("opnImport").onclick = async () => {
+        try {
+          const file = $("opnImportFile").files[0];
+          if (!file) throw new Error("Pilih file Excel/CSV terlebih dahulu");
+          if (!invExt.opnId) throw new Error("Buka opname DRAFT terlebih dahulu");
+          const dataUrl = await new Promise((res, rej) => {
+            const fr = new FileReader();
+            fr.onload = () => res(fr.result);
+            fr.onerror = () => rej(new Error("Gagal membaca file"));
+            fr.readAsDataURL(file);
+          });
+          const contentBase64 = String(dataUrl).split(",")[1] || "";
+          const r = await api(`/stock-opnames/${invExt.opnId}/import`, {
+            method: "POST",
+            body: JSON.stringify({ contentBase64, filename: file.name }),
+          });
+          renderOpname(r);
+          setMsg("opnDetailMsg", `${r.imported} baris diimpor dari ${file.name}`, "ok");
+          $("opnImportFile").value = "";
+        } catch (e) { setMsg("opnDetailMsg", e.message, "err"); }
+      };
+      $("lotLoad").onclick = async () => {
+        try {
+          const q = new URLSearchParams();
+          if ($("lotItem").value) q.set("itemId", $("lotItem").value);
+          if ($("lotWh").value) q.set("warehouseId", $("lotWh").value);
+          if ($("lotStatus").value) q.set("status", $("lotStatus").value);
+          const r = await api("/item-lots?" + q.toString());
+          const rows = r.data || [];
+          $("lotBody").innerHTML = rows.map((l) => `<tr>
+            <td>${l.item_code || ""} · ${l.item_name || ""}</td><td>${l.warehouse_name || ""}</td>
+            <td>${l.batch_no || ""}</td><td>${l.serial_no || ""}</td>
+            <td>${l.expiry_date ? String(l.expiry_date).slice(0, 10) : ""}</td>
+            <td class="num">${money(l.qty)}</td><td class="num">${money(l.unit_cost)}</td>
+            <td>${l.status}</td><td>${l.ref_type || ""}${l.ref_id ? " · " + String(l.ref_id).slice(0, 8) : ""}</td></tr>`).join("");
+          setMsg("lotMsg", rows.length ? `${rows.length} lot ditemukan` : "Tidak ada lot", "ok");
+        } catch (e) { setMsg("lotMsg", e.message, "err"); $("lotBody").innerHTML = ""; }
+      };
+      $("expLoad").onclick = async () => {
+        try {
+          const q = $("expBefore").value ? "?before=" + encodeURIComponent($("expBefore").value) : "";
+          const r = await api("/reports/stock-expiring" + q);
+          const rows = r.rows || [];
+          $("expBody").innerHTML = rows.map((l) => `<tr>
+            <td>${l.item_code || ""} · ${l.item_name || ""}</td><td>${l.warehouse_name || ""}</td>
+            <td>${l.batch_no || ""}</td><td>${l.expiry_date ? String(l.expiry_date).slice(0, 10) : ""}</td>
+            <td class="num">${money(l.qty)}</td><td>${l.status || ""}</td></tr>`).join("");
+          setMsg("expMsg", rows.length ? `${rows.length} batch akan expired` : "Tidak ada batch expired", "ok");
+        } catch (e) { setMsg("expMsg", e.message, "err"); $("expBody").innerHTML = ""; }
+      };
       $("trfSave").onclick = async () => {
         try {
           const r = await api("/item-transfers", { method: "POST", body: JSON.stringify({ date: $("trfDate").value, itemId: $("trfItem").value, fromWarehouseId: $("trfFrom").value, toWarehouseId: $("trfTo").value, qty: $("trfQty").value, memo: $("trfMemo").value }) });

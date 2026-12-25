@@ -2,10 +2,14 @@ import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal } from "../ledger.js";
 import {
+  assertIncomingLots,
+  assertVoidIncomingLots,
   deleteMovementsByRef,
   insertItemMovement,
+  registerIncomingLots,
   resolveItemId,
   resolveWarehouseId,
+  voidIncomingLots,
 } from "./inventory.service.js";
 import { resolveDueDate } from "./terms.js";
 import { resolveContact } from "./master-data.service.js";
@@ -299,7 +303,10 @@ export async function createGoodsReceipt(
     date: string;
     memo?: string;
     warehouseId?: string;
-    lines: { poLineId: string; qty: string | number; warehouseId?: string }[];
+    lines: {
+      poLineId: string; qty: string | number; warehouseId?: string;
+      batchNo?: string; expiryDate?: string | null; serials?: string[];
+    }[];
   },
 ) {
   if (!body?.poId || !body?.date) throw new LedgerError("poId and date required", 400);
@@ -310,6 +317,7 @@ export async function createGoodsReceipt(
   const prepared: {
     poLineId: string; description: string; qty: bigint; unitPrice: bigint; amount: bigint;
     itemId: string | null; warehouseId: string | null;
+    batchNo: string; expiryDate: string | null; serials: string[];
   }[] = [];
 
   for (const l of body.lines) {
@@ -343,11 +351,22 @@ export async function createGoodsReceipt(
       amount: mulAmount(qty, unitPrice),
       itemId: poLine.item_id,
       warehouseId,
+      batchNo: typeof l.batchNo === "string" ? l.batchNo.trim() : "",
+      expiryDate: l.expiryDate ? String(l.expiryDate).trim().slice(0, 10) : null,
+      serials: Array.isArray(l.serials) ? l.serials.map((s) => String(s).trim()).filter((s) => s !== "") : [],
     });
   }
 
   const total = prepared.reduce((acc, l) => acc + l.amount, 0n);
   if (total <= 0n) throw new LedgerError("Receipt total must be greater than 0", 400);
+  for (const l of prepared) {
+    if (l.itemId && l.warehouseId) {
+      await assertIncomingLots(db, ctx.companyId, {
+        itemId: l.itemId, warehouseId: l.warehouseId, qty: l.qty, date: body.date,
+        refType: "GR", refId: "", batchNo: l.batchNo, expiryDate: l.expiryDate, serials: l.serials,
+      });
+    }
+  }
 
   const number = await nextNumber(db, ctx.companyId, "GR", "goods_receipts");
   const invAccount = await accountIdByCode(db, ctx.companyId, "1300");
@@ -374,11 +393,11 @@ export async function createGoodsReceipt(
   for (const l of prepared) {
     await db.query(
       `INSERT INTO goods_receipt_lines
-         (id, company_id, receipt_id, po_line_id, description, qty, unit_price, amount)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+         (id, company_id, receipt_id, po_line_id, description, qty, unit_price, amount, batch_no, expiry_date, serials)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
       [
         randomUUID(), ctx.companyId, id, l.poLineId, l.description,
-        fmt(l.qty), fmt(l.unitPrice), fmt(l.amount),
+        fmt(l.qty), fmt(l.unitPrice), fmt(l.amount), l.batchNo, l.expiryDate, JSON.stringify(l.serials),
       ],
     );
     if (l.itemId && l.warehouseId) {
@@ -393,6 +412,11 @@ export async function createGoodsReceipt(
         refType: "GR",
         refId: id,
         journalId: journal.id,
+        memo: body.memo ?? `Penerimaan ${number}`,
+      });
+      await registerIncomingLots(db, ctx, {
+        itemId: l.itemId, warehouseId: l.warehouseId, qty: l.qty, unitCost: l.unitPrice, date: body.date,
+        refType: "GR", refId: id, batchNo: l.batchNo, expiryDate: l.expiryDate, serials: l.serials,
         memo: body.memo ?? `Penerimaan ${number}`,
       });
     }
@@ -461,12 +485,14 @@ export async function voidGoodsReceipt(
   const gr = r.rows[0];
   if (!gr) throw new LedgerError("Goods receipt not found", 404);
   if (gr.status === "VOID") throw new LedgerError("Goods receipt already void", 400);
+  await assertVoidIncomingLots(db, ctx.companyId, "GR", id);
 
   const revNumber = await reverseJournalLines(db, ctx, gr.journal_id, `Reversal of goods receipt ${gr.number}`);
   await db.query(
     `UPDATE goods_receipts SET status = 'VOID' WHERE id = $1 AND company_id = $2`,
     [id, ctx.companyId],
   );
+  await voidIncomingLots(db, ctx.companyId, "GR", id);
   await deleteMovementsByRef(db, ctx.companyId, "GR", id);
   await audit(db, {
     companyId: ctx.companyId,

@@ -13,7 +13,10 @@ import {
   getItemLayers,
   getItemRow,
   getStockOpname,
+  importStockOpname,
+  listExpiringLots,
   listItemLocations,
+  listItemLots,
   listItems,
   listItemTransfers,
   listStockOpnames,
@@ -39,7 +42,7 @@ export class InventoryController {
   async createItem(
     @Req() req: Request,
     @Body()
-    body: { code: string; name: string; unit?: string; sellingPrice?: string | number; costMethod?: string; minQty?: string | number; categoryId?: string | null; brand?: string },
+    body: { code: string; name: string; unit?: string; sellingPrice?: string | number; costMethod?: string; minQty?: string | number; categoryId?: string | null; brand?: string; trackSerial?: boolean; trackBatch?: boolean },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "inventory");
@@ -67,7 +70,7 @@ export class InventoryController {
     @Req() req: Request,
     @Param("id") id: string,
     @Body()
-    body: { code?: string; name?: string; unit?: string; sellingPrice?: string | number; costMethod?: string; minQty?: string | number; isActive?: boolean; categoryId?: string | null; brand?: string },
+    body: { code?: string; name?: string; unit?: string; sellingPrice?: string | number; costMethod?: string; minQty?: string | number; isActive?: boolean; categoryId?: string | null; brand?: string; trackSerial?: boolean; trackBatch?: boolean },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "inventory");
@@ -80,7 +83,7 @@ export class InventoryController {
     @Req() req: Request,
     @Param("id") id: string,
     @Body()
-    body: { code?: string; name?: string; unit?: string; sellingPrice?: string | number; costMethod?: string; minQty?: string | number; isActive?: boolean; categoryId?: string | null; brand?: string },
+    body: { code?: string; name?: string; unit?: string; sellingPrice?: string | number; costMethod?: string; minQty?: string | number; isActive?: boolean; categoryId?: string | null; brand?: string; trackSerial?: boolean; trackBatch?: boolean },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "inventory");
@@ -226,6 +229,57 @@ export class InventoryController {
     await requireModulePermission(db, ctx, "inventory");
     requireWrite(ctx);
     return countStockOpname(db, ctx, id, body);
+  }
+
+  @Post("stock-opnames/:id/import")
+  async importStockOpname(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() body: { contentBase64?: string; filename?: string; rows?: string[][] },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
+    requireWrite(ctx);
+    return importStockOpname(db, ctx, id, body);
+  }
+
+  @Get("item-lots")
+  async listItemLots(
+    @Req() req: Request,
+    @Query("itemId") itemId?: string,
+    @Query("warehouseId") warehouseId?: string,
+    @Query("status") status?: string,
+    @Query("batchNo") batchNo?: string,
+    @Query("serialNo") serialNo?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
+    return listItemLots(db, ctx.companyId, { itemId, warehouseId, status, batchNo, serialNo });
+  }
+
+  @Get("items/:id/lots")
+  async listItemLotsById(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Query("warehouseId") warehouseId?: string,
+    @Query("status") status?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
+    await getItemRow(db, ctx.companyId, id);
+    return listItemLots(db, ctx.companyId, { itemId: id, warehouseId, status });
+  }
+
+  @Get("reports/stock-expiring")
+  async stockExpiring(
+    @Req() req: Request,
+    @Query("before") before?: string,
+    @Query("days") days?: string,
+    @Query("warehouseId") warehouseId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
+    return listExpiringLots(db, ctx.companyId, { before, days, warehouseId });
   }
 
   @Post("stock-opnames/:id/post")

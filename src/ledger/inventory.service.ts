@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal, reverseJournal } from "../ledger.js";
+import { readCsvRows, readXlsxRows } from "./xlsx.js";
 
 const SCALE = 10000n;
 
@@ -53,6 +54,8 @@ export interface ItemRow {
   category_id: string | null;
   category_name: string | null;
   brand: string;
+  track_serial: boolean;
+  track_batch: boolean;
 }
 
 function itemJson(r: ItemRow) {
@@ -81,7 +84,8 @@ async function resolveItemCategory(
 export async function getItemRow(db: Queryable, companyId: string, id: string): Promise<ItemRow> {
   const r = await db.query<ItemRow>(
     `SELECT i.id, i.company_id, i.code, i.name, i.unit, i.selling_price, i.cost_method,
-            i.min_qty, i.is_active, i.created_at, i.category_id, i.brand, c.name AS category_name
+            i.min_qty, i.is_active, i.created_at, i.category_id, i.brand, i.track_serial, i.track_batch,
+            c.name AS category_name
        FROM items i
        LEFT JOIN master_categories c ON c.id = i.category_id
       WHERE i.id = $1 AND i.company_id = $2`,
@@ -222,6 +226,8 @@ export async function createItem(
     minQty?: string | number;
     categoryId?: string | null;
     brand?: string;
+    trackSerial?: boolean;
+    trackBatch?: boolean;
   },
 ) {
   if (!body?.code || !body?.name) throw new LedgerError("code and name required", 400);
@@ -243,11 +249,13 @@ export async function createItem(
   if (costMethod !== "AVG" && costMethod !== "FIFO") throw new LedgerError("costMethod must be AVG or FIFO", 400);
   const categoryId = await resolveItemCategory(db, ctx.companyId, body.categoryId);
   const brand = typeof body.brand === "string" ? body.brand : "";
+  const trackSerial = body.trackSerial === true;
+  const trackBatch = body.trackBatch === true;
   const id = randomUUID();
   await db.query(
-    `INSERT INTO items (id, company_id, code, name, unit, selling_price, cost_method, min_qty, is_active, category_id, brand)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$10)`,
-    [id, ctx.companyId, body.code, body.name, unit, fmt(sellingPrice), costMethod, fmt(minQty), categoryId, brand],
+    `INSERT INTO items (id, company_id, code, name, unit, selling_price, cost_method, min_qty, is_active, category_id, brand, track_serial, track_batch)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$10,$11,$12)`,
+    [id, ctx.companyId, body.code, body.name, unit, fmt(sellingPrice), costMethod, fmt(minQty), categoryId, brand, trackSerial, trackBatch],
   );
   await audit(db, {
     companyId: ctx.companyId,
@@ -263,7 +271,8 @@ export async function createItem(
 export async function listItems(db: Queryable, companyId: string) {
   const r = await db.query<ItemRow>(
     `SELECT i.id, i.company_id, i.code, i.name, i.unit, i.selling_price, i.cost_method,
-            i.min_qty, i.is_active, i.created_at, i.category_id, i.brand, c.name AS category_name
+            i.min_qty, i.is_active, i.created_at, i.category_id, i.brand, i.track_serial, i.track_batch,
+            c.name AS category_name
        FROM items i
        LEFT JOIN master_categories c ON c.id = i.category_id
       WHERE i.company_id = $1 ORDER BY i.code`,
@@ -286,6 +295,8 @@ export async function updateItem(
     isActive?: boolean;
     categoryId?: string | null;
     brand?: string;
+    trackSerial?: boolean;
+    trackBatch?: boolean;
   },
 ) {
   const cur = await getItemRow(db, ctx.companyId, id);
@@ -312,11 +323,13 @@ export async function updateItem(
       ? cur.category_id
       : await resolveItemCategory(db, ctx.companyId, body.categoryId);
   const brand = body.brand === undefined ? cur.brand : String(body.brand);
+  const trackSerial = body.trackSerial === undefined ? cur.track_serial : body.trackSerial === true;
+  const trackBatch = body.trackBatch === undefined ? cur.track_batch : body.trackBatch === true;
   await db.query(
     `UPDATE items SET code = $1, name = $2, unit = $3, selling_price = $4, cost_method = $5, min_qty = $6,
-            is_active = $7, category_id = $8, brand = $9
-      WHERE id = $10 AND company_id = $11`,
-    [code, name, unit, fmt(sellingPrice), costMethod, fmt(minQty), isActive, categoryId, brand, id, ctx.companyId],
+            is_active = $7, category_id = $8, brand = $9, track_serial = $10, track_batch = $11
+      WHERE id = $12 AND company_id = $13`,
+    [code, name, unit, fmt(sellingPrice), costMethod, fmt(minQty), isActive, categoryId, brand, trackSerial, trackBatch, id, ctx.companyId],
   );
   await audit(db, {
     companyId: ctx.companyId,
@@ -823,6 +836,8 @@ export async function createItemTransfer(
     toWarehouseId?: string;
     qty?: string | number;
     memo?: string;
+    serials?: string[];
+    batchNo?: string;
   },
 ) {
   if (!body?.date || !body?.itemId || !body?.fromWarehouseId || !body?.toWarehouseId) {
@@ -854,6 +869,10 @@ export async function createItemTransfer(
     unitCost = origin.avg;
     amount = mulAmount(qty, unitCost);
   }
+  await assertOutgoingLots(db, ctx.companyId, {
+    itemId: item.id, warehouseId: fromWh.id, qty, date: body.date, refType: "TRF", refId: "",
+    serials: body.serials, batchNo: body.batchNo,
+  });
   const number = await nextNumber(db, ctx.companyId, "TRF", "item_transfers");
   const id = randomUUID();
   await db.query(
@@ -872,6 +891,11 @@ export async function createItemTransfer(
   await insertItemMovement(db, {
     companyId: ctx.companyId, itemId: item.id, warehouseId: toWh.id, type: "IN",
     date: body.date, qty, unitCost, amount, refType: "TRF", refId: id, memo: body.memo ?? number,
+  });
+  await moveLotsForTransfer(db, ctx, {
+    itemId: item.id, warehouseId: fromWh.id, fromWarehouseId: fromWh.id, toWarehouseId: toWh.id,
+    qty, unitCost, date: body.date, refType: "TRF", refId: id, memo: body.memo ?? number,
+    serials: body.serials, batchNo: body.batchNo,
   });
   await audit(db, {
     companyId: ctx.companyId,
@@ -944,6 +968,7 @@ export async function voidItemTransfer(
   const qty = dec(t.qty);
   const unitCost = dec(t.unit_cost);
   const amount = dec(t.amount);
+  await voidTransferLots(db, ctx, id);
   await insertItemMovement(db, {
     companyId: ctx.companyId, itemId: t.item_id, warehouseId: t.from_warehouse_id, type: "IN",
     date, qty, unitCost, amount, refType: "TRFVOID", refId: id, memo: t.number,
@@ -1351,4 +1376,626 @@ export async function stockMinimumReport(db: Queryable, companyId: string) {
       shortfall: fmt(x.shortfall),
     }));
   return { rows };
+}
+
+// ----------------------------------------------------- Serial / Batch lots (F26)
+
+export interface LotInput {
+  itemId: string;
+  warehouseId: string;
+  qty: bigint;
+  unitCost?: bigint;
+  date: string;
+  refType: string;
+  refId: string;
+  serials?: string[];
+  batchNo?: string;
+  expiryDate?: string | null;
+  memo?: string;
+}
+
+interface TrackingRow {
+  id: string;
+  code: string;
+  name: string;
+  track_serial: boolean;
+  track_batch: boolean;
+}
+
+async function getTrackingRow(db: Queryable, companyId: string, itemId: string): Promise<TrackingRow> {
+  const r = await db.query<TrackingRow>(
+    `SELECT id, code, name, track_serial, track_batch FROM items WHERE id = $1 AND company_id = $2`,
+    [itemId, companyId],
+  );
+  if (!r.rows.length) throw new LedgerError("Item not found", 404);
+  return r.rows[0];
+}
+
+function normalizeSerials(v: unknown): string[] {
+  if (v === undefined || v === null) return [];
+  const arr = Array.isArray(v) ? v : [v];
+  return arr.map((x) => String(x).trim()).filter((x) => x !== "");
+}
+
+function normalizeBatch(v: unknown): string {
+  return typeof v === "string" ? v.trim() : "";
+}
+
+function normalizeExpiry(v: unknown): string | null {
+  if (v === undefined || v === null || v === "") return null;
+  const s = String(v).trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) throw new LedgerError("expiryDate must be YYYY-MM-DD", 400);
+  return s;
+}
+
+export async function assertIncomingLots(db: Queryable, companyId: string, l: LotInput): Promise<TrackingRow> {
+  const item = await getTrackingRow(db, companyId, l.itemId);
+  if (!item.track_serial && !item.track_batch) return item;
+  const serials = normalizeSerials(l.serials);
+  const batchNo = normalizeBatch(l.batchNo);
+  normalizeExpiry(l.expiryDate);
+  if (item.track_serial) {
+    if (l.qty <= 0n || l.qty % 10000n !== 0n) {
+      throw new LedgerError(`Item ${item.code} is serial tracked; qty must be a whole number`, 400);
+    }
+    const expected = Number(l.qty / 10000n);
+    if (serials.length !== expected) {
+      throw new LedgerError(
+        `Item ${item.code} requires ${expected} serial number(s), got ${serials.length}`,
+        400,
+      );
+    }
+    const seen = new Set<string>();
+    for (const s of serials) {
+      if (seen.has(s)) throw new LedgerError(`Duplicate serial in request: ${s}`, 400);
+      seen.add(s);
+    }
+    const dup = await db.query<{ serial_no: string }>(
+      `SELECT serial_no FROM item_lots WHERE company_id = $1 AND item_id = $2 AND serial_no = ANY($3::text[])`,
+      [companyId, l.itemId, serials],
+    );
+    if (dup.rows.length) throw new LedgerError(`Serial already exists: ${dup.rows[0].serial_no}`, 400);
+  }
+  if (item.track_batch && !batchNo) {
+    throw new LedgerError(`Item ${item.code} is batch tracked; batchNo required`, 400);
+  }
+  return item;
+}
+
+async function logLotMovement(
+  db: Queryable,
+  m: {
+    companyId: string;
+    lotId: string;
+    itemId: string;
+    warehouseId: string;
+    type: "IN" | "OUT" | "TRANSFER_IN" | "TRANSFER_OUT" | "ADJUST";
+    qty: bigint;
+    date: string;
+    refType: string;
+    refId: string;
+    memo?: string;
+    counterpartLotId?: string | null;
+  },
+): Promise<void> {
+  await db.query(
+    `INSERT INTO item_lot_movements
+       (id, company_id, lot_id, item_id, warehouse_id, type, qty, date, ref_type, ref_id, memo, counterpart_lot_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+    [
+      randomUUID(), m.companyId, m.lotId, m.itemId, m.warehouseId, m.type,
+      fmt(m.qty), m.date, m.refType, m.refId, m.memo ?? "", m.counterpartLotId ?? null,
+    ],
+  );
+}
+
+export async function registerIncomingLots(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  l: LotInput,
+): Promise<{ lots: number }> {
+  const item = await assertIncomingLots(db, ctx.companyId, l);
+  if (!item.track_serial && !item.track_batch) return { lots: 0 };
+  const serials = normalizeSerials(l.serials);
+  const batchNo = normalizeBatch(l.batchNo);
+  const expiryDate = normalizeExpiry(l.expiryDate);
+  const unitCost = l.unitCost ?? 0n;
+  const rows: { id: string; serial_no: string; qty: bigint }[] = [];
+  if (item.track_serial) {
+    for (const serial of serials) {
+      rows.push({ id: randomUUID(), serial_no: serial, qty: 10000n });
+    }
+  } else {
+    rows.push({ id: randomUUID(), serial_no: "", qty: l.qty });
+  }
+  for (const row of rows) {
+    await db.query(
+      `INSERT INTO item_lots
+         (id, company_id, item_id, warehouse_id, batch_no, serial_no, expiry_date, qty, unit_cost, status, ref_type, ref_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'AVAILABLE',$10,$11)`,
+      [
+        row.id, ctx.companyId, l.itemId, l.warehouseId, batchNo, row.serial_no,
+        expiryDate, fmt(row.qty), fmt(unitCost), l.refType, l.refId,
+      ],
+    );
+    await logLotMovement(db, {
+      companyId: ctx.companyId,
+      lotId: row.id,
+      itemId: l.itemId,
+      warehouseId: l.warehouseId,
+      type: "IN",
+      qty: row.qty,
+      date: l.date,
+      refType: l.refType,
+      refId: l.refId,
+      memo: l.memo ?? "",
+    });
+  }
+  return { lots: rows.length };
+}
+
+async function selectOutgoingLots(
+  db: Queryable,
+  companyId: string,
+  item: TrackingRow,
+  l: Pick<LotInput, "itemId" | "warehouseId" | "qty" | "serials" | "batchNo">,
+): Promise<{ lot_id: string; qty: bigint; serial_no: string; batch_no: string }[]> {
+  const pick: { lot_id: string; qty: bigint; serial_no: string; batch_no: string }[] = [];
+  const serials = normalizeSerials(l.serials);
+  const batchNo = normalizeBatch(l.batchNo);
+  if (item.track_serial) {
+    if (l.qty <= 0n || l.qty % 10000n !== 0n) {
+      throw new LedgerError(`Item ${item.code} is serial tracked; qty must be a whole number`, 400);
+    }
+    const expected = Number(l.qty / 10000n);
+    if (serials.length !== expected) {
+      throw new LedgerError(
+        `Item ${item.code} requires ${expected} serial number(s), got ${serials.length}`,
+        400,
+      );
+    }
+    const seen = new Set<string>();
+    for (const serial of serials) {
+      if (seen.has(serial)) throw new LedgerError(`Duplicate serial in request: ${serial}`, 400);
+      seen.add(serial);
+      const r = await db.query<{ id: string; qty: string; status: string; warehouse_id: string; batch_no: string }>(
+        `SELECT id, qty, status, warehouse_id, batch_no FROM item_lots
+          WHERE company_id = $1 AND item_id = $2 AND serial_no = $3`,
+        [companyId, l.itemId, serial],
+      );
+      const lot = r.rows[0];
+      if (!lot || lot.status !== "AVAILABLE" || dec(lot.qty) < 10000n) {
+        throw new LedgerError(`Serial not available: ${serial}`, 400);
+      }
+      if (lot.warehouse_id !== l.warehouseId) {
+        throw new LedgerError(`Serial ${serial} is not in the selected warehouse`, 400);
+      }
+      pick.push({ lot_id: lot.id, qty: 10000n, serial_no: serial, batch_no: lot.batch_no });
+    }
+    return pick;
+  }
+  const params: unknown[] = [companyId, l.itemId, l.warehouseId];
+  let batchFilter = "";
+  if (batchNo) {
+    params.push(batchNo);
+    batchFilter = ` AND batch_no = $${params.length}`;
+  }
+  const r = await db.query<{ id: string; qty: string; batch_no: string }>(
+    `SELECT id, qty, batch_no FROM item_lots
+      WHERE company_id = $1 AND item_id = $2 AND warehouse_id = $3 AND status = 'AVAILABLE' AND qty > 0${batchFilter}
+      ORDER BY expiry_date ASC NULLS LAST, created_at ASC, id ASC`,
+    params,
+  );
+  let remaining = l.qty;
+  let available = 0n;
+  for (const lot of r.rows) available += dec(lot.qty);
+  if (available < l.qty) {
+    throw new LedgerError(
+      `Insufficient batch stock for item ${item.code}; available ${fmt(available)}, requested ${fmt(l.qty)}`,
+      400,
+    );
+  }
+  for (const lot of r.rows) {
+    if (remaining <= 0n) break;
+    const lotQty = dec(lot.qty);
+    const take = lotQty < remaining ? lotQty : remaining;
+    pick.push({ lot_id: lot.id, qty: take, serial_no: "", batch_no: lot.batch_no });
+    remaining -= take;
+  }
+  return pick;
+}
+
+export async function assertOutgoingLots(
+  db: Queryable,
+  companyId: string,
+  l: LotInput,
+): Promise<void> {
+  const item = await getTrackingRow(db, companyId, l.itemId);
+  if (!item.track_serial && !item.track_batch) return;
+  await selectOutgoingLots(db, companyId, item, l);
+}
+
+export async function consumeOutgoingLots(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  l: LotInput,
+): Promise<{ lots: number }> {
+  const item = await getTrackingRow(db, ctx.companyId, l.itemId);
+  if (!item.track_serial && !item.track_batch) return { lots: 0 };
+  const picks = await selectOutgoingLots(db, ctx.companyId, item, l);
+  for (const p of picks) {
+    const cur = await db.query<{ qty: string }>(
+      `SELECT qty FROM item_lots WHERE id = $1 AND company_id = $2`,
+      [p.lot_id, ctx.companyId],
+    );
+    const left = dec(cur.rows[0].qty) - p.qty;
+    if (left < 0n) throw new LedgerError("Insufficient lot quantity", 400);
+    await db.query(
+      `UPDATE item_lots SET qty = $1, status = $2, updated_at = now() WHERE id = $3 AND company_id = $4`,
+      [fmt(left), left === 0n ? "ISSUED" : "AVAILABLE", p.lot_id, ctx.companyId],
+    );
+    await logLotMovement(db, {
+      companyId: ctx.companyId,
+      lotId: p.lot_id,
+      itemId: l.itemId,
+      warehouseId: l.warehouseId,
+      type: "OUT",
+      qty: p.qty,
+      date: l.date,
+      refType: l.refType,
+      refId: l.refId,
+      memo: l.memo ?? "",
+    });
+  }
+  return { lots: picks.length };
+}
+
+export async function assertVoidIncomingLots(
+  db: Queryable,
+  companyId: string,
+  refType: string,
+  refId: string,
+): Promise<void> {
+  const r = await db.query<{ serial_no: string; batch_no: string; status: string }>(
+    `SELECT l.serial_no, l.batch_no, l.status
+       FROM item_lots l
+       JOIN item_lot_movements m ON m.lot_id = l.id AND m.company_id = l.company_id AND m.type = 'OUT'
+      WHERE l.company_id = $1 AND m.ref_type = $2 AND m.ref_id = $3
+      LIMIT 1`,
+    [companyId, refType, refId],
+  );
+  if (r.rows.length) {
+    const row = r.rows[0];
+    throw new LedgerError(
+      `Cannot void ${refType}: serial/batch already issued (${row.serial_no || row.batch_no})`,
+      400,
+    );
+  }
+}
+
+export async function voidIncomingLots(
+  db: Queryable,
+  companyId: string,
+  refType: string,
+  refId: string,
+): Promise<void> {
+  const other = await db.query<{ total: string }>(
+    `SELECT COALESCE(SUM(m.qty),0) AS total FROM item_lot_movements m
+       JOIN item_lots l ON l.id = m.lot_id AND l.company_id = m.company_id
+      WHERE l.company_id = $1 AND l.ref_type = $2 AND l.ref_id = $3 AND m.type = 'OUT'`,
+    [companyId, refType, refId],
+  );
+  if (dec(other.rows[0]?.total ?? "0") > 0n) {
+    throw new LedgerError(`Cannot void ${refType}: serial/batch already issued`, 400);
+  }
+  const lots = await db.query<{ id: string; item_id: string; warehouse_id: string; qty: string; status: string }>(
+    `SELECT id, item_id, warehouse_id, qty, status FROM item_lots
+      WHERE company_id = $1 AND ref_type = $2 AND ref_id = $3 AND status <> 'VOID'`,
+    [companyId, refType, refId],
+  );
+  for (const lot of lots.rows) {
+    const qty = dec(lot.qty);
+    await db.query(
+      `UPDATE item_lots SET qty = 0, status = 'VOID', updated_at = now() WHERE id = $1 AND company_id = $2`,
+      [lot.id, companyId],
+    );
+    if (qty > 0n) {
+      await logLotMovement(db, {
+        companyId,
+        lotId: lot.id,
+        itemId: lot.item_id,
+        warehouseId: lot.warehouse_id,
+        type: "ADJUST",
+        qty: -qty,
+        date: new Date().toISOString().slice(0, 10),
+        refType: "VOID",
+        refId,
+        memo: `Void ${refType}`,
+      });
+    }
+  }
+}
+
+export async function restoreOutgoingLots(
+  db: Queryable,
+  companyId: string,
+  refType: string,
+  refId: string,
+): Promise<void> {
+  const moves = await db.query<{ lot_id: string; item_id: string; warehouse_id: string; qty: string }>(
+    `SELECT lot_id, item_id, warehouse_id, qty FROM item_lot_movements
+      WHERE company_id = $1 AND ref_type = $2 AND ref_id = $3 AND type = 'OUT'`,
+    [companyId, refType, refId],
+  );
+  for (const m of moves.rows) {
+    const qty = dec(m.qty);
+    await db.query(
+      `UPDATE item_lots SET qty = qty + $1, status = 'AVAILABLE', updated_at = now()
+        WHERE id = $2 AND company_id = $3`,
+      [fmt(qty), m.lot_id, companyId],
+    );
+    await logLotMovement(db, {
+      companyId,
+      lotId: m.lot_id,
+      itemId: m.item_id,
+      warehouseId: m.warehouse_id,
+      type: "ADJUST",
+      qty,
+      date: new Date().toISOString().slice(0, 10),
+      refType: "VOID",
+      refId,
+      memo: `Void ${refType}`,
+    });
+  }
+}
+
+export async function moveLotsForTransfer(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  l: LotInput & { toWarehouseId: string; fromWarehouseId: string },
+): Promise<{ lots: number }> {
+  const item = await getTrackingRow(db, ctx.companyId, l.itemId);
+  if (!item.track_serial && !item.track_batch) return { lots: 0 };
+  const picks = await selectOutgoingLots(db, ctx.companyId, item, l);
+  let count = 0;
+  for (const p of picks) {
+    const src = await db.query<{
+      id: string; batch_no: string; serial_no: string; expiry_date: string | null; unit_cost: string;
+    }>(
+      `SELECT id, batch_no, serial_no, expiry_date, unit_cost FROM item_lots WHERE id = $1 AND company_id = $2`,
+      [p.lot_id, ctx.companyId],
+    );
+    const lot = src.rows[0];
+    if (item.track_serial) {
+      // A serial is a single physical unit: move the lot row to the destination warehouse.
+      await db.query(
+        `UPDATE item_lots SET warehouse_id = $1, updated_at = now() WHERE id = $2 AND company_id = $3`,
+        [l.toWarehouseId, p.lot_id, ctx.companyId],
+      );
+      await logLotMovement(db, {
+        companyId: ctx.companyId, lotId: p.lot_id, itemId: l.itemId, warehouseId: l.fromWarehouseId,
+        type: "TRANSFER_OUT", qty: p.qty, date: l.date, refType: "TRF", refId: l.refId, memo: l.memo ?? "",
+      });
+      await logLotMovement(db, {
+        companyId: ctx.companyId, lotId: p.lot_id, itemId: l.itemId, warehouseId: l.toWarehouseId,
+        type: "TRANSFER_IN", qty: p.qty, date: l.date, refType: "TRF", refId: l.refId, memo: l.memo ?? "",
+      });
+    } else {
+      // Batch: split the source lot, create a destination lot with the same batch/expiry/cost.
+      const left = dec((await db.query<{ qty: string }>(
+        `SELECT qty FROM item_lots WHERE id = $1 AND company_id = $2`, [p.lot_id, ctx.companyId],
+      )).rows[0].qty) - p.qty;
+      await db.query(
+        `UPDATE item_lots SET qty = $1, status = $2, updated_at = now() WHERE id = $3 AND company_id = $4`,
+        [fmt(left), left === 0n ? "ISSUED" : "AVAILABLE", p.lot_id, ctx.companyId],
+      );
+      const destId = randomUUID();
+      await db.query(
+        `INSERT INTO item_lots
+           (id, company_id, item_id, warehouse_id, batch_no, serial_no, expiry_date, qty, unit_cost, status, ref_type, ref_id)
+         VALUES ($1,$2,$3,$4,$5,'',$6,$7,$8,'AVAILABLE','TRF',$9)`,
+        [
+          destId, ctx.companyId, l.itemId, l.toWarehouseId, lot.batch_no, lot.expiry_date,
+          fmt(p.qty), lot.unit_cost, l.refId,
+        ],
+      );
+      await logLotMovement(db, {
+        companyId: ctx.companyId, lotId: p.lot_id, itemId: l.itemId, warehouseId: l.fromWarehouseId,
+        type: "TRANSFER_OUT", qty: p.qty, date: l.date, refType: "TRF", refId: l.refId,
+        memo: l.memo ?? "", counterpartLotId: destId,
+      });
+      await logLotMovement(db, {
+        companyId: ctx.companyId, lotId: destId, itemId: l.itemId, warehouseId: l.toWarehouseId,
+        type: "TRANSFER_IN", qty: p.qty, date: l.date, refType: "TRF", refId: l.refId,
+        memo: l.memo ?? "", counterpartLotId: p.lot_id,
+      });
+    }
+    count++;
+  }
+  return { lots: count };
+}
+
+export async function voidTransferLots(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  transferId: string,
+): Promise<void> {
+  const moves = await db.query<{
+    lot_id: string; item_id: string; warehouse_id: string; qty: string; counterpart_lot_id: string | null;
+  }>(
+    `SELECT lot_id, item_id, warehouse_id, qty, counterpart_lot_id
+       FROM item_lot_movements
+      WHERE company_id = $1 AND ref_type = 'TRF' AND ref_id = $2 AND type = 'TRANSFER_OUT'
+      ORDER BY created_at DESC`,
+    [ctx.companyId, transferId],
+  );
+  for (const m of moves.rows) {
+    const qty = dec(m.qty);
+    if (!m.counterpart_lot_id) {
+      // serial lot: put it back in the source warehouse
+      await db.query(
+        `UPDATE item_lots SET warehouse_id = $1, updated_at = now() WHERE id = $2 AND company_id = $3`,
+        [m.warehouse_id, m.lot_id, ctx.companyId],
+      );
+      continue;
+    }
+    const dest = await db.query<{ qty: string; status: string }>(
+      `SELECT qty, status FROM item_lots WHERE id = $1 AND company_id = $2`,
+      [m.counterpart_lot_id, ctx.companyId],
+    );
+    if (!dest.rows.length || dest.rows[0].status !== "AVAILABLE" || dec(dest.rows[0].qty) < qty) {
+      throw new LedgerError("Cannot void transfer: batch stock in destination warehouse already consumed", 400);
+    }
+    const destLeft = dec(dest.rows[0].qty) - qty;
+    await db.query(
+      `UPDATE item_lots SET qty = $1, status = $2, updated_at = now() WHERE id = $3 AND company_id = $4`,
+      [fmt(destLeft), destLeft === 0n ? "VOID" : "AVAILABLE", m.counterpart_lot_id, ctx.companyId],
+    );
+    await db.query(
+      `UPDATE item_lots SET qty = qty + $1, status = 'AVAILABLE', updated_at = now()
+        WHERE id = $2 AND company_id = $3`,
+      [fmt(qty), m.lot_id, ctx.companyId],
+    );
+  }
+}
+
+export async function listItemLots(
+  db: Queryable,
+  companyId: string,
+  filters: { itemId?: string; warehouseId?: string; status?: string; batchNo?: string; serialNo?: string } = {},
+) {
+  const where = ["l.company_id = $1"];
+  const params: unknown[] = [companyId];
+  if (filters.itemId) where.push(`l.item_id = $${params.push(filters.itemId)}`);
+  if (filters.warehouseId) where.push(`l.warehouse_id = $${params.push(filters.warehouseId)}`);
+  if (filters.status) where.push(`l.status = $${params.push(filters.status)}`);
+  if (filters.batchNo) where.push(`l.batch_no = $${params.push(filters.batchNo)}`);
+  if (filters.serialNo) where.push(`l.serial_no = $${params.push(filters.serialNo)}`);
+  const r = await db.query(
+    `SELECT l.id, l.item_id, i.code AS item_code, i.name AS item_name,
+            l.warehouse_id, w.name AS warehouse_name,
+            l.batch_no, l.serial_no, l.expiry_date, l.qty, l.unit_cost, l.status,
+            l.ref_type, l.ref_id, l.created_at, l.updated_at
+       FROM item_lots l
+       JOIN items i ON i.id = l.item_id
+       JOIN warehouses w ON w.id = l.warehouse_id
+      WHERE ${where.join(" AND ")}
+      ORDER BY i.code, l.expiry_date ASC NULLS LAST, l.batch_no, l.serial_no, l.created_at`,
+    params,
+  );
+  return { data: r.rows };
+}
+
+export async function listExpiringLots(
+  db: Queryable,
+  companyId: string,
+  opts: { before?: string; days?: string | number; warehouseId?: string } = {},
+) {
+  let before = opts.before;
+  if (!before) {
+    const days = opts.days === undefined ? 30 : Number(opts.days);
+    if (!Number.isFinite(days) || days < 0) throw new LedgerError("days must be 0 or greater", 400);
+    const d = new Date();
+    d.setDate(d.getDate() + Math.floor(days));
+    before = d.toISOString().slice(0, 10);
+  }
+  const params: unknown[] = [companyId, before];
+  let whFilter = "";
+  if (opts.warehouseId) {
+    params.push(opts.warehouseId);
+    whFilter = ` AND l.warehouse_id = $${params.length}`;
+  }
+  const r = await db.query(
+    `SELECT l.id, l.item_id, i.code AS item_code, i.name AS item_name,
+            l.warehouse_id, w.name AS warehouse_name,
+            l.batch_no, l.serial_no, l.expiry_date, l.qty, l.unit_cost, l.status
+       FROM item_lots l
+       JOIN items i ON i.id = l.item_id
+       JOIN warehouses w ON w.id = l.warehouse_id
+      WHERE l.company_id = $1 AND l.status = 'AVAILABLE' AND l.qty > 0
+        AND l.expiry_date IS NOT NULL AND l.expiry_date <= $2${whFilter}
+      ORDER BY l.expiry_date ASC, i.code`,
+    params,
+  );
+  return { before, rows: r.rows };
+}
+
+// -------------------------------------------------- Stock opname import (F26)
+
+export async function importStockOpname(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+  body: { contentBase64?: string; filename?: string; rows?: string[][] },
+) {
+  const o = await getOpnameRow(db, ctx.companyId, id);
+  if (o.status !== "DRAFT") throw new LedgerError("Stock opname is not DRAFT", 400);
+  let rows: string[][];
+  if (Array.isArray(body?.rows)) {
+    rows = body.rows.map((r) => (Array.isArray(r) ? r.map((c) => String(c ?? "")) : []));
+  } else if (typeof body?.contentBase64 === "string" && body.contentBase64 !== "") {
+    const buf = Buffer.from(body.contentBase64, "base64");
+    const isZip = buf.length >= 4 && buf.readUInt32LE(0) === 0x04034b50;
+    if (isZip || /\.xlsx$/i.test(body.filename ?? "")) {
+      rows = readXlsxRows(buf);
+    } else {
+      rows = readCsvRows(buf.toString("utf8"));
+    }
+  } else {
+    throw new LedgerError("contentBase64 or rows required", 400);
+  }
+
+  const entries: { code: string; qty: string; row: number }[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i] ?? [];
+    const code = String(r[0] ?? "").trim();
+    const qtyRaw = String(r[1] ?? "").trim();
+    if (!code && !qtyRaw) continue;
+    if (i === 0 && (/^(kode|code|sku|item|item code|kode barang)$/i.test(code) || !/^-?\d+([.,]\d+)?$/.test(qtyRaw))) {
+      continue;
+    }
+    if (!code) throw new LedgerError(`Row ${i + 1}: item code required`, 400);
+    if (qtyRaw === "") throw new LedgerError(`Row ${i + 1}: qty required for ${code}`, 400);
+    const qty = qtyRaw.replace(",", ".");
+    const n = dec(qty);
+    if (n < 0n) throw new LedgerError(`Row ${i + 1}: qty cannot be negative`, 400);
+    entries.push({ code, qty, row: i + 1 });
+  }
+  if (entries.length === 0) throw new LedgerError("No rows to import", 400);
+
+  const items = await db.query<{ id: string; code: string }>(
+    `SELECT id, code FROM items WHERE company_id = $1`,
+    [ctx.companyId],
+  );
+  const byCode = new Map(items.rows.map((x) => [x.code.toLowerCase(), x]));
+
+  const existing = await db.query<{ item_id: string }>(
+    `SELECT item_id FROM stock_opname_lines WHERE opname_id = $1 AND company_id = $2`,
+    [id, ctx.companyId],
+  );
+  const member = new Set(existing.rows.map((r) => r.item_id));
+  const seen = new Set<string>();
+  for (const e of entries) {
+    const item = byCode.get(e.code.toLowerCase());
+    if (!item) throw new LedgerError(`Row ${e.row}: item code not found: ${e.code}`, 400);
+    if (seen.has(item.id)) throw new LedgerError(`Row ${e.row}: duplicate item code: ${e.code}`, 400);
+    seen.add(item.id);
+    if (!member.has(item.id)) {
+      const st = await getStockState(db, ctx.companyId, item.id, o.warehouse_id);
+      await db.query(
+        `INSERT INTO stock_opname_lines
+           (id, company_id, opname_id, item_id, system_qty, counted_qty, unit_cost, difference, amount)
+         VALUES ($1,$2,$3,$4,$5,NULL,0,0,0)`,
+        [randomUUID(), ctx.companyId, id, item.id, fmt(st.qty)],
+      );
+      member.add(item.id);
+    }
+  }
+  const lines = entries.map((e) => ({
+    itemId: byCode.get(e.code.toLowerCase())!.id,
+    countedQty: e.qty,
+  }));
+  await countStockOpname(db, ctx, id, { lines });
+  const result = await getStockOpname(db, ctx.companyId, id);
+  return { ...result, imported: entries.length };
 }

@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal } from "../ledger.js";
 import {
+  assertOutgoingLots,
+  consumeOutgoingLots,
   consumeStockFifo,
   deleteMovementsByRef,
   divAmount,
@@ -9,6 +11,7 @@ import {
   insertItemMovement,
   resolveItemId,
   resolveWarehouseId,
+  restoreOutgoingLots,
 } from "./inventory.service.js";
 import { resolveDueDate } from "./terms.js";
 import { resolveContact } from "./master-data.service.js";
@@ -302,7 +305,10 @@ export async function createDelivery(
     date: string;
     memo?: string;
     warehouseId?: string;
-    lines: { soLineId: string; qty: string | number; warehouseId?: string }[];
+    lines: {
+      soLineId: string; qty: string | number; warehouseId?: string;
+      batchNo?: string; serials?: string[];
+    }[];
   },
 ) {
   if (!body?.soId || !body?.date) throw new LedgerError("soId and date required", 400);
@@ -313,6 +319,7 @@ export async function createDelivery(
   const prepared: {
     soLineId: string; description: string; qty: bigint; unitPrice: bigint; amount: bigint;
     itemId: string | null; warehouseId: string | null; costUnit: bigint; costAmount: bigint;
+    serials: string[]; batchNo: string;
   }[] = [];
   const stockCache = new Map<string, { qty: bigint; value: bigint }>();
   const fifoCache = new Map<string, { qty: bigint; cost: bigint }>();
@@ -391,12 +398,22 @@ export async function createDelivery(
       warehouseId,
       costUnit,
       costAmount,
+      serials: Array.isArray(l.serials) ? l.serials.map((s) => String(s).trim()).filter((s) => s !== "") : [],
+      batchNo: typeof l.batchNo === "string" ? l.batchNo.trim() : "",
     });
   }
 
   const total = prepared.reduce((acc, l) => acc + l.amount, 0n);
   if (total <= 0n) throw new LedgerError("Delivery total must be greater than 0", 400);
   const totalHpp = prepared.reduce((acc, l) => acc + l.costAmount, 0n);
+  for (const l of prepared) {
+    if (l.itemId && l.warehouseId) {
+      await assertOutgoingLots(db, ctx.companyId, {
+        itemId: l.itemId, warehouseId: l.warehouseId, qty: l.qty, date: body.date,
+        refType: "DO", refId: "", serials: l.serials, batchNo: l.batchNo,
+      });
+    }
+  }
 
   const number = await nextNumber(db, ctx.companyId, "DO", "deliveries");
   const accruedAccount = await accountIdByCode(db, ctx.companyId, "1190");
@@ -449,6 +466,11 @@ export async function createDelivery(
         refType: "DO",
         refId: id,
         journalId: journal.id,
+        memo: body.memo ?? `Pengiriman ${number}`,
+      });
+      await consumeOutgoingLots(db, ctx, {
+        itemId: l.itemId, warehouseId: l.warehouseId, qty: l.qty, unitCost: l.costUnit, date: body.date,
+        refType: "DO", refId: id, serials: l.serials, batchNo: l.batchNo,
         memo: body.memo ?? `Pengiriman ${number}`,
       });
     }
@@ -523,6 +545,7 @@ export async function voidDelivery(
     `UPDATE deliveries SET status = 'VOID' WHERE id = $1 AND company_id = $2`,
     [id, ctx.companyId],
   );
+  await restoreOutgoingLots(db, ctx.companyId, "DO", id);
   await deleteMovementsByRef(db, ctx.companyId, "DO", id);
   await audit(db, {
     companyId: ctx.companyId,
