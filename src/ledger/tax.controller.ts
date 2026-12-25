@@ -4,7 +4,7 @@ import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
 import { toCsv } from "./report-csv.js";
-import { efakturCsv } from "./tax.service.js";
+import { efakturCsv, efakturXml, vatReturnCsv } from "./tax.service.js";
 import {
   createSerial,
   createTax,
@@ -31,8 +31,12 @@ import {
   listPph23Withholdings,
   pph211721a1,
   pph211721a1Csv,
+  pph21Spt,
+  pph21SptCsv,
   pph21Summary,
   pph21SummaryCsv,
+  pph23Bupot,
+  pph23BupotCsv,
   pph23Return,
   pph23ReturnCsv,
   voidPph23Withholding,
@@ -100,7 +104,8 @@ export class TaxController {
     @Body()
     body: {
       date: string; direction: string; partnerName: string; dpp?: string | number; ppn?: string | number;
-      description?: string; salesInvoiceId?: string; prefix?: string;
+      ppnbm?: string | number; description?: string; salesInvoiceId?: string; prefix?: string;
+      partnerNpwp?: string; transactionCode?: string;
     },
   ) {
     const { db, ctx } = await ctxOf(req);
@@ -125,10 +130,74 @@ export class TaxController {
   }
 
   @Get("reports/vat-return")
-  async vat(@Req() req: Request, @Query("month") month?: string) {
+  async vat(@Req() req: Request, @Query("month") month?: string, @Query("priorCredit") priorCredit?: string) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    return vatReturn(db, ctx.companyId, month);
+    return vatReturn(db, ctx.companyId, month, priorCredit);
+  }
+
+  @Get("reports/vat-return.csv")
+  async vatCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("month") month?: string,
+    @Query("priorCredit") priorCredit?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await vatReturnCsv(db, ctx.companyId, month, priorCredit);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/efaktur.xml")
+  async efakturReportXml(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("direction") direction?: string,
+    @Query("month") month?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const out = await efakturXml(db, ctx.companyId, direction, month);
+    res.setHeader("Content-Type", "application/xml; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${out.filename}"`);
+    res.status(200).send(out.xml);
+  }
+
+  @Get("reports/pph21-spt")
+  async pph21SptReport(@Req() req: Request, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
+    return pph21Spt(db, ctx.companyId, month);
+  }
+
+  @Get("reports/pph21-spt.csv")
+  async pph21SptReportCsv(@Req() req: Request, @Res() res: Response, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
+    const table = await pph21SptCsv(db, ctx.companyId, month);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/pph23-bupot")
+  async pph23BupotReport(@Req() req: Request, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return pph23Bupot(db, ctx.companyId, month);
+  }
+
+  @Get("reports/pph23-bupot.csv")
+  async pph23BupotReportCsv(@Req() req: Request, @Res() res: Response, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await pph23BupotCsv(db, ctx.companyId, month);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
   }
 
   @Get("employees")
@@ -145,6 +214,7 @@ export class TaxController {
     body: {
       name: string; npwp?: string; position?: string; ptkpStatus?: string;
       baseSalary?: string | number; allowance?: string | number;
+      pensionContribution?: string | number; bpjsHealth?: string | number;
     },
   ) {
     const { db, ctx } = await ctxOf(req);
@@ -161,6 +231,7 @@ export class TaxController {
     body: {
       name?: string; npwp?: string; position?: string; ptkpStatus?: string;
       baseSalary?: string | number; allowance?: string | number; isActive?: boolean;
+      pensionContribution?: string | number; bpjsHealth?: string | number;
     },
   ) {
     const { db, ctx } = await ctxOf(req);
@@ -176,6 +247,7 @@ export class TaxController {
     body: {
       employeeId: string; date: string; period: string; bankAccountId: string;
       gross?: string | number; pph21Rate?: string | number; calculation?: string;
+      pensionContribution?: string | number; bpjsHealth?: string | number; kind?: string;
     },
   ) {
     const { db, ctx } = await ctxOf(req);

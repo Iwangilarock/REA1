@@ -566,3 +566,151 @@ export async function pph211721a1Csv(db: Queryable, companyId: string, year?: st
     ]),
   };
 }
+
+// F27: SPT Masa PPh 21 (rekap per karyawan per bulan).
+export async function pph21Spt(db: Queryable, companyId: string, month?: string) {
+  const m = month && month !== "" ? month : new Date().toISOString().slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(m)) throw new LedgerError("month must be YYYY-MM", 400);
+  const r = await db.query<{
+    employee_id: string; employee_name: string; npwp: string; ptkp_status: string;
+    entries: number; kinds: string; gross: string; pph21: string;
+    pension_contribution: string; bpjs_health: string; net: string;
+  }>(
+    `SELECT p.employee_id, e.name AS employee_name, e.npwp, e.ptkp_status,
+            count(*)::int AS entries,
+            string_agg(DISTINCT p.kind, ',') AS kinds,
+            COALESCE(SUM(p.gross),0) AS gross,
+            COALESCE(SUM(p.pph21),0) AS pph21,
+            COALESCE(SUM(p.pension_contribution),0) AS pension_contribution,
+            COALESCE(SUM(p.bpjs_health),0) AS bpjs_health,
+            COALESCE(SUM(p.net),0) AS net
+       FROM payrolls p
+       JOIN employees e ON e.id = p.employee_id
+      WHERE p.company_id = $1 AND p.period = $2
+        AND COALESCE(p.status, 'POSTED') <> 'VOID'
+      GROUP BY p.employee_id, e.name, e.npwp, e.ptkp_status
+      ORDER BY e.name`,
+    [companyId, m],
+  );
+  let totalGross = 0n;
+  let totalPph = 0n;
+  let totalPension = 0n;
+  let totalBpjs = 0n;
+  let totalNet = 0n;
+  const rows = r.rows.map((row) => {
+    const gross = dec(row.gross);
+    const pph = dec(row.pph21);
+    const pn = dec(row.pension_contribution);
+    const bp = dec(row.bpjs_health);
+    const net = dec(row.net);
+    totalGross += gross;
+    totalPph += pph;
+    totalPension += pn;
+    totalBpjs += bp;
+    totalNet += net;
+    return {
+      employee_id: row.employee_id,
+      employee_name: row.employee_name,
+      npwp: row.npwp,
+      ptkp_status: row.ptkp_status,
+      entries: row.entries,
+      kinds: row.kinds,
+      gross: fmt(gross),
+      pph21: fmt(pph),
+      pension_contribution: fmt(pn),
+      bpjs_health: fmt(bp),
+      net: fmt(net),
+    };
+  });
+  return {
+    month: m,
+    rows,
+    total: {
+      employees: rows.length,
+      gross: fmt(totalGross),
+      pph21: fmt(totalPph),
+      pensionContribution: fmt(totalPension),
+      bpjsHealth: fmt(totalBpjs),
+      net: fmt(totalNet),
+    },
+  };
+}
+
+export async function pph21SptCsv(db: Queryable, companyId: string, month?: string) {
+  const rep = await pph21Spt(db, companyId, month);
+  return {
+    filename: `spt-pph21-${rep.month}.csv`,
+    header: ["Masa Pajak", "Nama", "NPWP", "PTKP", "Jenis", "Jml", "Bruto", "PPh 21", "Iuran Pensiun", "BPJS Kesehatan", "Neto"],
+    rows: rep.rows.map((row) => [
+      rep.month,
+      row.employee_name,
+      row.npwp,
+      row.ptkp_status,
+      row.kinds,
+      row.entries,
+      row.gross,
+      row.pph21,
+      row.pension_contribution,
+      row.bpjs_health,
+      row.net,
+    ]),
+  };
+}
+
+// F27: bukti potong PPh 23 yang kita terbitkan (e-Bupot).
+export async function pph23Bupot(db: Queryable, companyId: string, month?: string) {
+  const m = month && month !== "" ? month : new Date().toISOString().slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(m)) throw new LedgerError("month must be YYYY-MM", 400);
+  const r = await db.query<{
+    number: string; date: string; counterpart_name: string; npwp: string;
+    tax_object: string; base_amount: string; rate: string; amount: string;
+  }>(
+    `SELECT w.number, w.date, w.counterpart_name, COALESCE(c.npwp, '') AS npwp,
+            w.tax_object, w.base_amount, w.rate, w.amount
+       FROM pph23_withholdings w
+       LEFT JOIN contacts c ON c.id = w.contact_id
+      WHERE w.company_id = $1 AND w.type = 'WITHHELD' AND w.status = 'POSTED'
+        AND to_char(w.date, 'YYYY-MM') = $2
+      ORDER BY w.date, w.number`,
+    [companyId, m],
+  );
+  let totalBase = 0n;
+  let totalAmount = 0n;
+  const rows = r.rows.map((row) => {
+    const base = dec(row.base_amount);
+    const amount = dec(row.amount);
+    totalBase += base;
+    totalAmount += amount;
+    return {
+      number: row.number,
+      date: String(row.date).slice(0, 10),
+      counterpart_name: row.counterpart_name,
+      npwp: row.npwp,
+      tax_object: row.tax_object,
+      base_amount: fmt(base),
+      rate: fmt(dec(row.rate)),
+      amount: fmt(amount),
+    };
+  });
+  return { month: m, rows, total: { baseAmount: fmt(totalBase), amount: fmt(totalAmount) } };
+}
+
+export async function pph23BupotCsv(db: Queryable, companyId: string, month?: string) {
+  const rep = await pph23Bupot(db, companyId, month);
+  const [yyyy, mm] = rep.month.split("-");
+  return {
+    filename: `e-bupot-pph23-${rep.month}.csv`,
+    header: ["Masa Pajak", "Tahun Pajak", "Nomor Bukti Potong", "NPWP", "Nama", "Objek Pajak", "Dasar Pemotongan", "Tarif %", "PPh 23"],
+    rows: rep.rows.map((row) => [
+      mm,
+      yyyy,
+      row.number,
+      row.npwp,
+      row.counterpart_name,
+      row.tax_object,
+      row.base_amount,
+      row.rate,
+      row.amount,
+    ]),
+  };
+}

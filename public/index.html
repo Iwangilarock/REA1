@@ -1041,21 +1041,25 @@
             <label>Kode Transaksi<input id="tiCode" value="04" maxlength="2" /></label>
             <label>DPP<input id="tiDpp" type="number" step="0.01" /></label>
             <label>PPN<input id="tiPpn" type="number" step="0.01" /></label>
+            <label>PPNBM<input id="tiPpnbm" type="number" step="0.01" /></label>
             <button id="tiSave">Terbitkan Faktur Pajak</button>
           </div>
           <p id="tiMsg" class="msg"></p>
-          <table><thead><tr><th>No Internal</th><th>Tanggal</th><th>NSFP</th><th>Arah</th><th>Lawan</th><th>NPWP</th><th>Kode</th><th class="num">DPP</th><th class="num">PPN</th><th>Status</th><th></th></tr></thead><tbody id="tiBody"></tbody></table>
+          <table><thead><tr><th>No Internal</th><th>Tanggal</th><th>NSFP</th><th>Arah</th><th>Lawan</th><th>NPWP</th><th>Kode</th><th class="num">DPP</th><th class="num">PPN</th><th class="num">PPNBM</th><th>Status</th><th></th></tr></thead><tbody id="tiBody"></tbody></table>
           <div class="row" style="margin-top:8px">
             <label>Arah e-Faktur<select id="efDir"><option value="">Semua</option><option value="OUT">Keluaran</option><option value="IN">Masukan</option></select></label>
             <label>Bulan (YYYY-MM)<input id="efMonth" placeholder="2026-01" /></label>
             <button id="efCsv" class="ghost">Unduh CSV e-Faktur</button>
+            <button id="efXml" class="ghost">Unduh XML e-Faktur</button>
           </div>
           <p id="efMsg" class="msg"></p>
 
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">SPT Masa PPN</h3>
           <div class="row" style="margin-bottom:8px">
             <label>Bulan (YYYY-MM)<input id="vatMonth" placeholder="2026-01" /></label>
+            <label>Kredit Pajak Sebelumnya<input id="vatPrior" type="number" step="0.01" /></label>
             <button id="vatLoad">Hitung</button>
+            <button id="vatCsv" class="ghost">CSV SPT PPN</button>
           </div>
           <p id="vatMsg" class="msg"></p>
           <p id="vatSummary"></p>
@@ -1087,7 +1091,8 @@
             <label>Rekening Bank<select id="prBank"></select></label>
             <label>Bruto (opsional)<input id="prGross" type="number" step="0.01" /></label>
             <label>Tarif PPh21 % (opsional)<input id="prRate" type="number" step="0.01" /></label>
-            <label>Metode<select id="prCalc"><option value="RATE">Tarif (%)</option><option value="TER">TER PP 58/2023</option><option value="ANNUAL">Progresif Setahun</option></select></label>
+            <label>Metode<select id="prCalc"><option value="RATE">Tarif (%)</option><option value="TER">TER PP 58/2023</option><option value="ANNUAL">Progresif Setahun</option><option value="TRUE_UP">True-Up Tahunan (Des)</option></select></label>
+            <label>Jenis<select id="prKind"><option value="REGULAR">Reguler</option><option value="THR">THR</option><option value="BONUS">Bonus</option></select></label>
             <button id="prSave">Proses Payroll</button>
           </div>
           <p id="prMsg" class="msg"></p>
@@ -1097,7 +1102,7 @@
           </div>
           <p id="prsMsg" class="msg"></p>
           <p id="prsSummary"></p>
-          <table><thead><tr><th>No</th><th>Tanggal</th><th>Periode</th><th>Karyawan</th><th>Metode</th><th class="num">Bruto</th><th class="num">PPh 21</th><th class="num">Iuran Pensiun</th><th class="num">BPJS</th><th class="num">Net</th><th>Bank</th><th>Status</th><th></th></tr></thead><tbody id="prBody"></tbody></table>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>Periode</th><th>Karyawan</th><th>Jenis</th><th>Metode</th><th class="num">Bruto</th><th class="num">PPh 21</th><th class="num">Iuran Pensiun</th><th class="num">BPJS</th><th class="num">Net</th><th>Bank</th><th>Status</th><th></th></tr></thead><tbody id="prBody"></tbody></table>
 
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Pinjaman Karyawan</h3>
           <div class="row" style="margin-bottom:8px">
@@ -1157,6 +1162,20 @@
           </div>
           <p id="p21A1Summary"></p>
           <table><thead><tr><th>Karyawan</th><th>NPWP</th><th>PTKP</th><th class="num">Bulan</th><th class="num">Bruto</th><th class="num">Biaya Jabatan</th><th class="num">Iuran Pensiun</th><th class="num">PKP</th><th class="num">PPh Disetor</th><th class="num">PPh Terutang</th><th class="num">Selisih</th></tr></thead><tbody id="p21A1Body"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Pelaporan Pajak Resmi (SPT Masa)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Bulan (YYYY-MM)<input id="f27Month" placeholder="2026-01" /></label>
+            <button id="f27Pph21Load">SPT Masa PPh 21</button>
+            <button id="f27Pph21Csv" class="ghost">CSV SPT PPh 21</button>
+            <button id="f27BupotLoad">e-Bupot PPh 23</button>
+            <button id="f27BupotCsv" class="ghost">CSV e-Bupot PPh 23</button>
+          </div>
+          <p id="f27Msg" class="msg"></p>
+          <p id="f27Pph21Summary"></p>
+          <table><thead><tr><th>Karyawan</th><th>NPWP</th><th>PTKP</th><th>Jenis</th><th class="num">Transaksi</th><th class="num">Bruto</th><th class="num">PPh 21</th><th class="num">Iuran Pensiun</th><th class="num">BPJS</th><th class="num">Neto</th></tr></thead><tbody id="f27Pph21Body"></tbody></table>
+          <p id="f27BupotSummary" style="margin-top:10px"></p>
+          <table><thead><tr><th>Nomor</th><th>Tanggal</th><th>Lawan</th><th>NPWP</th><th>Objek Pajak</th><th class="num">Dasar</th><th class="num">Tarif %</th><th class="num">PPh 23</th></tr></thead><tbody id="f27BupotBody"></tbody></table>
         </section>
       </section>
     </main>
@@ -3324,6 +3343,8 @@
         if (!$("tiDate").value) $("tiDate").value = today;
         if (!$("prDate").value) $("prDate").value = today;
         if (!$("vatMonth").value) $("vatMonth").value = today.slice(0, 7);
+        if (!$("efMonth").value) $("efMonth").value = today.slice(0, 7);
+        if (!$("f27Month").value) $("f27Month").value = today.slice(0, 7);
         if (!$("prPeriod").value) $("prPeriod").value = today.slice(0, 7);
         if (!$("serYear").value) $("serYear").value = today.slice(0, 4);
         try {
@@ -3368,7 +3389,7 @@
         try {
           const r = await api("/tax-invoices");
           $("tiBody").innerHTML = (r.data || []).map((x) => `<tr><td>${x.number}</td><td>${x.date}</td><td>${x.tax_invoice_no}</td><td>${x.direction}</td><td>${x.partner_name}</td><td>${x.partner_npwp || ""}</td><td>${x.transaction_code || ""}</td>
-            <td class="num">${money(x.dpp)}</td><td class="num">${money(x.ppn)}</td><td>${x.status}</td>
+            <td class="num">${money(x.dpp)}</td><td class="num">${money(x.ppn)}</td><td class="num">${money(x.ppnbm)}</td><td>${x.status}</td>
             <td>${x.status === "POSTED" ? `<button class="ghost tiVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
           $("tiBody").querySelectorAll(".tiVoid").forEach((b) => b.onclick = async () => {
             try { await api(`/tax-invoices/${b.dataset.id}/void`, { method: "POST", body: "{}" }); setMsg("tiMsg", "Faktur pajak dibatalkan", "ok"); await loadTaxTab(); }
@@ -3386,7 +3407,7 @@
         if (!$("elDate").value) $("elDate").value = today;
         try {
           const r = await api("/payrolls");
-          $("prBody").innerHTML = (r.data || []).map((x) => `<tr><td>${x.number}</td><td>${x.date}</td><td>${x.period}</td><td>${x.employee_name || ""}</td><td>${x.calculation || ""}</td>
+          $("prBody").innerHTML = (r.data || []).map((x) => `<tr><td>${x.number}</td><td>${x.date}</td><td>${x.period}</td><td>${x.employee_name || ""}</td><td>${x.kind || "REGULAR"}</td><td>${x.calculation || ""}</td>
             <td class="num">${money(x.gross)}</td><td class="num">${money(x.pph21)}</td><td class="num">${money(x.pension_contribution)}</td><td class="num">${money(x.bpjs_health)}</td><td class="num">${money(x.net)}</td><td>${x.bank_name || ""}</td><td>${x.status}</td>
             <td>${x.status === "POSTED" ? `<button class="ghost prVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
           $("prBody").querySelectorAll(".prVoid").forEach((b) => b.onclick = async () => {
@@ -3463,16 +3484,17 @@
       };
       $("tiSave").onclick = async () => {
         try {
-          const r = await api("/tax-invoices", { method: "POST", body: JSON.stringify({ date: $("tiDate").value, direction: $("tiDir").value, partnerName: $("tiPartner").value, partnerNpwp: $("tiNpwp").value, transactionCode: $("tiCode").value || "04", dpp: $("tiDpp").value || "0", ppn: $("tiPpn").value || "0" }) });
+          const r = await api("/tax-invoices", { method: "POST", body: JSON.stringify({ date: $("tiDate").value, direction: $("tiDir").value, partnerName: $("tiPartner").value, partnerNpwp: $("tiNpwp").value, transactionCode: $("tiCode").value || "04", dpp: $("tiDpp").value || "0", ppn: $("tiPpn").value || "0", ppnbm: $("tiPpnbm").value || "0" }) });
           setMsg("tiMsg", `${r.number} · NSFP ${r.tax_invoice_no} terbit`, "ok");
-          $("tiPartner").value = ""; $("tiNpwp").value = ""; $("tiDpp").value = ""; $("tiPpn").value = "";
+          $("tiPartner").value = ""; $("tiNpwp").value = ""; $("tiDpp").value = ""; $("tiPpn").value = ""; $("tiPpnbm").value = "";
           await loadTaxTab();
         } catch (e) { setMsg("tiMsg", e.message, "err"); }
       };
       $("vatLoad").onclick = async () => {
         try {
-          const r = await api(`/reports/vat-return?month=${$("vatMonth").value}`);
-          $("vatSummary").innerHTML = `Bulan ${r.month} · PPN Keluaran <b>${money(r.output)}</b> · PPN Masukan <b>${money(r.input)}</b> · Kurang/Lebih Bayar <b>${money(r.payable)}</b>`;
+          const prior = $("vatPrior").value;
+          const r = await api(`/reports/vat-return?month=${$("vatMonth").value}${prior ? `&priorCredit=${encodeURIComponent(prior)}` : ""}`);
+          $("vatSummary").innerHTML = `Bulan ${r.month} · PPN Keluaran <b>${money(r.output)}</b> · PPN Masukan <b>${money(r.input)}</b> · PPNBM <b>${money(r.ppnbm)}</b> · Kredit Sebelumnya <b>${money(r.prior_credit)}</b> · Kurang/Lebih Bayar <b>${money(r.payable)}</b> (${r.status})`;
           const row = (x) => `<tr><td>${x.number}</td><td>${x.date}</td><td>${x.tax_invoice_no}</td><td>${x.partner_name}</td><td class="num">${money(x.dpp)}</td><td class="num">${money(x.ppn)}</td></tr>`;
           $("vatOutBody").innerHTML = (r.detail_out || []).map(row).join("");
           $("vatInBody").innerHTML = (r.detail_in || []).map(row).join("");
@@ -3493,6 +3515,7 @@
           if ($("prGross").value) body.gross = $("prGross").value;
           if ($("prRate").value) body.pph21Rate = $("prRate").value;
           if ($("prCalc").value !== "RATE") body.calculation = $("prCalc").value;
+          if ($("prKind").value !== "REGULAR") body.kind = $("prKind").value;
           const r = await api("/payrolls", { method: "POST", body: JSON.stringify(body) });
           setMsg("prMsg", `${r.number} diposting · bruto ${money(r.gross)} · PPh21 ${money(r.pph21)} · net ${money(r.net)}`, "ok");
           $("prGross").value = ""; $("prRate").value = "";
@@ -3819,7 +3842,7 @@
           const a = document.createElement("a");
           a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
           setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-          setMsg(msgId, "CSV " + name, "ok");
+          setMsg(msgId, "Berkas " + name, "ok");
         } catch (e) { setMsg(msgId, e.message, "err"); }
       }
       $("p23Csv").onclick = () => downloadAuthed(`/reports/pph23-return.csv?month=${encodeURIComponent($("p23Month").value)}`, "p23RepMsg");
@@ -3830,6 +3853,38 @@
         if ($("efMonth").value) q.set("month", $("efMonth").value);
         downloadAuthed(`/reports/efaktur.csv${q.toString() ? `?${q}` : ""}`, "efMsg");
       };
+      $("vatCsv").onclick = () => {
+        const q = new URLSearchParams();
+        if ($("vatMonth").value) q.set("month", $("vatMonth").value);
+        if ($("vatPrior").value) q.set("priorCredit", $("vatPrior").value);
+        downloadAuthed(`/reports/vat-return.csv${q.toString() ? `?${q}` : ""}`, "vatMsg");
+      };
+      $("efXml").onclick = () => {
+        const q = new URLSearchParams();
+        if ($("efDir").value) q.set("direction", $("efDir").value);
+        if ($("efMonth").value) q.set("month", $("efMonth").value);
+        downloadAuthed(`/reports/efaktur.xml${q.toString() ? `?${q}` : ""}`, "efMsg");
+      };
+      const f27MonthQuery = () => $("f27Month").value ? `?month=${encodeURIComponent($("f27Month").value)}` : "";
+      $("f27Pph21Load").onclick = async () => {
+        try {
+          const r = await api(`/reports/pph21-spt${f27MonthQuery()}`);
+          const t = r.total;
+          $("f27Pph21Summary").innerHTML = `SPT Masa PPh 21 ${r.month} · Karyawan <b>${t.employees}</b> · Bruto <b>${money(t.gross)}</b> · PPh 21 <b>${money(t.pph21)}</b> · Iuran Pensiun <b>${money(t.pensionContribution)}</b> · BPJS <b>${money(t.bpjsHealth)}</b> · Neto <b>${money(t.net)}</b>`;
+          $("f27Pph21Body").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.employee_name}</td><td>${x.npwp || ""}</td><td>${x.ptkp_status || ""}</td><td>${x.kinds || ""}</td><td class="num">${x.entries}</td><td class="num">${money(x.gross)}</td><td class="num">${money(x.pph21)}</td><td class="num">${money(x.pension_contribution)}</td><td class="num">${money(x.bpjs_health)}</td><td class="num">${money(x.net)}</td></tr>`).join("");
+          setMsg("f27Msg", `SPT Masa PPh 21 ${r.month} dimuat`, "ok");
+        } catch (e) { setMsg("f27Msg", e.message, "err"); }
+      };
+      $("f27Pph21Csv").onclick = () => downloadAuthed(`/reports/pph21-spt.csv${f27MonthQuery()}`, "f27Msg");
+      $("f27BupotLoad").onclick = async () => {
+        try {
+          const r = await api(`/reports/pph23-bupot${f27MonthQuery()}`);
+          $("f27BupotSummary").innerHTML = `e-Bupot PPh 23 ${r.month} · Bukti <b>${(r.rows || []).length}</b> · Dasar <b>${money(r.total.baseAmount)}</b> · PPh 23 <b>${money(r.total.amount)}</b>`;
+          $("f27BupotBody").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.number}</td><td>${x.date}</td><td>${x.counterpart_name}</td><td>${x.npwp || ""}</td><td>${x.tax_object}</td><td class="num">${money(x.base_amount)}</td><td class="num">${money(x.rate)}</td><td class="num">${money(x.amount)}</td></tr>`).join("");
+          setMsg("f27Msg", `e-Bupot PPh 23 ${r.month} dimuat`, "ok");
+        } catch (e) { setMsg("f27Msg", e.message, "err"); }
+      };
+      $("f27BupotCsv").onclick = () => downloadAuthed(`/reports/pph23-bupot.csv${f27MonthQuery()}`, "f27Msg");
       $("p21A1Load").onclick = async () => {
         try {
           const r = await api(`/reports/pph21-1721-a1?year=${encodeURIComponent($("p21Year").value)}`);

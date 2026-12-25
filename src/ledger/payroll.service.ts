@@ -154,6 +154,7 @@ export async function createPayroll(
     calculation?: string;
     pensionContribution?: string | number;
     bpjsHealth?: string | number;
+    kind?: string;
   },
 ) {
   if (!body?.employeeId || !body?.date || !body?.period || !body?.bankAccountId) {
@@ -162,9 +163,11 @@ export async function createPayroll(
   if (!/^\d{4}-\d{2}$/.test(body.period)) throw new LedgerError("period must be YYYY-MM", 400);
 
   const calculation = body.calculation ?? "RATE";
-  if (calculation !== "RATE" && calculation !== "TER" && calculation !== "ANNUAL") {
+  if (calculation !== "RATE" && calculation !== "TER" && calculation !== "ANNUAL" && calculation !== "TRUE_UP") {
     throw new LedgerError("Invalid calculation", 400);
   }
+  const kind = body.kind ?? "REGULAR";
+  if (kind !== "REGULAR" && kind !== "THR" && kind !== "BONUS") throw new LedgerError("Invalid payroll kind", 400);
 
   const emp = await db.query<{
     id: string; name: string; ptkp_status: string; base_salary: string; allowance: string;
@@ -222,6 +225,33 @@ export async function createPayroll(
       pkp: annual.pkp,
       annualTax: annual.tax,
     };
+  } else if (calculation === "TRUE_UP") {
+    const year = body.period.slice(0, 4);
+    const ytd = await db.query<{ gross: string; pph21: string; pension: string }>(
+      `SELECT COALESCE(SUM(gross),0) AS gross, COALESCE(SUM(pph21),0) AS pph21,
+              COALESCE(SUM(pension_contribution),0) AS pension
+         FROM payrolls
+        WHERE company_id = $1 AND employee_id = $2 AND period LIKE $3
+          AND COALESCE(status, 'POSTED') <> 'VOID'`,
+      [ctx.companyId, employee.id, `${year}-%`],
+    );
+    const ytdGross = dec(ytd.rows[0].gross);
+    const ytdPph = dec(ytd.rows[0].pph21);
+    const annualGross = ytdGross + gross;
+    const annualPension = dec(ytd.rows[0].pension) + pension;
+    const annual = pph21Annual(fmt(annualGross), employee.ptkp_status, fmt(annualPension));
+    const annualTax = BigInt(annual.tax) * 10000n;
+    pph21 = annualTax - ytdPph; // negative = refund of prior over-withholding
+    pph21Info = {
+      calculation: "TRUE_UP",
+      ptkpStatus: employee.ptkp_status,
+      annualGross: Number(fmt(annualGross)),
+      pension: annual.pension,
+      pkp: annual.pkp,
+      annualTax: annual.tax,
+      ytdWithheld: fmt(ytdPph),
+      adjustment: fmt(pph21),
+    };
   } else {
     let ratePct = 0n;
     if (body.pph21Rate !== undefined && body.pph21Rate !== null && body.pph21Rate !== "") {
@@ -245,6 +275,7 @@ export async function createPayroll(
     { accountId: salaryAccount, debit: fmt(gross) },
   ];
   if (pph21 > 0n) lines.push({ accountId: taxAccount, credit: fmt(pph21) });
+  else if (pph21 < 0n) lines.push({ accountId: taxAccount, debit: fmt(-pph21) });
   if (deductions > 0n) {
     const deductionAcc = await deductionAccount(db, ctx.companyId);
     lines.push({ accountId: deductionAcc, credit: fmt(deductions) });
@@ -264,12 +295,12 @@ export async function createPayroll(
   const id = randomUUID();
   await db.query(
     `INSERT INTO payrolls
-       (id, company_id, number, date, period, employee_id, gross, pph21, net, bank_account_id, journal_id, calculation, pph21_info, pension_contribution, bpjs_health)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+       (id, company_id, number, date, period, employee_id, gross, pph21, net, bank_account_id, journal_id, calculation, pph21_info, pension_contribution, bpjs_health, kind)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
     [
       id, ctx.companyId, number, body.date, body.period, employee.id,
       fmt(gross), fmt(pph21), fmt(net), bankRow.id, journal.id, calculation, JSON.stringify(pph21Info),
-      fmt(pension), fmt(bpjs),
+      fmt(pension), fmt(bpjs), kind,
     ],
   );
   await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "POST", entity: "payroll", entityId: id, detail: { number, journal: journal.number } });
@@ -282,6 +313,7 @@ export async function createPayroll(
     employee_name: employee.name,
     ptkp_status: employee.ptkp_status,
     calculation,
+    kind,
     gross: fmt(gross),
     pph21: fmt(pph21),
     pension_contribution: fmt(pension),
@@ -305,11 +337,12 @@ export async function listPayrolls(db: Queryable, companyId: string, period?: st
     employee_name: string; ptkp_status: string | null; gross: string; pph21: string;
     pension_contribution: string; bpjs_health: string; net: string;
     bank_account_id: string; bank_name: string; journal_id: string; status: string;
-    calculation: string; pph21_info: unknown;
+    calculation: string; pph21_info: unknown; kind: string;
   }>(
     `SELECT p.id, p.number, p.date, p.period, p.employee_id, e.name AS employee_name,
             e.ptkp_status, p.gross, p.pph21, p.pension_contribution, p.bpjs_health, p.net,
-            p.bank_account_id, b.name AS bank_name, p.journal_id, p.status, p.calculation, p.pph21_info
+            p.bank_account_id, b.name AS bank_name, p.journal_id, p.status, p.calculation, p.pph21_info,
+            p.kind
        FROM payrolls p
        LEFT JOIN employees e ON e.id = p.employee_id
        LEFT JOIN bank_accounts b ON b.id = p.bank_account_id
