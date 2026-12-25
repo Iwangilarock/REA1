@@ -563,6 +563,40 @@
             <tbody id="slBody"></tbody>
           </table>
 
+          <h3 style="font-size:14px;color:var(--mut)">SmartLink Tax &amp; e-Banking</h3>
+          <div class="row" style="margin-bottom:8px">
+            <select id="sllKind">
+              <option value="TAX_EFAKTUR">e-Faktur</option>
+              <option value="TAX_BUPOT">e-Bupot</option>
+              <option value="TAX_SPT">SPT</option>
+              <option value="EBANKING">e-Banking</option>
+            </select>
+            <input id="sllEndpoint" placeholder="Endpoint API (https://...)" />
+            <input id="sllApiKey" placeholder="API key" />
+            <select id="sllBank"><option value="">— bank (e-Banking) —</option></select>
+            <button id="sllSave">Simpan Konektor</button>
+          </div>
+          <p id="sllMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Jenis</th><th>Endpoint</th><th>Status</th><th>Sinkron Terakhir</th><th></th></tr></thead>
+            <tbody id="sllBody"></tbody>
+          </table>
+          <div class="row" style="margin:8px 0">
+            <select id="sllJobKind">
+              <option value="EFAKTUR">e-Faktur</option>
+              <option value="BUPOT">e-Bupot</option>
+              <option value="SPT_PPN">SPT PPN</option>
+              <option value="SPT_PPH21">SPT PPh 21</option>
+            </select>
+            <input id="sllMonth" type="month" />
+            <button id="sllSubmit">Kirim ke DJP</button>
+            <button id="sllSyncBank" class="ghost">Sinkron Bank Real-time</button>
+          </div>
+          <table>
+            <thead><tr><th>Jenis</th><th>Periode</th><th>Status</th><th>Percobaan</th><th>Error</th><th></th></tr></thead>
+            <tbody id="sllJobs"></tbody>
+          </table>
+
         </section>
 
         <section id="tab-persediaan" class="card hidden">
@@ -2801,6 +2835,77 @@
         } catch (e) { setMsg("slMsg", e.message, "err"); }
       };
 
+      async function loadSmartlinkLive() {
+        try {
+          const banks = await api("/bank-accounts");
+          $("sllBank").innerHTML = `<option value="">— bank (e-Banking) —</option>` +
+            (banks.data || []).map((b) => `<option value="${b.id}">${b.name}</option>`).join("");
+        } catch (e) { /* bank opsional */ }
+        try {
+          const [conns, jobs] = await Promise.all([api("/smartlink/connectors"), api("/smartlink/tax/jobs")]);
+          $("sllBody").innerHTML = (conns.data || []).map((c) => `<tr>
+            <td>${c.kind}</td><td>${c.endpoint}</td><td>${c.lastStatus}</td><td>${c.lastSyncAt ? String(c.lastSyncAt).slice(0, 19).replace("T", " ") : "-"}</td>
+            <td><button class="ghost" data-del-conn="${c.id}">Hapus</button></td></tr>`).join("");
+          $("sllBody").querySelectorAll("[data-del-conn]").forEach((b) => b.onclick = async () => {
+            if (!confirm("Hapus konektor ini?")) return;
+            try {
+              await api("/smartlink/connectors/" + b.dataset.delConn, { method: "DELETE" });
+              setMsg("sllMsg", "Konektor dihapus", "ok");
+              await loadSmartlinkLive();
+            } catch (e) { setMsg("sllMsg", e.message, "err"); }
+          });
+          $("sllJobs").innerHTML = (jobs.data || []).map((j) => `<tr>
+            <td>${j.kind}</td><td>${j.period}</td><td>${j.status}</td><td>${j.attempts}</td><td>${j.lastError || ""}</td>
+            <td>${j.status !== "SENT" ? `<button class="ghost" data-send-job="${j.id}">Kirim Ulang</button>` : ""}</td></tr>`).join("");
+          $("sllJobs").querySelectorAll("[data-send-job]").forEach((b) => b.onclick = async () => {
+            try {
+              await api("/smartlink/tax/jobs/" + b.dataset.sendJob + "/send", { method: "POST" });
+              setMsg("sllMsg", "Job terkirim", "ok");
+              await loadSmartlinkLive();
+            } catch (e) { setMsg("sllMsg", e.message, "err"); }
+          });
+        } catch (e) { setMsg("sllMsg", e.message, "err"); }
+      }
+
+      $("sllSave").onclick = async () => {
+        try {
+          await api("/smartlink/connectors", {
+            method: "POST",
+            body: JSON.stringify({
+              kind: $("sllKind").value,
+              endpoint: $("sllEndpoint").value,
+              apiKey: $("sllApiKey").value || undefined,
+              bankAccountId: $("sllBank").value || undefined,
+            }),
+          });
+          setMsg("sllMsg", "Konektor disimpan", "ok");
+          $("sllEndpoint").value = ""; $("sllApiKey").value = "";
+          await loadSmartlinkLive();
+        } catch (e) { setMsg("sllMsg", e.message, "err"); }
+      };
+
+      $("sllSubmit").onclick = async () => {
+        try {
+          const r = await api("/smartlink/tax/submit", {
+            method: "POST",
+            body: JSON.stringify({ kind: $("sllJobKind").value, month: $("sllMonth").value || undefined }),
+          });
+          setMsg("sllMsg", `Job ${r.kind} ${r.period}: ${r.status}`, "ok");
+          await loadSmartlinkLive();
+        } catch (e) { setMsg("sllMsg", e.message, "err"); }
+      };
+
+      $("sllSyncBank").onclick = async () => {
+        try {
+          const r = await api("/smartlink/ebanking/sync", {
+            method: "POST",
+            body: JSON.stringify({ bankAccountId: $("sllBank").value || undefined }),
+          });
+          setMsg("sllMsg", `Bank tersinkron: ${r.imported} baris, ${r.matched} cocok`, "ok");
+          await loadSmartlinkLive();
+        } catch (e) { setMsg("sllMsg", e.message, "err"); }
+      };
+
       async function loadSalesTab() {
         if (!state.accounts.length) await loadAccounts();
         try {
@@ -2824,6 +2929,7 @@
           await loadPackings();
           await loadSmartlinkStock();
           await loadSalesRemaining();
+          await loadSmartlinkLive();
         } catch (e) { setMsg("soMsg", e.message, "err"); }
         if ($("soLines").children.length === 0) purchaseLineRow("soLines", true);
         if ($("siLines").children.length === 0) purchaseLineRow("siLines", true);

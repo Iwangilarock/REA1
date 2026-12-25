@@ -66,7 +66,7 @@ Status: **ADA** — kartu ringkasan Kas & Bank, Piutang, Utang, Pendapatan/Beban
 - Pembayaran, Penerimaan, Transfer Bank — **ADA** (F3).
 - Rekonsiliasi Bank, Rekening Koran, Histori Bank — **SEBAGIAN** (rekonsiliasi bank ADA; impor rekening koran e-banking + matching F23 ADA (`integrations/ebanking/import|statements|match`); histori bank/bank book BELUM).
 - Pencairan Pinjaman, Pembayaran Angsuran, Pelunasan Pinjaman — **ADA** (F32: `bank-loans` + angsuran + void, jurnal Dr bank/akun kas / Cr 2120, porsi bunga ke 6240, laporan `reports/bank-loans` per bank + CSV `bank-loans`).
-- SmartLink e-Banking / VA / e-Payment — **SEBAGIAN** (F23: impor rekening koran e-banking + matching, VA bills + notifikasi, e-payment link publik; integrasi real-time ke bank/pihak ketiga BELUM).
+- SmartLink e-Banking / VA / e-Payment — **ADA** (F23: impor rekening koran e-banking + matching, VA bills + notifikasi, e-payment link publik; F38: konektor `EBANKING` + `POST /smartlink/ebanking/sync` menarik statement real-time dari endpoint bank lalu impor+cocokkan otomatis).
 
 ### 6. Penjualan — SEBAGIAN
 - Pelanggan, Kategori Pelanggan — **ADA** (F19 master `contacts` CUSTOMER/SUPPLIER/BOTH + `master_categories`; F24 `contactId` opsional di SO/SI/PO/PI + dropdown kontak; nama diambil dari kontak bila teks kosong).
@@ -127,7 +127,9 @@ Status: **ADA** — kartu ringkasan Kas & Bank, Piutang, Utang, Pendapatan/Beban
 ### 11. Proyek Kontraktor (Beta) — ADA (F23)
 Proyek kontraktor, rencana anggaran (RAB berkelompok), bahan baku terpakai (alokasi material issue), survey proyek, penyelesaian proyek, monitoring, timeline, laporan RAB-vs-aktual & P&L proyek — `contractor.controller.ts` / `contractor.service.ts`, tab UI **Kontraktor** (`POST/GET /contractor/projects`, `/rab-groups`, `/rab`, `/materials`, `/survey`, `/closing`, `/reports/rab-vs-actual`, `/reports/profit-loss`). Formula pekerjaan & komponen biaya per item RAB, cetak RAB (HTML) dan ekspor CSV RAB **ADA** (F26.4); penandaan proyek di faktur penjualan dan ringkasan proyek **ADA** (F26.4).
 
-### 12. SmartLink Tax — BELUM
+### 12. SmartLink Tax — ADA (F38)
+
+Konektor `TAX_EFAKTUR`/`TAX_BUPOT`/`TAX_SPT` (`GET/POST /smartlink/connectors`, `PATCH`/`DELETE /smartlink/connectors/:id`). `POST /smartlink/tax/submit` membentuk payload: e-Faktur XML, e-Bupot CSV, SPT PPN CSV, SPT PPh 21 CSV, lalu otomatis dikirim bila konektor aktif. Riwayat `GET /smartlink/tax/jobs`, kirim ulang `POST /smartlink/tax/jobs/:id/send`. Status `DRAFT` (belum ada konektor), `SENT`, `FAILED` (error HTTP tersimpan di `lastError`). API key tidak pernah dikembalikan (hanya `hasApiKey`).
 - e-Faktur CTAS, e-Faktur Legacy, Email Faktur Pajak (integrasi langsung).
 - Terkait: penomoran faktur pajak (NSFP), faktur pajak masukan/keluaran, PPN 12%, SPT Masa PPN/PPNBM, SPT PPh 21 (1721), 1721-A1, bukti potong, SPT PPh 23, PPh 15, ePPh 2326/1771.
 - Sudah tersedia berupa ekspor/laporan (bukan integrasi langsung): e-Faktur CSV & XML, SPT Masa PPN/PPNBM, SPT Masa PPh 21, e-Bupot PPh 23, 1721-A1 (F26.3/F27). Belum: upload/e-Faktur CTAS/Legacy otomatis, ePPh 2326/1771, PPh 15.
