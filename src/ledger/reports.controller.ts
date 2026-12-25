@@ -26,6 +26,17 @@ import {
   productionSummary,
   salesByCustomer,
 } from "./reports.service.js";
+import {
+  apLedger,
+  arLedger,
+  cashFlowMulti,
+  downPaymentCard,
+  equityChanges,
+  paymentsReceipts,
+  periodComparison,
+  retainedEarnings,
+  returnsByItem,
+} from "./finance-reports.service.js";
 import { budgetVariance } from "./misc.service.js";
 import { balanceByDimension, profitLossByDimension } from "./dimension-reports.service.js";
 
@@ -173,6 +184,10 @@ export class ReportsController {
     @Query("to") to?: string,
     @Query("itemId") itemId?: string,
     @Query("granularity") granularity?: string,
+    @Query("customer") customer?: string,
+    @Query("supplier") supplier?: string,
+    @Query("kind") kind?: string,
+    @Query("type") type?: string,
     @Query("branchId") branchId?: string,
     @Query("departmentId") departmentId?: string,
     @Query("projectId") projectId?: string,
@@ -184,6 +199,10 @@ export class ReportsController {
       to,
       itemId,
       granularity,
+      customer,
+      supplier,
+      kind,
+      type,
       branchId,
       departmentId,
       projectId,
@@ -280,5 +299,100 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return projectProfitLoss(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/ar-ledger")
+  async arLedger(
+    @Req() req: Request,
+    @Query("customer") customer?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return arLedger(db, ctx.companyId, customer, from, to);
+  }
+
+  @Get("reports/ap-ledger")
+  async apLedger(
+    @Req() req: Request,
+    @Query("supplier") supplier?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return apLedger(db, ctx.companyId, supplier, from, to);
+  }
+
+  @Get("reports/payments-receipts")
+  async paymentsReceipts(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("type") type?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return paymentsReceipts(db, ctx.companyId, from, to, type);
+  }
+
+  @Get("reports/down-payment-card")
+  async downPaymentCard(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("kind") kind?: string,
+    @Query("party") party?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return downPaymentCard(db, ctx.companyId, from, to, kind, party);
+  }
+
+  @Get("reports/returns-by-item")
+  async returnsByItem(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("type") type?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return returnsByItem(db, ctx.companyId, from, to, type);
+  }
+
+  @Get("reports/retained-earnings")
+  async retainedEarnings(@Req() req: Request, @Query("asOf") asOf?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return retainedEarnings(db, ctx.companyId, asOf);
+  }
+
+  @Get("reports/equity-changes")
+  async equityChanges(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return equityChanges(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/cash-flow-multi")
+  async cashFlowMulti(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("granularity") granularity?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return cashFlowMulti(db, ctx.companyId, from, to, granularity);
+  }
+
+  @Get("reports/period-comparison")
+  async periodComparison(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("compareFrom") compareFrom?: string,
+    @Query("compareTo") compareTo?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return periodComparison(db, ctx.companyId, from, to, compareFrom, compareTo);
   }
 }

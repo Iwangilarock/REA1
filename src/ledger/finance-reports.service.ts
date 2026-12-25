@@ -1,0 +1,1109 @@
+// F26.2: laporan keuangan lanjutan & buku besar pembantu (AR/AP, penerimaan/pembayaran,
+// kartu DP, retur per barang, laba ditahan, perubahan ekuitas, arus kas multi, perbandingan periode).
+import type { Queryable } from "../db.js";
+import { dec, fmt, LedgerError } from "../ledger.js";
+import {
+  buildPeriodColumns,
+  cashFlow,
+  incomeStatement,
+  pct2,
+  requireDate,
+  requireGranularity,
+  requireRange,
+} from "./reports.service.js";
+
+type EntryType = "INVOICE" | "RETURN" | "DP_APPLICATION" | "RECEIPT" | "PAYMENT";
+
+type SubLedgerEntry = {
+  date: string;
+  type: EntryType;
+  number: string;
+  party: string;
+  description: string;
+  debit: bigint;
+  credit: bigint;
+};
+
+const ENTRY_ORDER: Record<EntryType, number> = {
+  INVOICE: 1,
+  RETURN: 2,
+  DP_APPLICATION: 3,
+  RECEIPT: 4,
+  PAYMENT: 4,
+};
+
+function sortEntries(entries: SubLedgerEntry[]) {
+  entries.sort(
+    (a, b) =>
+      a.date.localeCompare(b.date) ||
+      ENTRY_ORDER[a.type] - ENTRY_ORDER[b.type] ||
+      a.number.localeCompare(b.number),
+  );
+}
+
+function kindFilter(kindRaw: string | undefined): "" | "SALES" | "PURCHASE" {
+  const kind = (kindRaw ?? "").trim().toUpperCase();
+  if (kind && kind !== "SALES" && kind !== "PURCHASE") {
+    throw new LedgerError("Invalid kind", 400);
+  }
+  return kind as "" | "SALES" | "PURCHASE";
+}
+
+function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Buku besar pembantu piutang (kartu pelanggan).
+ * Saldo berjalan = debit - credit (piutang). Opening = mutasi sebelum `from`.
+ */
+export async function arLedger(
+  db: Queryable,
+  companyId: string,
+  customerRaw?: string,
+  fromRaw?: string,
+  toRaw?: string,
+) {
+  const { from, to } = requireRange(fromRaw, toRaw);
+  const customer = (customerRaw ?? "").trim();
+  const entries: SubLedgerEntry[] = [];
+  const partyWhere = customer ? "AND customer_name = $2" : "";
+
+  const invoices = await db.query<{ date: string; number: string; party: string; amount: string }>(
+    `SELECT date::text AS date, number, customer_name AS party, total + tax_amount AS amount
+       FROM sales_invoices
+      WHERE company_id = $1 AND status IN ('POSTED','PAID') ${partyWhere}`,
+    customer ? [companyId, customer] : [companyId],
+  );
+  for (const r of invoices.rows) {
+    entries.push({
+      date: r.date,
+      type: "INVOICE",
+      number: r.number,
+      party: r.party,
+      description: `Faktur Penjualan ${r.number}`,
+      debit: dec(r.amount),
+      credit: 0n,
+    });
+  }
+
+  const returns = await db.query<{
+    date: string;
+    number: string;
+    party: string;
+    total: string;
+    tax_amount: string;
+    exchange_total: string;
+    exchange_tax_amount: string;
+  }>(
+    `SELECT date::text AS date, number, customer_name AS party, total, tax_amount,
+            COALESCE(exchange_total,0) AS exchange_total,
+            COALESCE(exchange_tax_amount,0) AS exchange_tax_amount
+       FROM sales_returns
+      WHERE company_id = $1 AND status = 'POSTED' AND refund_bank_account_id IS NULL ${partyWhere}`,
+    customer ? [companyId, customer] : [companyId],
+  );
+  for (const r of returns.rows) {
+    const diff =
+      dec(r.total) + dec(r.tax_amount) - dec(r.exchange_total) - dec(r.exchange_tax_amount);
+    if (diff === 0n) continue;
+    entries.push({
+      date: r.date,
+      type: "RETURN",
+      number: r.number,
+      party: r.party,
+      description: `Retur Penjualan ${r.number}`,
+      debit: diff < 0n ? -diff : 0n,
+      credit: diff > 0n ? diff : 0n,
+    });
+  }
+
+  const dpParams: unknown[] = [companyId];
+  const dpParty = customer ? "AND si.customer_name = $2" : "";
+  if (customer) dpParams.push(customer);
+  const dpApps = await db.query<{
+    date: string;
+    number: string;
+    party: string;
+    amount: string;
+  }>(
+    `SELECT a.date::text AS date, dp.number AS number, si.customer_name AS party, a.amount
+       FROM down_payment_applications a
+       JOIN sales_invoices si ON si.id = a.invoice_id
+       JOIN sales_down_payments dp ON dp.id = a.down_payment_id
+      WHERE a.company_id = $1 AND a.kind = 'SALES' AND a.status = 'POSTED' ${dpParty}`,
+    dpParams,
+  );
+  for (const r of dpApps.rows) {
+    entries.push({
+      date: r.date,
+      type: "DP_APPLICATION",
+      number: r.number,
+      party: r.party,
+      description: `Aplikasi Uang Muka ${r.number}`,
+      debit: 0n,
+      credit: dec(r.amount),
+    });
+  }
+
+  const receipts = await db.query<{
+    date: string;
+    number: string;
+    party: string;
+    amount: string;
+  }>(
+    `SELECT sr.date::text AS date, sr.number, si.customer_name AS party, sr.amount
+       FROM sales_receipts sr
+       JOIN sales_invoices si ON si.id = sr.invoice_id
+      WHERE sr.company_id = $1 AND sr.status = 'POSTED' ${customer ? "AND si.customer_name = $2" : ""}`,
+    customer ? [companyId, customer] : [companyId],
+  );
+  for (const r of receipts.rows) {
+    entries.push({
+      date: r.date,
+      type: "RECEIPT",
+      number: r.number,
+      party: r.party,
+      description: `Penerimaan Pembayaran ${r.number}`,
+      debit: 0n,
+      credit: dec(r.amount),
+    });
+  }
+
+  sortEntries(entries);
+
+  let opening = 0n;
+  let debit = 0n;
+  let credit = 0n;
+  let balance = 0n;
+  const rows: Record<string, string>[] = [];
+  for (const e of entries) {
+    const net = e.debit - e.credit;
+    if (e.date < from) {
+      opening += net;
+      balance += net;
+      continue;
+    }
+    if (e.date > to) break;
+    balance += net;
+    debit += e.debit;
+    credit += e.credit;
+    rows.push({
+      date: e.date,
+      type: e.type,
+      number: e.number,
+      party: e.party,
+      description: e.description,
+      debit: fmt(e.debit),
+      credit: fmt(e.credit),
+      balance: fmt(balance),
+    });
+  }
+
+  const byPartyMap = new Map<string, { debit: bigint; credit: bigint; balance: bigint }>();
+  for (const e of entries) {
+    if (e.date > to) break;
+    const p = byPartyMap.get(e.party) ?? { debit: 0n, credit: 0n, balance: 0n };
+    p.balance += e.debit - e.credit;
+    if (e.date >= from) {
+      p.debit += e.debit;
+      p.credit += e.credit;
+    }
+    byPartyMap.set(e.party, p);
+  }
+  const byCustomer = [...byPartyMap.entries()]
+    .map(([party, v]) => ({
+      customer: party,
+      debit: fmt(v.debit),
+      credit: fmt(v.credit),
+      balance: fmt(v.balance),
+    }))
+    .sort((a, b) => a.customer.localeCompare(b.customer));
+
+  return {
+    from,
+    to,
+    customer: customer || null,
+    openingBalance: fmt(opening),
+    rows,
+    totals: {
+      debit: fmt(debit),
+      credit: fmt(credit),
+      closingBalance: fmt(balance),
+    },
+    byCustomer,
+  };
+}
+
+/**
+ * Buku besar pembantu utang (kartu pemasok).
+ * Saldo berjalan = credit - debit (utang). Opening = mutasi sebelum `from`.
+ */
+export async function apLedger(
+  db: Queryable,
+  companyId: string,
+  supplierRaw?: string,
+  fromRaw?: string,
+  toRaw?: string,
+) {
+  const { from, to } = requireRange(fromRaw, toRaw);
+  const supplier = (supplierRaw ?? "").trim();
+  const entries: SubLedgerEntry[] = [];
+  const partyWhere = supplier ? "AND supplier_name = $2" : "";
+
+  const invoices = await db.query<{ date: string; number: string; party: string; amount: string }>(
+    `SELECT date::text AS date, number, supplier_name AS party, total + tax_amount AS amount
+       FROM purchase_invoices
+      WHERE company_id = $1 AND status IN ('POSTED','PAID') ${partyWhere}`,
+    supplier ? [companyId, supplier] : [companyId],
+  );
+  for (const r of invoices.rows) {
+    entries.push({
+      date: r.date,
+      type: "INVOICE",
+      number: r.number,
+      party: r.party,
+      description: `Faktur Pembelian ${r.number}`,
+      debit: 0n,
+      credit: dec(r.amount),
+    });
+  }
+
+  const returns = await db.query<{
+    date: string;
+    number: string;
+    party: string;
+    total: string;
+    tax_amount: string;
+    exchange_total: string;
+    exchange_tax_amount: string;
+  }>(
+    `SELECT date::text AS date, number, supplier_name AS party, total, tax_amount,
+            COALESCE(exchange_total,0) AS exchange_total,
+            COALESCE(exchange_tax_amount,0) AS exchange_tax_amount
+       FROM purchase_returns
+      WHERE company_id = $1 AND status = 'POSTED' AND refund_bank_account_id IS NULL ${partyWhere}`,
+    supplier ? [companyId, supplier] : [companyId],
+  );
+  for (const r of returns.rows) {
+    const diff =
+      dec(r.total) + dec(r.tax_amount) - dec(r.exchange_total) - dec(r.exchange_tax_amount);
+    if (diff === 0n) continue;
+    entries.push({
+      date: r.date,
+      type: "RETURN",
+      number: r.number,
+      party: r.party,
+      description: `Retur Pembelian ${r.number}`,
+      debit: diff > 0n ? diff : 0n,
+      credit: diff < 0n ? -diff : 0n,
+    });
+  }
+
+  const dpParams: unknown[] = [companyId];
+  if (supplier) dpParams.push(supplier);
+  const dpApps = await db.query<{
+    date: string;
+    number: string;
+    party: string;
+    amount: string;
+  }>(
+    `SELECT a.date::text AS date, dp.number AS number, pi.supplier_name AS party, a.amount
+       FROM down_payment_applications a
+       JOIN purchase_invoices pi ON pi.id = a.invoice_id
+       JOIN purchase_down_payments dp ON dp.id = a.down_payment_id
+      WHERE a.company_id = $1 AND a.kind = 'PURCHASE' AND a.status = 'POSTED' ${
+        supplier ? "AND pi.supplier_name = $2" : ""
+      }`,
+    dpParams,
+  );
+  for (const r of dpApps.rows) {
+    entries.push({
+      date: r.date,
+      type: "DP_APPLICATION",
+      number: r.number,
+      party: r.party,
+      description: `Aplikasi Uang Muka ${r.number}`,
+      debit: dec(r.amount),
+      credit: 0n,
+    });
+  }
+
+  const payments = await db.query<{
+    date: string;
+    number: string;
+    party: string;
+    amount: string;
+  }>(
+    `SELECT pp.date::text AS date, pp.number, pi.supplier_name AS party, pp.amount
+       FROM purchase_payments pp
+       JOIN purchase_invoices pi ON pi.id = pp.invoice_id
+      WHERE pp.company_id = $1 AND pp.status = 'POSTED' ${
+        supplier ? "AND pi.supplier_name = $2" : ""
+      }`,
+    supplier ? [companyId, supplier] : [companyId],
+  );
+  for (const r of payments.rows) {
+    entries.push({
+      date: r.date,
+      type: "PAYMENT",
+      number: r.number,
+      party: r.party,
+      description: `Pembayaran Pembelian ${r.number}`,
+      debit: dec(r.amount),
+      credit: 0n,
+    });
+  }
+
+  sortEntries(entries);
+
+  let opening = 0n;
+  let debit = 0n;
+  let credit = 0n;
+  let balance = 0n;
+  const rows: Record<string, string>[] = [];
+  for (const e of entries) {
+    const net = e.credit - e.debit;
+    if (e.date < from) {
+      opening += net;
+      balance += net;
+      continue;
+    }
+    if (e.date > to) break;
+    balance += net;
+    debit += e.debit;
+    credit += e.credit;
+    rows.push({
+      date: e.date,
+      type: e.type,
+      number: e.number,
+      party: e.party,
+      description: e.description,
+      debit: fmt(e.debit),
+      credit: fmt(e.credit),
+      balance: fmt(balance),
+    });
+  }
+
+  const byPartyMap = new Map<string, { debit: bigint; credit: bigint; balance: bigint }>();
+  for (const e of entries) {
+    if (e.date > to) break;
+    const p = byPartyMap.get(e.party) ?? { debit: 0n, credit: 0n, balance: 0n };
+    p.balance += e.credit - e.debit;
+    if (e.date >= from) {
+      p.debit += e.debit;
+      p.credit += e.credit;
+    }
+    byPartyMap.set(e.party, p);
+  }
+  const bySupplier = [...byPartyMap.entries()]
+    .map(([party, v]) => ({
+      supplier: party,
+      debit: fmt(v.debit),
+      credit: fmt(v.credit),
+      balance: fmt(v.balance),
+    }))
+    .sort((a, b) => a.supplier.localeCompare(b.supplier));
+
+  return {
+    from,
+    to,
+    supplier: supplier || null,
+    openingBalance: fmt(opening),
+    rows,
+    totals: {
+      debit: fmt(debit),
+      credit: fmt(credit),
+      closingBalance: fmt(balance),
+    },
+    bySupplier,
+  };
+}
+
+/** Daftar penerimaan (penjualan) dan pembayaran (pembelian) per periode. */
+export async function paymentsReceipts(
+  db: Queryable,
+  companyId: string,
+  fromRaw: string | undefined,
+  toRaw: string | undefined,
+  typeRaw?: string,
+) {
+  const { from, to } = requireRange(fromRaw, toRaw);
+  const type = kindFilter(typeRaw);
+  const rows: Record<string, string>[] = [];
+  let receiptsTotal = 0n;
+  let paymentsTotal = 0n;
+
+  if (!type || type === "SALES") {
+    const q = await db.query<{
+      date: string;
+      number: string;
+      party: string;
+      invoice_number: string;
+      bank_name: string | null;
+      amount: string;
+      memo: string | null;
+    }>(
+      `SELECT sr.date::text AS date, sr.number, si.customer_name AS party,
+              si.number AS invoice_number, ba.name AS bank_name, sr.amount, sr.memo
+         FROM sales_receipts sr
+         JOIN sales_invoices si ON si.id = sr.invoice_id
+         LEFT JOIN bank_accounts ba ON ba.id = sr.bank_account_id
+        WHERE sr.company_id = $1 AND sr.status = 'POSTED' AND sr.date BETWEEN $2 AND $3`,
+      [companyId, from, to],
+    );
+    for (const r of q.rows) {
+      receiptsTotal += dec(r.amount);
+      rows.push({
+        date: r.date,
+        type: "SALES",
+        kind: "Penerimaan",
+        number: r.number,
+        party: r.party,
+        invoiceNumber: r.invoice_number,
+        bank: r.bank_name ?? "",
+        amount: fmt(dec(r.amount)),
+        memo: r.memo ?? "",
+      });
+    }
+  }
+
+  if (!type || type === "PURCHASE") {
+    const q = await db.query<{
+      date: string;
+      number: string;
+      party: string;
+      invoice_number: string;
+      bank_name: string | null;
+      amount: string;
+      memo: string | null;
+    }>(
+      `SELECT pp.date::text AS date, pp.number, pi.supplier_name AS party,
+              pi.number AS invoice_number, ba.name AS bank_name, pp.amount, pp.memo
+         FROM purchase_payments pp
+         JOIN purchase_invoices pi ON pi.id = pp.invoice_id
+         LEFT JOIN bank_accounts ba ON ba.id = pp.bank_account_id
+        WHERE pp.company_id = $1 AND pp.status = 'POSTED' AND pp.date BETWEEN $2 AND $3`,
+      [companyId, from, to],
+    );
+    for (const r of q.rows) {
+      paymentsTotal += dec(r.amount);
+      rows.push({
+        date: r.date,
+        type: "PURCHASE",
+        kind: "Pembayaran",
+        number: r.number,
+        party: r.party,
+        invoiceNumber: r.invoice_number,
+        bank: r.bank_name ?? "",
+        amount: fmt(dec(r.amount)),
+        memo: r.memo ?? "",
+      });
+    }
+  }
+
+  rows.sort(
+    (a, b) =>
+      a.date.localeCompare(b.date) ||
+      a.type.localeCompare(b.type) ||
+      a.number.localeCompare(b.number),
+  );
+
+  return {
+    from,
+    to,
+    type: type || null,
+    rows,
+    totals: {
+      receipts: fmt(receiptsTotal),
+      payments: fmt(paymentsTotal),
+      net: fmt(receiptsTotal - paymentsTotal),
+      count: String(rows.length),
+    },
+  };
+}
+
+/** Kartu uang muka (DP) penjualan & pembelian: nilai, terpakai, dikembalikan, sisa. */
+export async function downPaymentCard(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  kindRaw?: string,
+  partyRaw?: string,
+) {
+  const kind = kindFilter(kindRaw);
+  const party = (partyRaw ?? "").trim();
+  const hasRange = Boolean((fromRaw ?? "").trim() || (toRaw ?? "").trim());
+  const range = hasRange ? requireRange(fromRaw, toRaw) : null;
+  const rows: Record<string, string>[] = [];
+  let totalAmount = 0n;
+  let totalApplied = 0n;
+  let totalRefunded = 0n;
+
+  const addKind = async (k: "SALES" | "PURCHASE") => {
+    if (kind && kind !== k) return;
+    const table = k === "SALES" ? "sales_down_payments" : "purchase_down_payments";
+    const partyCol = k === "SALES" ? "customer_name" : "supplier_name";
+    const p: unknown[] = [companyId];
+    let where = "";
+    if (range) {
+      p.push(range.from, range.to);
+      where += ` AND d.date BETWEEN $${p.length - 1} AND $${p.length}`;
+    }
+    if (party) {
+      p.push(party);
+      where += ` AND d.${partyCol} = $${p.length}`;
+    }
+    const q = await db.query<{
+      date: string;
+      number: string;
+      party: string;
+      amount: string;
+      applied: string;
+      refunded: string;
+    }>(
+      `SELECT d.date::text AS date, d.number, d.${partyCol} AS party, d.amount,
+              COALESCE((
+                SELECT SUM(a.amount) FROM down_payment_applications a
+                 WHERE a.company_id = d.company_id AND a.kind = '${k}'
+                   AND a.down_payment_id = d.id AND a.status = 'POSTED'
+              ),0) AS applied,
+              COALESCE((
+                SELECT SUM(rf.amount) FROM down_payment_refunds rf
+                 WHERE rf.company_id = d.company_id AND rf.kind = '${k}'
+                   AND rf.down_payment_id = d.id AND rf.status = 'POSTED'
+              ),0) AS refunded
+         FROM ${table} d
+        WHERE d.company_id = $1 AND d.status = 'POSTED' ${where}
+        ORDER BY d.date, d.number`,
+      p,
+    );
+    for (const r of q.rows) {
+      const amount = dec(r.amount);
+      const applied = dec(r.applied);
+      const refunded = dec(r.refunded);
+      const remaining = amount - applied - refunded;
+      totalAmount += amount;
+      totalApplied += applied;
+      totalRefunded += refunded;
+      rows.push({
+        kind: k,
+        number: r.number,
+        date: r.date,
+        party: r.party,
+        amount: fmt(amount),
+        applied: fmt(applied),
+        refunded: fmt(refunded),
+        remaining: fmt(remaining),
+        status: remaining > 0n ? "AVAILABLE" : "USED",
+      });
+    }
+  };
+
+  await addKind("SALES");
+  await addKind("PURCHASE");
+  rows.sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number));
+
+  // Detail pemakaian DP (aplikasi ke faktur + refund ke bank)
+  const applications: Record<string, string>[] = [];
+  const refunds: Record<string, string>[] = [];
+  for (const k of ["SALES", "PURCHASE"] as const) {
+    if (kind && kind !== k) continue;
+    const dpTable = k === "SALES" ? "sales_down_payments" : "purchase_down_payments";
+    const invTable = k === "SALES" ? "sales_invoices" : "purchase_invoices";
+    const partyCol = k === "SALES" ? "customer_name" : "supplier_name";
+    const apParams: unknown[] = [companyId];
+    let apWhere = "";
+    if (range) {
+      apParams.push(range.from, range.to);
+      apWhere += ` AND a.date BETWEEN $${apParams.length - 1} AND $${apParams.length}`;
+    }
+    if (party) {
+      apParams.push(party);
+      apWhere += ` AND dp.${partyCol} = $${apParams.length}`;
+    }
+    const ap = await db.query<{
+      date: string;
+      down_payment_number: string;
+      invoice_number: string;
+      amount: string;
+    }>(
+      `SELECT a.date::text AS date, dp.number AS down_payment_number,
+              inv.number AS invoice_number, a.amount
+         FROM down_payment_applications a
+         JOIN ${dpTable} dp ON dp.id = a.down_payment_id
+         JOIN ${invTable} inv ON inv.id = a.invoice_id
+        WHERE a.company_id = $1 AND a.kind = '${k}' AND a.status = 'POSTED'${apWhere}`,
+      apParams,
+    );
+    for (const r of ap.rows) {
+      applications.push({
+        kind: k,
+        date: r.date,
+        downPaymentNumber: r.down_payment_number,
+        invoiceNumber: r.invoice_number,
+        amount: fmt(dec(r.amount)),
+      });
+    }
+    const rfParams: unknown[] = [companyId];
+    let rfWhere = "";
+    if (range) {
+      rfParams.push(range.from, range.to);
+      rfWhere += ` AND rf.date BETWEEN $${rfParams.length - 1} AND $${rfParams.length}`;
+    }
+    if (party) {
+      rfParams.push(party);
+      rfWhere += ` AND dp.${partyCol} = $${rfParams.length}`;
+    }
+    const rf = await db.query<{
+      date: string;
+      down_payment_number: string;
+      number: string;
+      amount: string;
+    }>(
+      `SELECT rf.date::text AS date, dp.number AS down_payment_number, rf.number, rf.amount
+         FROM down_payment_refunds rf
+         JOIN ${dpTable} dp ON dp.id = rf.down_payment_id
+        WHERE rf.company_id = $1 AND rf.kind = '${k}' AND rf.status = 'POSTED'${rfWhere}`,
+      rfParams,
+    );
+    for (const r of rf.rows) {
+      refunds.push({
+        kind: k,
+        date: r.date,
+        downPaymentNumber: r.down_payment_number,
+        number: r.number,
+        amount: fmt(dec(r.amount)),
+      });
+    }
+  }
+
+  return {
+    from: range?.from ?? null,
+    to: range?.to ?? null,
+    kind: kind || null,
+    party: party || null,
+    rows,
+    applications,
+    refunds,
+    totals: {
+      amount: fmt(totalAmount),
+      applied: fmt(totalApplied),
+      refunded: fmt(totalRefunded),
+      remaining: fmt(totalAmount - totalApplied - totalRefunded),
+      count: String(rows.length),
+    },
+  };
+}
+
+/** Rekap barang yang diretur (penjualan & pembelian) per periode. */
+export async function returnsByItem(
+  db: Queryable,
+  companyId: string,
+  fromRaw: string | undefined,
+  toRaw: string | undefined,
+  typeRaw?: string,
+) {
+  const { from, to } = requireRange(fromRaw, toRaw);
+  const type = kindFilter(typeRaw);
+  const agg = new Map<string, { kind: string; description: string; returns: number; qty: bigint; amount: bigint }>();
+
+  if (!type || type === "SALES") {
+    const q = await db.query<{
+      description: string;
+      qty: string;
+      amount: string;
+      returns: string;
+    }>(
+      `SELECT l.description, SUM(l.qty) AS qty, SUM(l.amount) AS amount,
+              COUNT(DISTINCT r.id) AS returns
+         FROM sales_return_lines l
+         JOIN sales_returns r ON r.id = l.return_id
+        WHERE l.company_id = $1 AND r.status = 'POSTED' AND r.date BETWEEN $2 AND $3
+        GROUP BY l.description`,
+      [companyId, from, to],
+    );
+    for (const r of q.rows) {
+      agg.set(`SALES\u0000${r.description}`, {
+        kind: "SALES",
+        description: r.description,
+        returns: Number(r.returns),
+        qty: dec(r.qty),
+        amount: dec(r.amount),
+      });
+    }
+  }
+
+  if (!type || type === "PURCHASE") {
+    const q = await db.query<{
+      description: string;
+      qty: string;
+      amount: string;
+      returns: string;
+    }>(
+      `SELECT l.description, SUM(l.qty) AS qty, SUM(l.amount) AS amount,
+              COUNT(DISTINCT r.id) AS returns
+         FROM purchase_return_lines l
+         JOIN purchase_returns r ON r.id = l.return_id
+        WHERE l.company_id = $1 AND r.status = 'POSTED' AND r.date BETWEEN $2 AND $3
+        GROUP BY l.description`,
+      [companyId, from, to],
+    );
+    for (const r of q.rows) {
+      agg.set(`PURCHASE\u0000${r.description}`, {
+        kind: "PURCHASE",
+        description: r.description,
+        returns: Number(r.returns),
+        qty: dec(r.qty),
+        amount: dec(r.amount),
+      });
+    }
+  }
+
+  let qty = 0n;
+  let amount = 0n;
+  let returns = 0;
+  const rows = [...agg.values()]
+    .sort((a, b) => a.kind.localeCompare(b.kind) || a.description.localeCompare(b.description))
+    .map((r) => {
+      qty += r.qty;
+      amount += r.amount;
+      returns += r.returns;
+      return {
+        kind: r.kind,
+        description: r.description,
+        returns: String(r.returns),
+        qty: fmt(r.qty),
+        amount: fmt(r.amount),
+      };
+    });
+
+  return {
+    from,
+    to,
+    type: type || null,
+    rows,
+    totals: {
+      qty: fmt(qty),
+      amount: fmt(amount),
+      returns: String(returns),
+    },
+  };
+}
+
+/** Laporan Laba Ditahan per tanggal: saldo akun 3200 + laba/rugi belum ditutup. */
+export async function retainedEarnings(
+  db: Queryable,
+  companyId: string,
+  asOfRaw: string | undefined,
+) {
+  const asOf = requireDate(asOfRaw, "asOf");
+  const q = await db.query<{ retained: string; unclosed: string }>(
+    `SELECT
+       COALESCE(SUM(CASE WHEN a.code = '3200' OR (a.type = 'EQUITY' AND a.name ILIKE 'Laba Ditahan')
+                          THEN jl.credit - jl.debit ELSE 0 END),0) AS retained,
+       COALESCE(SUM(CASE WHEN a.type IN ('REVENUE','EXPENSE')
+                          THEN jl.credit - jl.debit ELSE 0 END),0) AS unclosed
+     FROM journal_lines jl
+     JOIN journals j ON j.id = jl.journal_id AND j.status = 'POSTED'
+     JOIN accounts a ON a.id = jl.account_id
+    WHERE jl.company_id = $1 AND j.date <= $2`,
+    [companyId, asOf],
+  );
+  const retained = dec(q.rows[0]?.retained ?? "0");
+  const unclosed = dec(q.rows[0]?.unclosed ?? "0");
+  const total = retained + unclosed;
+  return {
+    asOf,
+    rows: [
+      {
+        component: "retainedEarnings",
+        label: "Saldo Akun Laba Ditahan (3200)",
+        amount: fmt(retained),
+      },
+      {
+        component: "unclosedNetIncome",
+        label: "Laba (Rugi) Bersih Belum Ditutup",
+        amount: fmt(unclosed),
+      },
+      { component: "total", label: "Total Laba Ditahan", amount: fmt(total) },
+    ],
+    retainedEarnings: fmt(retained),
+    unclosedNetIncome: fmt(unclosed),
+    total: fmt(total),
+    totals: {
+      retainedEarnings: fmt(retained),
+      unclosedNetIncome: fmt(unclosed),
+      total: fmt(total),
+    },
+  };
+}
+
+/** Laporan Perubahan Ekuitas per periode (akun ekuitas + laba/rugi berjalan). */
+export async function equityChanges(
+  db: Queryable,
+  companyId: string,
+  fromRaw: string | undefined,
+  toRaw: string | undefined,
+) {
+  const { from, to } = requireRange(fromRaw, toRaw);
+
+  const eq = await db.query<{
+    code: string;
+    name: string;
+    opening: string;
+    additions: string;
+    deductions: string;
+  }>(
+    `SELECT a.code, a.name,
+            COALESCE(SUM(CASE WHEN j.id IS NOT NULL AND j.date < $2
+                               THEN jl.credit - jl.debit ELSE 0 END),0) AS opening,
+            COALESCE(SUM(CASE WHEN j.id IS NOT NULL AND j.date >= $2 AND j.date <= $3
+                               THEN jl.credit ELSE 0 END),0) AS additions,
+            COALESCE(SUM(CASE WHEN j.id IS NOT NULL AND j.date >= $2 AND j.date <= $3
+                               THEN jl.debit ELSE 0 END),0) AS deductions
+       FROM accounts a
+       LEFT JOIN journal_lines jl ON jl.account_id = a.id AND jl.company_id = $1
+       LEFT JOIN journals j ON j.id = jl.journal_id AND j.status = 'POSTED'
+      WHERE a.company_id = $1 AND a.type = 'EQUITY'
+      GROUP BY a.id, a.code, a.name
+      ORDER BY a.code`,
+    [companyId, from, to],
+  );
+
+  const earn = await db.query<{ opening: string; period_net: string }>(
+    `SELECT
+       COALESCE(SUM(CASE WHEN j.date < $2 THEN jl.credit - jl.debit ELSE 0 END),0) AS opening,
+       COALESCE(SUM(CASE WHEN j.date >= $2 AND j.date <= $3
+                          THEN jl.credit - jl.debit ELSE 0 END),0) AS period_net
+     FROM journal_lines jl
+     JOIN journals j ON j.id = jl.journal_id AND j.status = 'POSTED'
+     JOIN accounts a ON a.id = jl.account_id
+    WHERE jl.company_id = $1 AND a.type IN ('REVENUE','EXPENSE')`,
+    [companyId, from, to],
+  );
+  const earnOpening = dec(earn.rows[0]?.opening ?? "0");
+  const periodNet = dec(earn.rows[0]?.period_net ?? "0");
+
+  let totalOpening = earnOpening;
+  let totalAdditions = periodNet > 0n ? periodNet : 0n;
+  let totalDeductions = periodNet < 0n ? -periodNet : 0n;
+  const rows: Record<string, string>[] = [];
+  for (const r of eq.rows) {
+    const opening = dec(r.opening);
+    const additions = dec(r.additions);
+    const deductions = dec(r.deductions);
+    totalOpening += opening;
+    totalAdditions += additions;
+    totalDeductions += deductions;
+    rows.push({
+      code: r.code,
+      name: r.name,
+      opening: fmt(opening),
+      additions: fmt(additions),
+      deductions: fmt(deductions),
+      closing: fmt(opening + additions - deductions),
+    });
+  }
+  rows.push({
+    code: "",
+    name: "Laba (Rugi) Berjalan",
+    opening: fmt(earnOpening),
+    additions: fmt(periodNet > 0n ? periodNet : 0n),
+    deductions: fmt(periodNet < 0n ? -periodNet : 0n),
+    closing: fmt(earnOpening + periodNet),
+  });
+
+  return {
+    from,
+    to,
+    rows,
+    totals: {
+      opening: fmt(totalOpening),
+      additions: fmt(totalAdditions),
+      deductions: fmt(totalDeductions),
+      closing: fmt(totalOpening + totalAdditions - totalDeductions),
+      netIncome: fmt(periodNet),
+    },
+  };
+}
+
+/** Arus kas per kolom periode (bulan/kuartal/tahun). */
+export async function cashFlowMulti(
+  db: Queryable,
+  companyId: string,
+  fromRaw: string | undefined,
+  toRaw: string | undefined,
+  granularityRaw?: string,
+) {
+  const { from, to } = requireRange(fromRaw, toRaw);
+  const granularity = requireGranularity(granularityRaw);
+  const columns = buildPeriodColumns(from, to, granularity);
+
+  const rows: Record<string, string>[] = [];
+  let operatingIn = 0n;
+  let operatingOut = 0n;
+  let operatingNet = 0n;
+  let investingIn = 0n;
+  let investingOut = 0n;
+  let investingNet = 0n;
+  let financingIn = 0n;
+  let financingOut = 0n;
+  let financingNet = 0n;
+  let netChange = 0n;
+  let opening = "0.0000";
+  let closing = "0.0000";
+
+  for (let i = 0; i < columns.length; i++) {
+    const col = columns[i];
+    const cf = await cashFlow(db, companyId, col.from, col.to);
+    if (i === 0) opening = cf.opening;
+    closing = cf.closing;
+    operatingIn += dec(cf.operating.in);
+    operatingOut += dec(cf.operating.out);
+    operatingNet += dec(cf.operating.net);
+    investingIn += dec(cf.investing.in);
+    investingOut += dec(cf.investing.out);
+    investingNet += dec(cf.investing.net);
+    financingIn += dec(cf.financing.in);
+    financingOut += dec(cf.financing.out);
+    financingNet += dec(cf.financing.net);
+    netChange += dec(cf.net_change);
+    rows.push({
+      period: col.label,
+      from: col.from,
+      to: col.to,
+      opening: cf.opening,
+      operatingIn: cf.operating.in,
+      operatingOut: cf.operating.out,
+      operatingNet: cf.operating.net,
+      investingIn: cf.investing.in,
+      investingOut: cf.investing.out,
+      investingNet: cf.investing.net,
+      financingIn: cf.financing.in,
+      financingOut: cf.financing.out,
+      financingNet: cf.financing.net,
+      netChange: cf.net_change,
+      closing: cf.closing,
+    });
+  }
+
+  return {
+    from,
+    to,
+    granularity,
+    columns: columns.map((c) => ({ key: c.key, label: c.label, from: c.from, to: c.to })),
+    rows,
+    totals: {
+      opening,
+      operatingIn: fmt(operatingIn),
+      operatingOut: fmt(operatingOut),
+      operatingNet: fmt(operatingNet),
+      investingIn: fmt(investingIn),
+      investingOut: fmt(investingOut),
+      investingNet: fmt(investingNet),
+      financingIn: fmt(financingIn),
+      financingOut: fmt(financingOut),
+      financingNet: fmt(financingNet),
+      netChange: fmt(netChange),
+      closing,
+    },
+  };
+}
+
+/** Perbandingan Laba Rugi dua periode (default: periode sebelumnya dengan panjang sama). */
+export async function periodComparison(
+  db: Queryable,
+  companyId: string,
+  fromRaw: string | undefined,
+  toRaw: string | undefined,
+  compareFromRaw?: string,
+  compareToRaw?: string,
+) {
+  const currentRange = requireRange(fromRaw, toRaw);
+  let compareFrom: string;
+  let compareTo: string;
+  if ((compareFromRaw ?? "").trim() || (compareToRaw ?? "").trim()) {
+    const r = requireRange(compareFromRaw, compareToRaw);
+    compareFrom = r.from;
+    compareTo = r.to;
+  } else {
+    const span = Math.round(
+      (Date.parse(`${currentRange.to}T00:00:00Z`) - Date.parse(`${currentRange.from}T00:00:00Z`)) /
+        86400000,
+    );
+    compareTo = addDays(currentRange.from, -1);
+    compareFrom = addDays(compareTo, -span);
+  }
+
+  const cur = await incomeStatement(db, companyId, currentRange.from, currentRange.to);
+  const prev = await incomeStatement(db, companyId, compareFrom, compareTo);
+
+  type Line = { accountId: string; code: string; name: string; balance: string };
+  const map = new Map<
+    string,
+    { type: string; code: string; name: string; current: bigint; previous: bigint }
+  >();
+  const collect = (type: string, lines: Line[], key: "current" | "previous") => {
+    for (const l of lines) {
+      const v = type === "REVENUE" ? -dec(l.balance) : dec(l.balance);
+      const entry =
+        map.get(l.accountId) ??
+        { type, code: l.code, name: l.name, current: 0n, previous: 0n };
+      entry[key] = v;
+      map.set(l.accountId, entry);
+    }
+  };
+  collect("REVENUE", cur.lines.REVENUE, "current");
+  collect("EXPENSE", cur.lines.EXPENSE, "current");
+  collect("REVENUE", prev.lines.REVENUE, "previous");
+  collect("EXPENSE", prev.lines.EXPENSE, "previous");
+
+  const rows = [...map.values()]
+    .filter((e) => e.current !== 0n || e.previous !== 0n)
+    .sort((a, b) => a.type.localeCompare(b.type) * -1 || a.code.localeCompare(b.code))
+    .map((e) => {
+      const change = e.current - e.previous;
+      return {
+        type: e.type,
+        code: e.code,
+        name: e.name,
+        current: fmt(e.current),
+        previous: fmt(e.previous),
+        change: fmt(change),
+        changePct: pct2(change, e.previous) ?? "",
+      };
+    });
+
+  const curRev = dec(cur.revenue);
+  const prevRev = dec(prev.revenue);
+  const curExp = dec(cur.expense);
+  const prevExp = dec(prev.expense);
+  const curNet = dec(cur.netIncome);
+  const prevNet = dec(prev.netIncome);
+
+  return {
+    from: currentRange.from,
+    to: currentRange.to,
+    compareFrom,
+    compareTo,
+    rows,
+    totals: {
+      currentRevenue: cur.revenue,
+      previousRevenue: prev.revenue,
+      revenueChange: fmt(curRev - prevRev),
+      revenueChangePct: pct2(curRev - prevRev, prevRev) ?? "",
+      currentExpense: cur.expense,
+      previousExpense: prev.expense,
+      expenseChange: fmt(curExp - prevExp),
+      expenseChangePct: pct2(curExp - prevExp, prevExp) ?? "",
+      currentNetIncome: cur.netIncome,
+      previousNetIncome: prev.netIncome,
+      netIncomeChange: fmt(curNet - prevNet),
+      netIncomeChangePct: pct2(curNet - prevNet, prevNet) ?? "",
+    },
+  };
+}

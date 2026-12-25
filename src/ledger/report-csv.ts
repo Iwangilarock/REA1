@@ -25,6 +25,17 @@ import {
   salesByCustomer,
   trialBalance,
 } from "./reports.service.js";
+import {
+  apLedger,
+  arLedger,
+  cashFlowMulti,
+  downPaymentCard,
+  equityChanges,
+  paymentsReceipts,
+  periodComparison,
+  retainedEarnings,
+  returnsByItem,
+} from "./finance-reports.service.js";
 
 type Cell = string | number | null | undefined;
 type Table = { filename: string; header: string[]; rows: Cell[][] };
@@ -52,6 +63,10 @@ export async function buildReportCsv(
     to?: string;
     itemId?: string;
     granularity?: string;
+    customer?: string;
+    supplier?: string;
+    kind?: string;
+    type?: string;
     branchId?: string;
     departmentId?: string;
     projectId?: string;
@@ -354,6 +369,78 @@ export async function buildReportCsv(
         filename: `project-profit-loss${suffix([from, to])}.csv`,
         header: ["Proyek", "Kontrak", "Pelanggan", "Mulai", "Selesai", "Pendapatan", "Beban", "Laba", "Margin (%)"],
         rows: r.rows.map((x) => [x.name, x.contractNo, x.customer, x.startDateDisplay, x.endDateDisplay, x.revenue, x.expense, x.profit, x.marginPct]),
+      };
+    }
+    case "ar-ledger": {
+      const r = await arLedger(db, companyId, q.customer, q.from, q.to);
+      return {
+        filename: `ar-ledger${suffix([from, to])}.csv`,
+        header: ["Tanggal", "Tipe", "Nomor", "Pelanggan", "Keterangan", "Debit", "Kredit", "Saldo"],
+        rows: r.rows.map((x) => [x.date, x.type, x.number, x.party, x.description, x.debit, x.credit, x.balance]),
+      };
+    }
+    case "ap-ledger": {
+      const r = await apLedger(db, companyId, q.supplier, q.from, q.to);
+      return {
+        filename: `ap-ledger${suffix([from, to])}.csv`,
+        header: ["Tanggal", "Tipe", "Nomor", "Pemasok", "Keterangan", "Debit", "Kredit", "Saldo"],
+        rows: r.rows.map((x) => [x.date, x.type, x.number, x.party, x.description, x.debit, x.credit, x.balance]),
+      };
+    }
+    case "payments-receipts": {
+      const r = await paymentsReceipts(db, companyId, q.from, q.to, q.type);
+      return {
+        filename: `payments-receipts${suffix([from, to])}.csv`,
+        header: ["Tanggal", "Tipe", "Jenis", "Nomor", "Pihak", "Faktur", "Bank", "Jumlah", "Memo"],
+        rows: r.rows.map((x) => [x.date, x.type, x.kind, x.number, x.party, x.invoiceNumber, x.bank, x.amount, x.memo]),
+      };
+    }
+    case "down-payment-card": {
+      const r = await downPaymentCard(db, companyId, q.from, q.to, q.kind, q.type);
+      return {
+        filename: `down-payment-card${suffix([from, to])}.csv`,
+        header: ["Jenis", "Nomor", "Tanggal", "Pihak", "Nilai", "Terpakai", "Refund", "Sisa", "Status"],
+        rows: r.rows.map((x) => [x.kind, x.number, x.date, x.party, x.amount, x.applied, x.refunded, x.remaining, x.status]),
+      };
+    }
+    case "returns-by-item": {
+      const r = await returnsByItem(db, companyId, q.from, q.to, q.type);
+      return {
+        filename: `returns-by-item${suffix([from, to])}.csv`,
+        header: ["Jenis", "Deskripsi", "Jumlah Retur", "Qty", "Nilai"],
+        rows: r.rows.map((x) => [x.kind, x.description, x.returns, x.qty, x.amount]),
+      };
+    }
+    case "retained-earnings": {
+      const r = await retainedEarnings(db, companyId, asOf);
+      return {
+        filename: `retained-earnings${suffix([r.asOf])}.csv`,
+        header: ["Komponen", "Keterangan", "Nilai"],
+        rows: r.rows.map((x) => [x.component, x.label, x.amount]),
+      };
+    }
+    case "equity-changes": {
+      const r = await equityChanges(db, companyId, q.from, q.to);
+      return {
+        filename: `equity-changes${suffix([from, to])}.csv`,
+        header: ["Kode Akun", "Nama Akun", "Saldo Awal", "Penambahan", "Pengurangan", "Saldo Akhir"],
+        rows: r.rows.map((x) => [x.code, x.name, x.opening, x.additions, x.deductions, x.closing]),
+      };
+    }
+    case "cash-flow-multi": {
+      const r = await cashFlowMulti(db, companyId, q.from, q.to, q.granularity);
+      return {
+        filename: `cash-flow-multi${suffix([from, to, q.granularity])}.csv`,
+        header: ["Periode", "Dari", "s/d", "Saldo Awal", "Operasi Masuk", "Operasi Keluar", "Operasi Neto", "Investasi Masuk", "Investasi Keluar", "Investasi Neto", "Pendanaan Masuk", "Pendanaan Keluar", "Pendanaan Neto", "Perubahan Neto", "Saldo Akhir"],
+        rows: r.rows.map((x) => [x.period, x.from, x.to, x.opening, x.operatingIn, x.operatingOut, x.operatingNet, x.investingIn, x.investingOut, x.investingNet, x.financingIn, x.financingOut, x.financingNet, x.netChange, x.closing]),
+      };
+    }
+    case "period-comparison": {
+      const r = await periodComparison(db, companyId, q.from, q.to);
+      return {
+        filename: `period-comparison${suffix([from, to])}.csv`,
+        header: ["Tipe", "Kode Akun", "Nama Akun", "Periode Ini", "Periode Lalu", "Perubahan", "Perubahan (%)"],
+        rows: r.rows.map((x) => [x.type, x.code, x.name, x.current, x.previous, x.change, x.changePct]),
       };
     }
     default:

@@ -856,12 +856,24 @@
           <div class="row" style="margin-bottom:8px">
             <label>Dari<input id="advFrom" type="date" /></label>
             <label>s/d<input id="advTo" type="date" /></label>
+            <label>Pihak<input id="advParty" placeholder="Pelanggan/Pemasok" /></label>
+            <label>Tipe<select id="advType"><option value="">Semua</option><option value="SALES">Penjualan</option><option value="PURCHASE">Pembelian</option></select></label>
+            <label>Periode<select id="advGran"><option value="month">Bulan</option><option value="quarter">Kuartal</option><option value="year">Tahun</option></select></label>
             <button class="ghost" data-adv="purchases-by-supplier">Pembelian per Pemasok</button>
             <button class="ghost" data-adv="gross-profit-by-category">Laba per Kategori</button>
             <button class="ghost" data-adv="profit-after-tax">Laba Setelah Pajak</button>
             <button class="ghost" data-adv="unprocessed-sales-orders">Pesanan Belum Proses</button>
             <button class="ghost" data-adv="unprocessed-delivery-qty">Qty DO Belum Diproses</button>
             <button class="ghost" data-adv="project-profit-loss">Laporan Proyek</button>
+            <button class="ghost" data-adv="ar-ledger">Buku Besar Piutang</button>
+            <button class="ghost" data-adv="ap-ledger">Buku Besar Utang</button>
+            <button class="ghost" data-adv="payments-receipts">Penerimaan/Pembayaran</button>
+            <button class="ghost" data-adv="down-payment-card">Kartu Uang Muka</button>
+            <button class="ghost" data-adv="returns-by-item">Retur per Barang</button>
+            <button class="ghost" data-adv="retained-earnings">Laba Ditahan</button>
+            <button class="ghost" data-adv="equity-changes">Perubahan Ekuitas</button>
+            <button class="ghost" data-adv="cash-flow-multi">Arus Kas Multi Periode</button>
+            <button class="ghost" data-adv="period-comparison">Perbandingan Periode</button>
           </div>
           <p id="advMsg" class="msg"></p>
           <div id="advSummary" class="row" style="margin-bottom:8px;gap:16px"></div>
@@ -3214,9 +3226,26 @@
           const q = new URLSearchParams();
           if ($("advFrom").value) q.set("from", $("advFrom").value);
           if ($("advTo").value) q.set("to", $("advTo").value);
+          const party = $("advParty").value.trim();
+          if (party) {
+            if (name === "ar-ledger") q.set("customer", party);
+            else if (name === "ap-ledger") q.set("supplier", party);
+            else q.set("party", party);
+          }
+          if ($("advType").value) q.set("type", $("advType").value);
+          if (name === "down-payment-card") {
+            if ($("advType").value) { q.delete("type"); q.set("kind", $("advType").value); }
+            if ($("advFrom").value === "" && $("advTo").value === "") { q.delete("from"); q.delete("to"); }
+          }
+          if (name === "cash-flow-multi") q.set("granularity", $("advGran").value);
+          if (name === "retained-earnings") {
+            q.delete("from");
+            q.set("asOf", $("advTo").value || new Date().toISOString().slice(0, 10));
+          }
           const r = await api(`/reports/${name}${q.toString() ? `?${q}` : ""}`);
           const rows = r.rows || [];
-          const keys = rows.length ? Object.keys(rows[0]) : Object.keys(r).filter((k) => !["rows","totals","from","to","dateFormat","lines","taxLines"].includes(k));
+          const metaKeys = ["rows","totals","from","to","dateFormat","lines","taxLines","openingBalance","customer","supplier","byCustomer","bySupplier","applications","refunds","kind","party","type","granularity","columns","compareFrom","compareTo","retainedEarnings","unclosedNetIncome","total"];
+          const keys = rows.length ? Object.keys(rows[0]) : Object.keys(r).filter((k) => !metaKeys.includes(k));
           $("advHead").innerHTML = `<tr>${keys.map((k) => `<th>${k}</th>`).join("")}</tr>`;
           $("advBody").innerHTML = rows.map((x) => `<tr>${keys.map((k) => `<td>${x[k] === null || x[k] === undefined ? "" : x[k]}</td>`).join("")}</tr>`).join("");
           const sum = r.totals || Object.fromEntries(keys.filter((k) => !rows.length).map((k) => [k, r[k]]));

@@ -8,7 +8,7 @@ function isValidDate(s: string | undefined): s is string {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
 }
 
-function requireDate(v: string | undefined, label: string): string {
+export function requireDate(v: string | undefined, label: string): string {
   if (!v) throw new LedgerError(`${label} required`, 400);
   if (!isValidDate(v)) throw new LedgerError("Invalid date", 400);
   return v;
@@ -818,7 +818,7 @@ export async function cashFlowIndirect(db: Queryable, companyId: string, fromRaw
   };
 }
 
-function pct2(part: bigint, base: bigint): string | null {
+export function pct2(part: bigint, base: bigint): string | null {
   if (base === 0n) return null;
   const neg = (part < 0n) !== (base < 0n);
   const a = part < 0n ? -part : part;
