@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
-import { audit, dec, fmt, LedgerError, nextNumber, postJournal, reverseJournal } from "../ledger.js";
+import { audit, dec, fmt, LedgerError, nextNumber, postJournal } from "../ledger.js";
 
 const SCALE = 10000n;
 
@@ -56,8 +56,31 @@ async function reverseJournalLines(
   journalId: string,
   memo: string,
 ): Promise<string> {
-  const rev = await reverseJournal(db, ctx.companyId, journalId, { userId: ctx.userId, memo });
-  return rev.number;
+  // Mirror lines instead of reverseJournal(): that helper also marks the original journal VOID,
+  // which drops it from reports while leaving the reversal posted (reports filter status = 'POSTED').
+  const lines = await db.query<{
+    account_id: string; debit: string; credit: string;
+    branch_id: string | null; department_id: string | null; project_id: string | null;
+  }>(
+    `SELECT account_id, debit, credit, branch_id, department_id, project_id FROM journal_lines WHERE journal_id = $1`,
+    [journalId],
+  );
+  const res = await postJournal(db, {
+    companyId: ctx.companyId,
+    date: new Date().toISOString().slice(0, 10),
+    memo,
+    source: "JV",
+    userId: ctx.userId,
+    lines: lines.rows.map((l) => ({
+      accountId: l.account_id,
+      debit: l.credit,
+      credit: l.debit,
+      branchId: l.branch_id,
+      departmentId: l.department_id,
+      projectId: l.project_id,
+    })),
+  });
+  return res.number;
 }
 
 // ---------------------------------------------------------- invoice remaining
@@ -178,12 +201,13 @@ interface DpRow {
   id: string; number: string; date: string; party_name: string; amount: string;
   bank_account_id: string | null; journal_id: string | null; status: string;
   memo: string; created_at: string; bank_name: string | null; applied: string; refunded: string;
+  kind: string;
 }
 
 function dpListQuery(kind: "SALES" | "PURCHASE") {
   const table = kind === "SALES" ? "sales_down_payments" : "purchase_down_payments";
   const party = kind === "SALES" ? "customer_name" : "supplier_name";
-  return `SELECT t.id, t.number, t.date, t.${party} AS party_name, t.amount, t.bank_account_id,
+  return `SELECT t.id, t.number, t.date, t.${party} AS party_name, t.amount, t.bank_account_id, t.kind,
                  ba.name AS bank_name, t.journal_id, t.status, t.memo, t.created_at,
                  COALESCE((SELECT SUM(a.amount) FROM down_payment_applications a
                             WHERE a.company_id = t.company_id AND a.kind = '${kind}'
@@ -210,17 +234,33 @@ function mapDpRow(row: DpRow, kind: "SALES" | "PURCHASE") {
   };
 }
 
+interface DpItemInput {
+  itemId?: string;
+  description?: string;
+  qty: string | number;
+  unitPrice: string | number;
+}
+
+interface DpBody {
+  date: string;
+  customerName?: string;
+  supplierName?: string;
+  amount?: string | number;
+  bankAccountId?: string;
+  memo?: string;
+  opening?: boolean;
+  items?: DpItemInput[];
+}
+
 async function createDownPayment(
   db: Queryable,
   ctx: { companyId: string; userId: string },
   kind: "SALES" | "PURCHASE",
-  body: { date: string; customerName?: string; supplierName?: string; amount: string | number; bankAccountId?: string; memo?: string },
+  body: DpBody,
 ) {
   const partyName = kind === "SALES" ? body?.customerName : body?.supplierName;
   if (!body?.date || !partyName) throw new LedgerError("date and name required", 400);
-  const amount = positiveAmount(body.amount);
 
-  const bank = await resolveBank(db, ctx.companyId, body.bankAccountId, "1100");
   const dpAccount = await accountIdByCode(db, ctx.companyId, kind === "SALES" ? "2130" : "1250");
   const table = kind === "SALES" ? "sales_down_payments" : "purchase_down_payments";
   const partyCol = kind === "SALES" ? "customer_name" : "supplier_name";
@@ -228,16 +268,71 @@ async function createDownPayment(
   const number = await nextNumber(db, ctx.companyId, prefix, table);
   const memo = body.memo ?? `Uang muka ${number}`;
 
-  const lines =
-    kind === "SALES"
-      ? [
-          { accountId: bank.accountId, debit: fmt(amount) },
-          { accountId: dpAccount, credit: fmt(amount) },
-        ]
-      : [
-          { accountId: dpAccount, debit: fmt(amount) },
-          { accountId: bank.accountId, credit: fmt(amount) },
-        ];
+  let amount: bigint;
+  let dpKind: "CASH" | "GOODS" | "OPENING" = "CASH";
+  let bank: { id: string | null; accountId: string | null } = { id: null, accountId: null };
+  let goods: { itemId: string | null; description: string; qty: bigint; unitPrice: bigint; amount: bigint }[] = [];
+  let lines: { accountId: string; debit?: string; credit?: string }[];
+
+  if (body.opening) {
+    dpKind = "OPENING";
+    amount = positiveAmount(body.amount);
+    const equity = await accountIdByCode(db, ctx.companyId, "3200");
+    lines =
+      kind === "SALES"
+        ? [
+            { accountId: equity, debit: fmt(amount) },
+            { accountId: dpAccount, credit: fmt(amount) },
+          ]
+        : [
+            { accountId: dpAccount, debit: fmt(amount) },
+            { accountId: equity, credit: fmt(amount) },
+          ];
+  } else if (Array.isArray(body.items) && body.items.length) {
+    dpKind = "GOODS";
+    let total = 0n;
+    goods = body.items.map((it) => {
+      const qty = dec(it?.qty ?? "0");
+      const unitPrice = dec(it?.unitPrice ?? "0");
+      if (qty <= 0n || unitPrice <= 0n) throw new LedgerError("item qty and unitPrice must be greater than 0", 400);
+      const lineAmount = mulAmount(qty, unitPrice);
+      total += lineAmount;
+      return {
+        itemId: it?.itemId ? String(it.itemId) : null,
+        description: String(it?.description ?? ""),
+        qty,
+        unitPrice,
+        amount: lineAmount,
+      };
+    });
+    if (total <= 0n) throw new LedgerError("amount must be positive", 400);
+    amount = total;
+    const inventory = await accountIdByCode(db, ctx.companyId, "1300");
+    lines =
+      kind === "SALES"
+        ? [
+            { accountId: inventory, debit: fmt(amount) },
+            { accountId: dpAccount, credit: fmt(amount) },
+          ]
+        : [
+            { accountId: dpAccount, debit: fmt(amount) },
+            { accountId: inventory, credit: fmt(amount) },
+          ];
+  } else {
+    amount = positiveAmount(body.amount);
+    const b = await resolveBank(db, ctx.companyId, body.bankAccountId, "1100");
+    bank = { id: b.id, accountId: b.accountId };
+    lines =
+      kind === "SALES"
+        ? [
+            { accountId: b.accountId, debit: fmt(amount) },
+            { accountId: dpAccount, credit: fmt(amount) },
+          ]
+        : [
+            { accountId: dpAccount, debit: fmt(amount) },
+            { accountId: b.accountId, credit: fmt(amount) },
+          ];
+  }
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
     date: body.date,
@@ -249,10 +344,17 @@ async function createDownPayment(
 
   const id = randomUUID();
   await db.query(
-    `INSERT INTO ${table} (id, company_id, number, date, ${partyCol}, amount, bank_account_id, journal_id, status, memo)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'POSTED',$9)`,
-    [id, ctx.companyId, number, body.date, partyName, fmt(amount), bank.id, journal.id, body.memo ?? ""],
+    `INSERT INTO ${table} (id, company_id, number, date, ${partyCol}, amount, bank_account_id, journal_id, status, memo, kind)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'POSTED',$9,$10)`,
+    [id, ctx.companyId, number, body.date, partyName, fmt(amount), bank.id, journal.id, body.memo ?? "", dpKind],
   );
+  for (const g of goods) {
+    await db.query(
+      `INSERT INTO down_payment_items (id, company_id, kind, down_payment_id, item_id, description, qty, unit_price, amount)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [randomUUID(), ctx.companyId, kind, id, g.itemId, g.description, fmt(g.qty), fmt(g.unitPrice), fmt(g.amount)],
+    );
+  }
   await audit(db, {
     companyId: ctx.companyId,
     userId: ctx.userId,
@@ -267,6 +369,7 @@ async function createDownPayment(
     date: body.date,
     ...(kind === "SALES" ? { customerName: partyName } : { supplierName: partyName }),
     amount: fmt(amount),
+    kind: dpKind,
     bankAccountId: bank.id,
     memo: body.memo ?? "",
     status: "POSTED",
@@ -278,7 +381,7 @@ async function createDownPayment(
 export async function createSalesDownPayment(
   db: Queryable,
   ctx: { companyId: string; userId: string },
-  body: { date: string; customerName: string; amount: string | number; bankAccountId?: string; memo?: string },
+  body: DpBody & { customerName: string },
 ) {
   return createDownPayment(db, ctx, "SALES", body);
 }
@@ -286,7 +389,7 @@ export async function createSalesDownPayment(
 export async function createPurchaseDownPayment(
   db: Queryable,
   ctx: { companyId: string; userId: string },
-  body: { date: string; supplierName: string; amount: string | number; bankAccountId?: string; memo?: string },
+  body: DpBody & { supplierName: string },
 ) {
   return createDownPayment(db, ctx, "PURCHASE", body);
 }
@@ -326,7 +429,14 @@ async function getDpDetail(db: Queryable, companyId: string, kind: "SALES" | "PU
       ORDER BY rf.date, rf.created_at`,
     [companyId, kind, id],
   );
-  return { ...mapDpRow(row, kind), applications: apps.rows, refunds: refunds.rows };
+  const items = await db.query(
+    `SELECT di.id, di.item_id, di.description, di.qty, di.unit_price, di.amount
+       FROM down_payment_items di
+      WHERE di.company_id = $1 AND di.kind = $2 AND di.down_payment_id = $3
+      ORDER BY di.created_at`,
+    [companyId, kind, id],
+  );
+  return { ...mapDpRow(row, kind), applications: apps.rows, refunds: refunds.rows, items: items.rows };
 }
 
 export async function getSalesDownPayment(db: Queryable, companyId: string, id: string) {

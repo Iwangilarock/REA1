@@ -65,7 +65,7 @@ export class DownPaymentsController {
   async createSalesDp(
     @Req() req: Request,
     @Body()
-    body: { date: string; customerName: string; amount: string | number; bankAccountId?: string; memo?: string },
+    body: { date: string; customerName: string; amount?: string | number; bankAccountId?: string; memo?: string; opening?: boolean; items?: { itemId?: string; description?: string; qty: string | number; unitPrice: string | number }[] },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "sales");
@@ -123,7 +123,7 @@ export class DownPaymentsController {
   async createPurchaseDp(
     @Req() req: Request,
     @Body()
-    body: { date: string; supplierName: string; amount: string | number; bankAccountId?: string; memo?: string },
+    body: { date: string; supplierName: string; amount?: string | number; bankAccountId?: string; memo?: string; opening?: boolean; items?: { itemId?: string; description?: string; qty: string | number; unitPrice: string | number }[] },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "purchasing");

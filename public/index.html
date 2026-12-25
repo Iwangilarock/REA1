@@ -1090,6 +1090,10 @@
             <label>Jumlah<input id="sdpAmount" type="number" step="0.01" /></label>
             <label>Bank<select id="sdpBank"></select></label>
             <label>Memo<input id="sdpMemo" /></label>
+            <label>Jenis<select id="sdpKind"><option value="CASH">Tunai</option><option value="GOODS">Barang</option><option value="OPENING">Saldo awal</option></select></label>
+            <label>Barang DP<select id="sdpItem"></select></label>
+            <label>Qty<input id="sdpIqty" type="number" step="0.01" /></label>
+            <label>Harga<input id="sdpIprice" type="number" step="0.01" /></label>
             <button id="sdpSave">Terima DP</button>
           </div>
           <p id="sdpMsg" class="msg"></p>
@@ -1110,6 +1114,10 @@
             <label>Jumlah<input id="pdpAmount" type="number" step="0.01" /></label>
             <label>Bank<select id="pdpBank"></select></label>
             <label>Memo<input id="pdpMemo" /></label>
+            <label>Jenis<select id="pdpKind"><option value="CASH">Tunai</option><option value="GOODS">Barang</option><option value="OPENING">Saldo awal</option></select></label>
+            <label>Barang DP<select id="pdpItem"></select></label>
+            <label>Qty<input id="pdpIqty" type="number" step="0.01" /></label>
+            <label>Harga<input id="pdpIprice" type="number" step="0.01" /></label>
             <button id="pdpSave">Bayar DP</button>
           </div>
           <p id="pdpMsg" class="msg"></p>
@@ -4186,6 +4194,11 @@
           ["sdpBank", "pdpBank", "rtsBank", "rtpBank"].forEach((id) => $(id).innerHTML = bankOptions($(id).value, true));
         } catch (e) { setMsg("sdpMsg", e.message, "err"); }
         try {
+          const its = (await api("/items")).data || [];
+          const opts = `<option value="">— barang —</option>` + its.map((it) => `<option value="${it.id}">${it.sku ? it.sku + " · " : ""}${it.name}</option>`).join("");
+          ["sdpItem", "pdpItem"].forEach((id) => { const el = $(id); const cur = el.value; el.innerHTML = opts; el.value = cur; });
+        } catch (e) { setMsg("sdpMsg", e.message, "err"); }
+        try {
           const r = await api("/sales-down-payments");
           const rows = r.data || [];
           $("sdpBody").innerHTML = rows.map((x) => `<tr><td>${x.number}</td><td>${x.date.slice(0,10)}</td><td>${x.customer_name}</td>
@@ -4238,9 +4251,14 @@
       }
       $("sdpSave").onclick = async () => {
         try {
-          const r = await api("/sales-down-payments", { method: "POST", body: JSON.stringify({ date: $("sdpDate").value, customerName: $("sdpName").value, amount: $("sdpAmount").value || "0", bankAccountId: $("sdpBank").value || undefined, memo: $("sdpMemo").value }) });
-          setMsg("sdpMsg", `${r.number} diterima`, "ok");
-          $("sdpName").value = ""; $("sdpAmount").value = ""; $("sdpMemo").value = "";
+          const k = $("sdpKind").value;
+          const body = { date: $("sdpDate").value, customerName: $("sdpName").value, amount: $("sdpAmount").value || "0", memo: $("sdpMemo").value };
+          if (k === "CASH") { if ($("sdpBank").value) body.bankAccountId = $("sdpBank").value; }
+          else if (k === "OPENING") body.opening = true;
+          else body.items = [{ itemId: $("sdpItem").value || undefined, description: ($("sdpItem").selectedOptions[0] || {}).textContent || "", qty: $("sdpIqty").value || "1", unitPrice: $("sdpIprice").value || "0" }];
+          const r = await api("/sales-down-payments", { method: "POST", body: JSON.stringify(body) });
+          setMsg("sdpMsg", `${r.number} diterima (${r.kind})`, "ok");
+          $("sdpName").value = ""; $("sdpAmount").value = ""; $("sdpMemo").value = ""; $("sdpIqty").value = ""; $("sdpIprice").value = "";
           await loadDpTab();
         } catch (e) { setMsg("sdpMsg", e.message, "err"); }
       };
@@ -4268,9 +4286,14 @@
       };
       $("pdpSave").onclick = async () => {
         try {
-          const r = await api("/purchase-down-payments", { method: "POST", body: JSON.stringify({ date: $("pdpDate").value, supplierName: $("pdpName").value, amount: $("pdpAmount").value || "0", bankAccountId: $("pdpBank").value || undefined, memo: $("pdpMemo").value }) });
-          setMsg("pdpMsg", `${r.number} dibayar`, "ok");
-          $("pdpName").value = ""; $("pdpAmount").value = ""; $("pdpMemo").value = "";
+          const k = $("pdpKind").value;
+          const body = { date: $("pdpDate").value, supplierName: $("pdpName").value, amount: $("pdpAmount").value || "0", memo: $("pdpMemo").value };
+          if (k === "CASH") { if ($("pdpBank").value) body.bankAccountId = $("pdpBank").value; }
+          else if (k === "OPENING") body.opening = true;
+          else body.items = [{ itemId: $("pdpItem").value || undefined, description: ($("pdpItem").selectedOptions[0] || {}).textContent || "", qty: $("pdpIqty").value || "1", unitPrice: $("pdpIprice").value || "0" }];
+          const r = await api("/purchase-down-payments", { method: "POST", body: JSON.stringify(body) });
+          setMsg("pdpMsg", `${r.number} dibayar (${r.kind})`, "ok");
+          $("pdpName").value = ""; $("pdpAmount").value = ""; $("pdpMemo").value = ""; $("pdpIqty").value = ""; $("pdpIprice").value = "";
           await loadDpTab();
         } catch (e) { setMsg("pdpMsg", e.message, "err"); }
       };
