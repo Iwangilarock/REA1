@@ -1836,6 +1836,17 @@
           <p id="sptMsg" class="msg"></p>
           <p id="sptSummary"></p>
           <table><thead><tr><th>Uraian</th><th class="num">Jumlah</th></tr></thead><tbody id="sptBody"></tbody></table>
+
+          <h4 style="font-size:13px;color:var(--mut);margin-top:14px">SPT Masa PPh Unifikasi / e-Bupot Unifikasi</h4>
+          <div class="row" style="margin-bottom:8px">
+            <label>Bulan (YYYY-MM)<input id="unMonth" placeholder="2026-01" /></label>
+            <button id="unLoad">Tampilkan SPT Unifikasi</button>
+            <button id="unCsv" class="ghost">CSV SPT Unifikasi</button>
+            <button id="unBupotCsv" class="ghost">CSV e-Bupot Unifikasi</button>
+          </div>
+          <p id="unMsg" class="msg"></p>
+          <p id="unSummary"></p>
+          <table><thead><tr><th>Jenis Pajak</th><th>Jenis</th><th class="num">Jml</th><th class="num">Dasar</th><th class="num">PPh</th></tr></thead><tbody id="unBody"></tbody></table>
         </section>
       </section>
     </main>
@@ -5656,6 +5667,7 @@
         if (!$("p23Month").value) $("p23Month").value = today.slice(0, 7);
         if (!$("pfMonth").value) $("pfMonth").value = today.slice(0, 7);
         if (!$("sptYear").value) $("sptYear").value = today.slice(0, 4);
+        if (!$("unMonth").value) $("unMonth").value = today.slice(0, 7);
         if (!$("p21Year").value) $("p21Year").value = today.slice(0, 4);
         try {
           const accs = (await api("/accounts")).data || [];
@@ -6300,6 +6312,28 @@
         } catch (e) { setMsg("sptMsg", e.message, "err"); }
       };
       $("sptCsv").onclick = () => downloadAuthed(`/reports/pph-body-return.csv?${sptQuery()}`, "sptMsg");
+      $("unLoad").onclick = async () => {
+        try {
+          const m = $("unMonth").value;
+          const r = await api(`/reports/pph-unifikasi${m ? `?month=${encodeURIComponent(m)}` : ""}`);
+          $("unSummary").innerHTML = `SPT Masa PPh Unifikasi ${r.month} · Dasar <b>${money(r.total.baseAmount)}</b> · PPh <b>${money(r.total.amount)}</b> · Dipotong <b>${money(r.total.withheld.amount)}</b> · Kredit <b>${money(r.total.received.amount)}</b>`;
+          const rows = [["PPh 21", "Dipotong", r.pph21.count, r.pph21.baseAmount, r.pph21.amount]];
+          rows.push(["PPh 23", "Dipotong", r.pph23.withheld.count, r.pph23.withheld.baseAmount, r.pph23.withheld.amount]);
+          rows.push(["PPh 23", "Kredit pihak lain", r.pph23.received.count, r.pph23.received.baseAmount, r.pph23.received.amount]);
+          (r.pphFinal.withheld.byKind || []).forEach((k) => rows.push([k.label, "Dipotong", k.count, k.baseAmount, k.amount]));
+          rows.push(["PPh Final", "Kredit pihak lain", r.pphFinal.received.count, r.pphFinal.received.baseAmount, r.pphFinal.received.amount]);
+          $("unBody").innerHTML = rows.map((x) => `<tr><td>${x[0]}</td><td>${x[1]}</td><td class="num">${x[2]}</td><td class="num">${money(x[3])}</td><td class="num">${money(x[4])}</td></tr>`).join("");
+          setMsg("unMsg", `SPT Unifikasi ${r.month} dimuat`, "ok");
+        } catch (e) { setMsg("unMsg", e.message, "err"); }
+      };
+      $("unCsv").onclick = () => {
+        const m = $("unMonth").value;
+        downloadAuthed(`/reports/pph-unifikasi.csv${m ? `?month=${encodeURIComponent(m)}` : ""}`, "unMsg");
+      };
+      $("unBupotCsv").onclick = () => {
+        const m = $("unMonth").value;
+        downloadAuthed(`/reports/pph-unifikasi-bupot.csv${m ? `?month=${encodeURIComponent(m)}` : ""}`, "unMsg");
+      };
       $("p21Csv").onclick = () => downloadAuthed(`/reports/pph21-summary.csv?year=${encodeURIComponent($("p21Year").value)}`, "p23RepMsg");
       $("efCsv").onclick = () => {
         const q = new URLSearchParams();

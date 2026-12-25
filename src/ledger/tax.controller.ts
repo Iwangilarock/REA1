@@ -54,6 +54,12 @@ import {
   voidPphFinalWithholding,
 } from "./pph-final.service.js";
 import { spt1771Return, spt1771ReturnCsv } from "./spt1771.service.js";
+import {
+  pphUnifikasiBupot,
+  pphUnifikasiBupotCsv,
+  pphUnifikasiReturn,
+  pphUnifikasiReturnCsv,
+} from "./unifikasi.service.js";
 
 async function ctxOf(req: Request) {
   const db = await getDb();
@@ -566,6 +572,47 @@ export class TaxController {
       pph25Paid,
       facility,
     });
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+  @Get("reports/pph-unifikasi")
+  async pphUnifikasiReport(@Req() req: Request, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return pphUnifikasiReturn(db, ctx.companyId, month);
+  }
+
+  @Get("reports/pph-unifikasi.csv")
+  async pphUnifikasiReportCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("month") month?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await pphUnifikasiReturnCsv(db, ctx.companyId, month);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/pph-unifikasi-bupot")
+  async pphUnifikasiBupotReport(@Req() req: Request, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return pphUnifikasiBupot(db, ctx.companyId, month);
+  }
+
+  @Get("reports/pph-unifikasi-bupot.csv")
+  async pphUnifikasiBupotReportCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("month") month?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await pphUnifikasiBupotCsv(db, ctx.companyId, month);
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));
