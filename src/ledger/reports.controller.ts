@@ -29,6 +29,7 @@ import {
 import {
   apLedger,
   arLedger,
+  bankHistory,
   cashFlowMulti,
   downPaymentCard,
   equityChanges,
@@ -188,6 +189,7 @@ export class ReportsController {
     @Query("supplier") supplier?: string,
     @Query("kind") kind?: string,
     @Query("type") type?: string,
+    @Query("bankAccountId") bankAccountId?: string,
     @Query("branchId") branchId?: string,
     @Query("departmentId") departmentId?: string,
     @Query("projectId") projectId?: string,
@@ -203,6 +205,7 @@ export class ReportsController {
       supplier,
       kind,
       type,
+      bankAccountId,
       branchId,
       departmentId,
       projectId,
@@ -394,5 +397,16 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return periodComparison(db, ctx.companyId, from, to, compareFrom, compareTo);
+  }
+
+  @Get("reports/bank-history")
+  async bankHistory(
+    @Req() req: Request,
+    @Query("bankAccountId") bankAccountId?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return bankHistory(db, ctx.companyId, bankAccountId, from, to);
   }
 }

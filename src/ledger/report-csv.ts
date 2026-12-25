@@ -28,6 +28,7 @@ import {
 import {
   apLedger,
   arLedger,
+  bankHistory,
   cashFlowMulti,
   downPaymentCard,
   equityChanges,
@@ -68,6 +69,7 @@ export async function buildReportCsv(
     supplier?: string;
     kind?: string;
     type?: string;
+    bankAccountId?: string;
     branchId?: string;
     departmentId?: string;
     projectId?: string;
@@ -370,6 +372,14 @@ export async function buildReportCsv(
         filename: `project-profit-loss${suffix([from, to])}.csv`,
         header: ["Proyek", "Kontrak", "Pelanggan", "Mulai", "Selesai", "Pendapatan", "Beban", "Laba", "Margin (%)"],
         rows: r.rows.map((x) => [x.name, x.contractNo, x.customer, x.startDateDisplay, x.endDateDisplay, x.revenue, x.expense, x.profit, x.marginPct]),
+      };
+    }
+    case "bank-history": {
+      const r = await bankHistory(db, companyId, q.bankAccountId, q.from, q.to);
+      return {
+        filename: `bank-history${suffix([from, to])}.csv`,
+        header: ["Tanggal", "No Jurnal", "Sumber", "Rekening", "Keterangan", "Lawan", "Memo", "Masuk", "Keluar", "Saldo"],
+        rows: r.entries.map((x) => [x.date, x.journalNumber, x.source, x.bankName, x.description, x.memo, "", x.debit, x.credit, x.balance]),
       };
     }
     case "ar-ledger": {

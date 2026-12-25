@@ -1107,3 +1107,192 @@ export async function periodComparison(
     },
   };
 }
+
+/**
+ * F43: Histori Bank / Buku Bank — daftar mutasi per rekening bank (dari jurnal POSTED)
+ * dengan saldo awal, saldo berjalan, dan rekap per rekening.
+ * Default: from = 1970-01-01, to = hari ini (UTC).
+ */
+export async function bankHistory(
+  db: Queryable,
+  companyId: string,
+  bankAccountIdRaw?: string,
+  fromRaw?: string,
+  toRaw?: string,
+) {
+  const today = new Date().toISOString().slice(0, 10);
+  const from = fromRaw ? requireDate(fromRaw, "from") : "1970-01-01";
+  const to = toRaw ? requireDate(toRaw, "to") : today;
+  if (from > to) throw new LedgerError("from must be before or equal to to", 400);
+
+  const bankAccountId = (bankAccountIdRaw ?? "").trim();
+  const banksRes = await db.query<{
+    id: string;
+    name: string;
+    account_id: string;
+    code: string;
+    aname: string;
+  }>(
+    `SELECT ba.id, ba.name, ba.account_id, a.code, a.name AS aname
+       FROM bank_accounts ba JOIN accounts a ON a.id = ba.account_id
+      WHERE ba.company_id = $1 ORDER BY a.code, ba.name`,
+    [companyId],
+  );
+  const banks = bankAccountId
+    ? banksRes.rows.filter((b) => b.id === bankAccountId)
+    : banksRes.rows;
+  if (bankAccountId && !banks.length) throw new LedgerError("Bank account not found", 404);
+
+  const accountIds = [...new Set(banks.map((b) => b.account_id))];
+
+  interface EntryRow {
+    line_id: string;
+    journal_id: string;
+    number: string;
+    date: string;
+    source: string;
+    memo: string;
+    account_id: string;
+    debit: string;
+    credit: string;
+  }
+  interface CounterRow {
+    journal_id: string;
+    code: string;
+    name: string;
+  }
+
+  let openingByAccount = new Map<string, bigint>();
+  let lines: EntryRow[] = [];
+  let counterparts = new Map<string, string[]>();
+  if (accountIds.length) {
+    const op = await db.query<{ account_id: string; d: string; c: string }>(
+      `SELECT jl.account_id, COALESCE(SUM(jl.debit),0) AS d, COALESCE(SUM(jl.credit),0) AS c
+         FROM journal_lines jl JOIN journals j ON j.id = jl.journal_id AND j.status = 'POSTED'
+        WHERE jl.company_id = $1 AND jl.account_id = ANY($2::uuid[]) AND j.date < $3
+        GROUP BY jl.account_id`,
+      [companyId, accountIds, from],
+    );
+    openingByAccount = new Map(op.rows.map((r) => [r.account_id, dec(r.d) - dec(r.c)]));
+
+    const ln = await db.query<EntryRow>(
+      `SELECT jl.id AS line_id, j.id AS journal_id, j.number, j.date::text AS date,
+              j.source, j.memo, jl.account_id, jl.debit, jl.credit
+         FROM journal_lines jl JOIN journals j ON j.id = jl.journal_id
+        WHERE jl.company_id = $1 AND j.status = 'POSTED' AND jl.account_id = ANY($2::uuid[])
+          AND j.date >= $3 AND j.date <= $4
+        ORDER BY j.date, j.number, jl.id`,
+      [companyId, accountIds, from, to],
+    );
+    lines = ln.rows;
+    if (lines.length) {
+      const jids = [...new Set(lines.map((l) => l.journal_id))];
+      const cp = await db.query<CounterRow>(
+        `SELECT DISTINCT jl.journal_id, a.code, a.name
+           FROM journal_lines jl JOIN accounts a ON a.id = jl.account_id
+          WHERE jl.journal_id = ANY($1::uuid[]) AND NOT (jl.account_id = ANY($2::uuid[]))
+          ORDER BY jl.journal_id, a.code`,
+        [jids, accountIds],
+      );
+      counterparts = new Map();
+      for (const c of cp.rows) {
+        const list = counterparts.get(c.journal_id) ?? [];
+        list.push(`${c.code} ${c.name}`);
+        counterparts.set(c.journal_id, list);
+      }
+    }
+  }
+
+  const entries: {
+    bankAccountId: string;
+    bankName: string;
+    accountCode: string;
+    date: string;
+    journalNumber: string;
+    source: string;
+    memo: string;
+    description: string;
+    debit: string;
+    credit: string;
+    balance: string;
+  }[] = [];
+  const accounts: {
+    bankAccountId: string;
+    name: string;
+    accountCode: string;
+    accountName: string;
+    opening: string;
+    in: string;
+    out: string;
+    net: string;
+    closing: string;
+    entryCount: number;
+  }[] = [];
+
+  for (const b of banks) {
+    const opening = openingByAccount.get(b.account_id) ?? 0n;
+    let bal = opening;
+    let totalIn = 0n;
+    let totalOut = 0n;
+    let count = 0;
+    // ponytail: rekening berbagi satu akun GL → tiap rekening menampilkan mutasi akun tsb; pisah akun bila perlu mutasi terpisah
+    const bankLines = lines.filter((l) => l.account_id === b.account_id);
+    for (const l of bankLines) {
+      const d = dec(l.debit);
+      const c = dec(l.credit);
+      bal += d - c;
+      totalIn += d;
+      totalOut += c;
+      count += 1;
+      entries.push({
+        bankAccountId: b.id,
+        bankName: b.name,
+        accountCode: b.code,
+        date: l.date,
+        journalNumber: l.number,
+        source: l.source,
+        memo: l.memo,
+        description: (counterparts.get(l.journal_id) ?? []).join(", "),
+        debit: fmt(d),
+        credit: fmt(c),
+        balance: fmt(bal),
+      });
+    }
+    accounts.push({
+      bankAccountId: b.id,
+      name: b.name,
+      accountCode: b.code,
+      accountName: b.aname,
+      opening: fmt(opening),
+      in: fmt(totalIn),
+      out: fmt(totalOut),
+      net: fmt(totalIn - totalOut),
+      closing: fmt(bal),
+      entryCount: count,
+    });
+  }
+
+  let totOpening = 0n;
+  let totIn = 0n;
+  let totOut = 0n;
+  for (const b of banks) {
+    const opening = openingByAccount.get(b.account_id) ?? 0n;
+    totOpening += opening;
+    for (const l of lines.filter((x) => x.account_id === b.account_id)) {
+      totIn += dec(l.debit);
+      totOut += dec(l.credit);
+    }
+  }
+  return {
+    from,
+    to,
+    bankAccountId: bankAccountId || null,
+    opening: fmt(totOpening),
+    in: fmt(totIn),
+    out: fmt(totOut),
+    net: fmt(totIn - totOut),
+    closing: fmt(totOpening + totIn - totOut),
+    accounts,
+    entries,
+  };
+}

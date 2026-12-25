@@ -1366,6 +1366,8 @@
             <label>Pihak<input id="advParty" placeholder="Pelanggan/Pemasok" /></label>
             <label>Tipe<select id="advType"><option value="">Semua</option><option value="SALES">Penjualan</option><option value="PURCHASE">Pembelian</option></select></label>
             <label>Periode<select id="advGran"><option value="month">Bulan</option><option value="quarter">Kuartal</option><option value="year">Tahun</option></select></label>
+            <label>Rekening<select id="advBank"><option value="">Semua</option></select></label>
+            <button class="ghost" data-adv="bank-history">Histori Bank</button>
             <button class="ghost" data-adv="purchases-by-supplier">Pembelian per Pemasok</button>
             <button class="ghost" data-adv="gross-profit-by-category">Laba per Kategori</button>
             <button class="ghost" data-adv="profit-after-tax">Laba Setelah Pajak</button>
@@ -5123,6 +5125,16 @@
         } catch (e) { setMsg("clMsg", e.message, "err"); }
       };
 
+      async function loadAdvBanks() {
+        try {
+          const r = await api("/bank-accounts");
+          const el = $("advBank");
+          if (!el) return;
+          el.innerHTML = `<option value="">Semua</option>` + (r.data || []).map((b) => `<option value="${b.id}">${b.name}</option>`).join("");
+        } catch (e) { /* bank list optional */ }
+      }
+      loadAdvBanks();
+
       document.querySelectorAll("[data-adv]").forEach((b) => b.onclick = async () => {
         const name = b.dataset.adv;
         try {
@@ -5141,17 +5153,20 @@
             if ($("advFrom").value === "" && $("advTo").value === "") { q.delete("from"); q.delete("to"); }
           }
           if (name === "cash-flow-multi") q.set("granularity", $("advGran").value);
+          if (name === "bank-history" && $("advBank") && $("advBank").value) q.set("bankAccountId", $("advBank").value);
           if (name === "retained-earnings") {
             q.delete("from");
             q.set("asOf", $("advTo").value || new Date().toISOString().slice(0, 10));
           }
           const r = await api(`/reports/${name}${q.toString() ? `?${q}` : ""}`);
-          const rows = r.rows || [];
-          const metaKeys = ["rows","totals","from","to","dateFormat","lines","taxLines","openingBalance","customer","supplier","byCustomer","bySupplier","applications","refunds","kind","party","type","granularity","columns","compareFrom","compareTo","retainedEarnings","unclosedNetIncome","total"];
+          const rows = name === "bank-history" ? (r.entries || []) : (r.rows || []);
+          const metaKeys = ["rows","entries","accounts","rows","totals","from","to","dateFormat","lines","taxLines","openingBalance","customer","supplier","byCustomer","bySupplier","applications","refunds","kind","party","type","granularity","columns","compareFrom","compareTo","retainedEarnings","unclosedNetIncome","total"];
           const keys = rows.length ? Object.keys(rows[0]) : Object.keys(r).filter((k) => !metaKeys.includes(k));
           $("advHead").innerHTML = `<tr>${keys.map((k) => `<th>${k}</th>`).join("")}</tr>`;
           $("advBody").innerHTML = rows.map((x) => `<tr>${keys.map((k) => `<td>${x[k] === null || x[k] === undefined ? "" : x[k]}</td>`).join("")}</tr>`).join("");
-          const sum = r.totals || Object.fromEntries(keys.filter((k) => !rows.length).map((k) => [k, r[k]]));
+          const sum = name === "bank-history"
+            ? { from: r.from, to: r.to, opening: r.opening, in: r.in, out: r.out, net: r.net, closing: r.closing }
+            : (r.totals || Object.fromEntries(keys.filter((k) => !rows.length).map((k) => [k, r[k]])));
           $("advSummary").innerHTML = Object.entries(sum).map(([k, v]) => `${k}: <b>${v}</b>`).join(" · ");
           setMsg("advMsg", `${rows.length} baris`, "ok");
         } catch (e) { setMsg("advMsg", e.message, "err"); }
