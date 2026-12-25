@@ -18,6 +18,10 @@ interface SettingsRow {
   default_payment_term_days: number;
   negative_stock_allowed: boolean;
   quantity_decimals: number;
+  default_sales_account: string;
+  default_purchase_account: string;
+  sales_invoice_memo: string;
+  purchase_invoice_memo: string;
   updated_at: string | Date;
 }
 
@@ -36,6 +40,10 @@ export interface SettingsInput {
   defaultPaymentTermDays?: number | string;
   negativeStockAllowed?: boolean;
   quantityDecimals?: number | string;
+  defaultSalesAccount?: string;
+  defaultPurchaseAccount?: string;
+  salesInvoiceMemo?: string;
+  purchaseInvoiceMemo?: string;
 }
 
 async function ensureRow(db: Queryable, companyId: string): Promise<SettingsRow> {
@@ -46,7 +54,9 @@ async function ensureRow(db: Queryable, companyId: string): Promise<SettingsRow>
   const r = await db.query<SettingsRow>(
     `SELECT company_id, address, phone, email, npwp, fiscal_year_start_month, tax_enabled,
             tax_rate, invoice_footer, date_format, default_unit, default_brand,
-            default_payment_term_days, negative_stock_allowed, quantity_decimals, updated_at
+            default_payment_term_days, negative_stock_allowed, quantity_decimals,
+            default_sales_account, default_purchase_account, sales_invoice_memo, purchase_invoice_memo,
+            updated_at
        FROM company_settings WHERE company_id = $1`,
     [companyId],
   );
@@ -71,6 +81,10 @@ async function toJson(db: Queryable, companyId: string, row: SettingsRow) {
     defaultPaymentTermDays: Number(row.default_payment_term_days ?? 30),
     negativeStockAllowed: Boolean(row.negative_stock_allowed),
     quantityDecimals: Number(row.quantity_decimals ?? 4),
+    defaultSalesAccount: row.default_sales_account || "4100",
+    defaultPurchaseAccount: row.default_purchase_account || "1300",
+    salesInvoiceMemo: row.sales_invoice_memo ?? "",
+    purchaseInvoiceMemo: row.purchase_invoice_memo ?? "",
   };
 }
 
@@ -141,16 +155,35 @@ export async function updateSettings(
   const negativeStockAllowed =
     b.negativeStockAllowed === undefined ? Boolean(cur.negative_stock_allowed) : Boolean(b.negativeStockAllowed);
 
+  const defaultSalesAccount =
+    b.defaultSalesAccount === undefined ? cur.default_sales_account : String(b.defaultSalesAccount ?? "").trim();
+  if (!defaultSalesAccount) throw new LedgerError("defaultSalesAccount required", 400);
+  const defaultPurchaseAccount =
+    b.defaultPurchaseAccount === undefined ? cur.default_purchase_account : String(b.defaultPurchaseAccount ?? "").trim();
+  if (!defaultPurchaseAccount) throw new LedgerError("defaultPurchaseAccount required", 400);
+  for (const code of [defaultSalesAccount, defaultPurchaseAccount]) {
+    if (code === cur.default_sales_account || code === cur.default_purchase_account) continue;
+    const acc = await db.query(`SELECT 1 FROM accounts WHERE company_id = $1 AND code = $2`, [ctx.companyId, code]);
+    if (!acc.rows.length) throw new LedgerError(`Account code not found: ${code}`, 400);
+  }
+  const salesInvoiceMemo =
+    b.salesInvoiceMemo === undefined ? cur.sales_invoice_memo : String(b.salesInvoiceMemo ?? "");
+  const purchaseInvoiceMemo =
+    b.purchaseInvoiceMemo === undefined ? cur.purchase_invoice_memo : String(b.purchaseInvoiceMemo ?? "");
+
   await db.query(
     `UPDATE company_settings
         SET address = $1, phone = $2, email = $3, npwp = $4,
             fiscal_year_start_month = $5, tax_enabled = $6, tax_rate = $7,
             invoice_footer = $8, date_format = $9, updated_at = now(),
             default_unit = $10, default_brand = $11, default_payment_term_days = $12,
-            negative_stock_allowed = $13, quantity_decimals = $14
-      WHERE company_id = $15`,
+            negative_stock_allowed = $13, quantity_decimals = $14,
+            default_sales_account = $15, default_purchase_account = $16,
+            sales_invoice_memo = $17, purchase_invoice_memo = $18
+      WHERE company_id = $19`,
     [address, phone, email, npwp, fiscalYearStartMonth, taxEnabled, fmt(taxRate), invoiceFooter, dateFormat,
-     defaultUnit, defaultBrand, defaultPaymentTermDays, negativeStockAllowed, quantityDecimals, ctx.companyId],
+     defaultUnit, defaultBrand, defaultPaymentTermDays, negativeStockAllowed, quantityDecimals,
+     defaultSalesAccount, defaultPurchaseAccount, salesInvoiceMemo, purchaseInvoiceMemo, ctx.companyId],
   );
   await audit(db, {
     companyId: ctx.companyId,
@@ -158,7 +191,7 @@ export async function updateSettings(
     action: "UPDATE",
     entity: "company_settings",
     entityId: ctx.companyId,
-    detail: { fiscalYearStartMonth, taxEnabled, taxRate: fmt(taxRate), dateFormat, defaultUnit, defaultBrand, defaultPaymentTermDays, negativeStockAllowed, quantityDecimals },
+    detail: { fiscalYearStartMonth, taxEnabled, taxRate: fmt(taxRate), dateFormat, defaultUnit, defaultBrand, defaultPaymentTermDays, negativeStockAllowed, quantityDecimals, defaultSalesAccount, defaultPurchaseAccount, salesInvoiceMemo, purchaseInvoiceMemo },
   });
   return getSettings(db, ctx.companyId);
 }

@@ -1420,6 +1420,10 @@
             <label>Termin Bayar Default (hari)<input id="setDefaultTermDays" type="number" min="0" step="1" /></label>
             <label>Desimal Kuantitas<input id="setQtyDecimals" type="number" min="0" max="6" step="1" /></label>
             <label>Stok Negatif Diizinkan<input id="setNegStock" type="checkbox" /></label>
+            <label>Akun Default Penjualan<input id="setPrefSalesAcc" placeholder="4100" /></label>
+            <label>Akun Default Pembelian<input id="setPrefPurchaseAcc" placeholder="1300" /></label>
+            <label style="flex:1 1 40%">Catatan Default Faktur Penjualan<input id="setPrefSalesMemo" /></label>
+            <label style="flex:1 1 40%">Catatan Default Faktur Pembelian<input id="setPrefPurchaseMemo" /></label>
             <button id="setSave">Simpan</button>
           </div>
           <p id="setMsg" class="msg"></p>
@@ -5450,6 +5454,10 @@
           $("setDefaultTermDays").value = String(s.defaultPaymentTermDays ?? 30);
           $("setQtyDecimals").value = String(s.quantityDecimals ?? 4);
           $("setNegStock").checked = s.negativeStockAllowed !== false;
+          $("setPrefSalesAcc").value = s.defaultSalesAccount || "4100";
+          $("setPrefPurchaseAcc").value = s.defaultPurchaseAccount || "1300";
+          $("setPrefSalesMemo").value = s.salesInvoiceMemo || "";
+          $("setPrefPurchaseMemo").value = s.purchaseInvoiceMemo || "";
         } catch (e) { setMsg("setMsg", e.message, "err"); }
         await loadDeliveryTerms();
         await loadPrintTemplates();
@@ -5466,7 +5474,11 @@
             defaultUnit: $("setDefaultUnit").value, defaultBrand: $("setDefaultBrand").value,
             defaultPaymentTermDays: $("setDefaultTermDays").value,
             quantityDecimals: $("setQtyDecimals").value,
-            negativeStockAllowed: $("setNegStock").checked }) });
+            negativeStockAllowed: $("setNegStock").checked,
+            defaultSalesAccount: $("setPrefSalesAcc").value,
+            defaultPurchaseAccount: $("setPrefPurchaseAcc").value,
+            salesInvoiceMemo: $("setPrefSalesMemo").value,
+            purchaseInvoiceMemo: $("setPrefPurchaseMemo").value }) });
           setMsg("setMsg", "Pengaturan disimpan", "ok");
           await loadSettingsTab();
         } catch (e) { setMsg("setMsg", e.message, "err"); }

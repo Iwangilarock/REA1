@@ -32,6 +32,17 @@ function positive(v: unknown, label: string): bigint {
   return n;
 }
 
+async function salesPrefs(db: Queryable, companyId: string): Promise<{ salesAccount: string; salesMemo: string }> {
+  const r = await db.query<{ default_sales_account: string; sales_invoice_memo: string }>(
+    `SELECT default_sales_account, sales_invoice_memo FROM company_settings WHERE company_id = $1`,
+    [companyId],
+  );
+  return {
+    salesAccount: r.rows[0]?.default_sales_account || "4100",
+    salesMemo: r.rows[0]?.sales_invoice_memo ?? "",
+  };
+}
+
 async function accountIdByCode(db: Queryable, companyId: string, code: string): Promise<string> {
   const r = await db.query<{ id: string }>(
     `SELECT id FROM accounts WHERE company_id = $1 AND code = $2`,
@@ -484,7 +495,8 @@ export async function createDelivery(
 
   const number = await nextNumber(db, ctx.companyId, "DO", "deliveries");
   const accruedAccount = await accountIdByCode(db, ctx.companyId, "1190");
-  const revenueAccount = await accountIdByCode(db, ctx.companyId, "4100");
+  const salesPref = await salesPrefs(db, ctx.companyId);
+  const revenueAccount = await accountIdByCode(db, ctx.companyId, salesPref.salesAccount);
   const journalLines: { accountId: string; debit?: string; credit?: string }[] = [
     { accountId: accruedAccount, debit: fmt(total) },
     { accountId: revenueAccount, credit: fmt(total) },
@@ -772,7 +784,8 @@ export async function createSalesInvoice(
   }
   if (total + tax <= 0n) throw new LedgerError("Invoice total must be greater than 0", 400);
 
-  const revenueAccount = await accountIdByCode(db, ctx.companyId, "4100");
+  const salesPref = await salesPrefs(db, ctx.companyId);
+  const revenueAccount = await accountIdByCode(db, ctx.companyId, salesPref.salesAccount);
   const accruedAccount = await accountIdByCode(db, ctx.companyId, "1190");
   const vatAccount = await accountIdByCode(db, ctx.companyId, "2110");
   const arAccount = await accountIdByCode(db, ctx.companyId, "1200");
@@ -816,10 +829,11 @@ export async function createSalesInvoice(
   const journalLines = projectId ? baseLines.map((l) => ({ ...l, projectId })) : baseLines;
 
   const number = await nextNumber(db, ctx.companyId, "SI", "sales_invoices");
+  const memo = body.memo === undefined ? salesPref.salesMemo : body.memo;
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
     date: body.date,
-    memo: body.memo ?? `Faktur penjualan ${number}`,
+    memo: memo || `Faktur penjualan ${number}`,
     source: "SI",
     userId: ctx.userId,
     lines: journalLines,
@@ -834,7 +848,7 @@ export async function createSalesInvoice(
      VALUES ($1,$2,$3,$4,$5,$6,$7,'POSTED',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
     [
       id, ctx.companyId, number, body.date, customerName, contactId,
-      body.soId ?? null, fmt(tax), fmt(total), journal.id, body.memo ?? "",
+      body.soId ?? null, fmt(tax), fmt(total), journal.id, memo,
       due.dueDate, due.paymentTermId, projectId, deliveryTerm?.id ?? null, fob,
       fmt(discountAmount), salesperson?.id ?? null,
       salesCategoryId, fmt(voucherTotal),

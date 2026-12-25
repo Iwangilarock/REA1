@@ -28,6 +28,20 @@ function positive(v: unknown, label: string): bigint {
   return n;
 }
 
+async function purchasePrefs(
+  db: Queryable,
+  companyId: string,
+): Promise<{ purchaseAccount: string; purchaseMemo: string }> {
+  const r = await db.query<{ default_purchase_account: string; purchase_invoice_memo: string }>(
+    `SELECT default_purchase_account, purchase_invoice_memo FROM company_settings WHERE company_id = $1`,
+    [companyId],
+  );
+  return {
+    purchaseAccount: r.rows[0]?.default_purchase_account || "1300",
+    purchaseMemo: r.rows[0]?.purchase_invoice_memo ?? "",
+  };
+}
+
 async function accountIdByCode(db: Queryable, companyId: string, code: string): Promise<string> {
   const r = await db.query<{ id: string }>(
     `SELECT id FROM accounts WHERE company_id = $1 AND code = $2`,
@@ -369,7 +383,8 @@ export async function createGoodsReceipt(
   }
 
   const number = await nextNumber(db, ctx.companyId, "GR", "goods_receipts");
-  const invAccount = await accountIdByCode(db, ctx.companyId, "1300");
+  const purchasePref = await purchasePrefs(db, ctx.companyId);
+  const invAccount = await accountIdByCode(db, ctx.companyId, purchasePref.purchaseAccount);
   const accruedAccount = await accountIdByCode(db, ctx.companyId, "2150");
 
   const journal = await postJournal(db, {
@@ -615,8 +630,9 @@ export async function createPurchaseInvoice(
   }
   if (total + tax <= 0n) throw new LedgerError("Invoice total must be greater than 0", 400);
 
+  const purchasePref = await purchasePrefs(db, ctx.companyId);
   const accruedAccount = await accountIdByCode(db, ctx.companyId, "2150");
-  const inventoryAccount = await accountIdByCode(db, ctx.companyId, "1300");
+  const inventoryAccount = await accountIdByCode(db, ctx.companyId, purchasePref.purchaseAccount);
   const vatAccount = await accountIdByCode(db, ctx.companyId, "1150");
   const apAccount = await accountIdByCode(db, ctx.companyId, "2100");
   const roundingAccount = await accountIdByCode(db, ctx.companyId, "6900");
@@ -649,10 +665,11 @@ export async function createPurchaseInvoice(
   journalLines.push({ accountId: apAccount, credit: fmt(total + tax) });
 
   const number = await nextNumber(db, ctx.companyId, "PI", "purchase_invoices");
+  const memo = body.memo === undefined ? purchasePref.purchaseMemo : body.memo;
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
     date: body.date,
-    memo: body.memo ?? `Tagihan pembelian ${number}`,
+    memo: memo || `Tagihan pembelian ${number}`,
     source: "PI",
     userId: ctx.userId,
     lines: journalLines,
@@ -666,7 +683,7 @@ export async function createPurchaseInvoice(
      VALUES ($1,$2,$3,$4,$5,$6,$7,'POSTED',$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
     [
       id, ctx.companyId, number, body.date, supplierName, contactId,
-      body.poId ?? null, fmt(tax), fmt(total), journal.id, body.memo ?? "",
+      body.poId ?? null, fmt(tax), fmt(total), journal.id, memo,
       due.dueDate, due.paymentTermId,
       JSON.stringify(extraCosts.map((c) => ({ name: c.name, amount: fmt(c.amount) }))),
       fmt(extraTotal), fmt(rounding),
