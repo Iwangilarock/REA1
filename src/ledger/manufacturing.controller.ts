@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query, Req } from "@nestjs/common";
+import { Body, Controller, Get, Param, Post, Put, Query, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
@@ -11,6 +11,7 @@ import {
   createFinishedGoodsReceipt,
   createManufacturingOrder,
   createMaterialIssue,
+  createSubcontractCost,
   createWorkOrder,
   getBom,
   getManufacturingOrder,
@@ -22,10 +23,15 @@ import {
   listMaterialIssues,
   listManufacturingOrders,
   listWorkOrders,
+  materialFulfillment,
+  productionScheduleReport,
+  productionVarianceReport,
+  setBomStandardCost,
   voidCostAllocation,
   voidFinishedGoodsReceipt,
   voidManufacturingOrder,
   voidMaterialIssue,
+  workOrderMonitorReport,
 } from "./manufacturing.service.js";
 
 async function ctxOf(req: Request) {
@@ -61,6 +67,18 @@ export class ManufacturingController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "manufacturing");
     return getBom(db, ctx.companyId, id);
+  }
+
+  @Put("boms/:id/standard-cost")
+  async setBomStandardCost(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() body: { standardCost: string | number },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
+    requireWrite(ctx);
+    return setBomStandardCost(db, ctx, id, body);
   }
 
   // ------------------------------------------------------------------ MO
@@ -111,7 +129,7 @@ export class ManufacturingController {
   @Post("work-orders")
   async createWorkOrder(
     @Req() req: Request,
-    @Body() body: { moId: string; date: string; qty: string | number; memo?: string },
+    @Body() body: { moId: string; date: string; qty: string | number; dueDate?: string; memo?: string },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "manufacturing");
@@ -144,6 +162,13 @@ export class ManufacturingController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "manufacturing");
     return getWorkOrderHistory(db, ctx.companyId, id);
+  }
+
+  @Get("work-orders/:id/material-fulfillment")
+  async materialFulfillment(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
+    return materialFulfillment(db, ctx.companyId, id);
   }
 
   @Post("work-orders/:id/close")
@@ -204,10 +229,36 @@ export class ManufacturingController {
   }
 
   @Get("cost-allocations")
-  async listCostAllocations(@Req() req: Request) {
+  async listCostAllocations(@Req() req: Request, @Query("kind") kind?: string) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "manufacturing");
-    return listCostAllocations(db, ctx.companyId);
+    return listCostAllocations(db, ctx.companyId, { kind });
+  }
+
+  @Post("subcontract-costs")
+  async createSubcontractCost(
+    @Req() req: Request,
+    @Body()
+    body: {
+      woId: string;
+      date: string;
+      amount: string | number;
+      vendorName: string;
+      creditAccountId?: string;
+      memo?: string;
+    },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
+    requireWrite(ctx);
+    return createSubcontractCost(db, ctx, body);
+  }
+
+  @Get("subcontract-costs")
+  async listSubcontractCosts(@Req() req: Request) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
+    return listCostAllocations(db, ctx.companyId, { kind: "SUBCON" });
   }
 
   @Post("cost-allocations/:id/void")
@@ -244,5 +295,40 @@ export class ManufacturingController {
     await requireModulePermission(db, ctx, "manufacturing");
     requireWrite(ctx);
     return voidFinishedGoodsReceipt(db, ctx, id);
+  }
+
+  // ------------------------------------------------------------ F31 reports
+
+  @Get("reports/production-variance")
+  async productionVariance(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
+    return productionVarianceReport(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/production-schedule")
+  async productionSchedule(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
+    return productionScheduleReport(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/work-order-monitor")
+  async workOrderMonitor(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
+    return workOrderMonitorReport(db, ctx.companyId, from, to);
   }
 }

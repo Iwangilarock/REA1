@@ -114,7 +114,7 @@ export async function createBom(
 
 export async function listBoms(db: Queryable, companyId: string) {
   const r = await db.query(
-    `SELECT b.id, b.number, b.item_id, i.code AS item_code, i.name AS item_name, b.qty, b.is_active, b.created_at
+    `SELECT b.id, b.number, b.item_id, i.code AS item_code, i.name AS item_name, b.qty, b.is_active, b.standard_cost, b.created_at
        FROM boms b JOIN items i ON i.id = b.item_id
       WHERE b.company_id = $1 ORDER BY b.number DESC`,
     [companyId],
@@ -124,7 +124,7 @@ export async function listBoms(db: Queryable, companyId: string) {
 
 export async function getBom(db: Queryable, companyId: string, id: string) {
   const r = await db.query<Record<string, unknown>>(
-    `SELECT b.id, b.number, b.item_id, i.code AS item_code, i.name AS item_name, b.qty, b.is_active, b.created_at
+    `SELECT b.id, b.number, b.item_id, i.code AS item_code, i.name AS item_name, b.qty, b.is_active, b.standard_cost, b.created_at
        FROM boms b JOIN items i ON i.id = b.item_id
       WHERE b.id = $1 AND b.company_id = $2`,
     [id, companyId],
@@ -268,9 +268,9 @@ async function getWoRow(db: Queryable, companyId: string, id: string) {
   const r = await db.query<{
     id: string; number: string; mo_id: string; item_id: string; qty: string; date: string;
     status: string; received_qty: string; variance_amount: string | null; closed_at: string | null;
-    memo: string; created_at: string;
+    due_date: string | null; memo: string; created_at: string;
   }>(
-    `SELECT id, number, mo_id, item_id, qty, date, status, received_qty, variance_amount, closed_at, memo, created_at
+    `SELECT id, number, mo_id, item_id, qty, date, status, received_qty, variance_amount, closed_at, due_date, memo, created_at
        FROM work_orders WHERE id = $1 AND company_id = $2`,
     [id, companyId],
   );
@@ -282,10 +282,11 @@ async function getWoRow(db: Queryable, companyId: string, id: string) {
 export async function createWorkOrder(
   db: Queryable,
   ctx: { companyId: string; userId: string },
-  body: { moId?: string; date?: string; qty?: string | number; memo?: string },
+  body: { moId?: string; date?: string; qty?: string | number; dueDate?: string; memo?: string },
 ) {
   if (!body?.moId || !body?.date) throw new LedgerError("moId and date required", 400);
   const qty = positive(body.qty, "qty");
+  const dueDate = body.dueDate ? optDate(body.dueDate) : undefined;
   const mo = await getMoRow(db, ctx.companyId, body.moId);
   if (mo.status !== "CONFIRMED") throw new LedgerError("Manufacturing order must be CONFIRMED", 400);
   const used = await db.query<{ qty: string }>(
@@ -298,9 +299,9 @@ export async function createWorkOrder(
   const number = await nextNumber(db, ctx.companyId, "WO", "work_orders");
   const id = randomUUID();
   await db.query(
-    `INSERT INTO work_orders (id, company_id, number, mo_id, item_id, qty, date, status, memo)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,'OPEN',$8)`,
-    [id, ctx.companyId, number, mo.id, mo.item_id, fmt(qty), body.date, body.memo ?? ""],
+    `INSERT INTO work_orders (id, company_id, number, mo_id, item_id, qty, date, status, due_date, memo)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,'OPEN',$8,$9)`,
+    [id, ctx.companyId, number, mo.id, mo.item_id, fmt(qty), body.date, dueDate ?? null, body.memo ?? ""],
   );
   await audit(db, {
     companyId: ctx.companyId,
@@ -310,7 +311,7 @@ export async function createWorkOrder(
     entityId: id,
     detail: { number },
   });
-  return { id, number, moId: mo.id, itemId: mo.item_id, qty: fmt(qty), date: body.date, status: "OPEN", received_qty: "0.0000", memo: body.memo ?? "" };
+  return { id, number, moId: mo.id, itemId: mo.item_id, qty: fmt(qty), date: body.date, dueDate: dueDate ?? null, status: "OPEN", received_qty: "0.0000", memo: body.memo ?? "" };
 }
 
 function optDate(v: string | undefined): string | undefined {
@@ -338,7 +339,7 @@ export async function listWorkOrders(
   if (to) { params.push(to); where.push(`wo.date <= $${params.length}`); }
   const r = await db.query(
     `SELECT wo.id, wo.number, wo.mo_id, mo.number AS mo_number, wo.item_id, i.code AS item_code,
-            i.name AS item_name, wo.qty, wo.date, wo.status, wo.received_qty, wo.variance_amount,
+            i.name AS item_name, wo.qty, wo.date, wo.due_date, wo.status, wo.received_qty, wo.variance_amount,
             wo.closed_at, wo.memo, wo.created_at
        FROM work_orders wo
        JOIN manufacturing_orders mo ON mo.id = wo.mo_id
@@ -561,6 +562,20 @@ export async function listMaterialIssues(db: Queryable, companyId: string) {
 
 // --------------------------------------------- Cost allocation (CDT)
 
+async function resolveCostCreditAccount(db: Queryable, companyId: string, creditAccountId?: string): Promise<string> {
+  if (creditAccountId) {
+    const acc = await db.query<{ id: string; is_active: boolean }>(
+      `SELECT id, is_active FROM accounts WHERE id = $1 AND company_id = $2`,
+      [creditAccountId, companyId],
+    );
+    if (!acc.rows.length || !acc.rows[0].is_active) {
+      throw new LedgerError("Credit account not found or inactive", 400);
+    }
+    return acc.rows[0].id;
+  }
+  return accountIdByCode(db, companyId, "5210");
+}
+
 export async function createCostAllocation(
   db: Queryable,
   ctx: { companyId: string; userId: string },
@@ -570,19 +585,7 @@ export async function createCostAllocation(
   const amount = positive(body.amount, "amount");
   const wo = await getWoRow(db, ctx.companyId, body.woId);
   if (wo.status !== "OPEN") throw new LedgerError("Work order must be OPEN", 400);
-  let creditAccountId: string;
-  if (body.creditAccountId) {
-    const acc = await db.query<{ id: string; is_active: boolean }>(
-      `SELECT id, is_active FROM accounts WHERE id = $1 AND company_id = $2`,
-      [body.creditAccountId, ctx.companyId],
-    );
-    if (!acc.rows.length || !acc.rows[0].is_active) {
-      throw new LedgerError("Credit account not found or inactive", 400);
-    }
-    creditAccountId = acc.rows[0].id;
-  } else {
-    creditAccountId = await accountIdByCode(db, ctx.companyId, "5210");
-  }
+  const creditAccountId = await resolveCostCreditAccount(db, ctx.companyId, body.creditAccountId);
   const number = await nextNumber(db, ctx.companyId, "CDT", "cost_allocations");
   const id = randomUUID();
   await db.query(
@@ -624,16 +627,27 @@ export async function createCostAllocation(
   };
 }
 
-export async function listCostAllocations(db: Queryable, companyId: string) {
+export async function listCostAllocations(
+  db: Queryable,
+  companyId: string,
+  filters: { kind?: string } = {},
+) {
+  const params: unknown[] = [companyId];
+  const where = ["ca.company_id = $1"];
+  if (filters.kind) {
+    if (filters.kind !== "OVERHEAD" && filters.kind !== "SUBCON") throw new LedgerError("Invalid kind", 400);
+    params.push(filters.kind);
+    where.push(`ca.kind = $${params.length}`);
+  }
   const r = await db.query(
-    `SELECT ca.id, ca.number, ca.wo_id, wo.number AS wo_number, ca.date, ca.amount,
+    `SELECT ca.id, ca.number, ca.wo_id, wo.number AS wo_number, ca.date, ca.amount, ca.kind, ca.vendor_name,
             ca.credit_account_id, a.code AS credit_account_code, a.name AS credit_account_name,
             ca.status, ca.memo, ca.created_at
        FROM cost_allocations ca
        JOIN work_orders wo ON wo.id = ca.wo_id
        JOIN accounts a ON a.id = ca.credit_account_id
-      WHERE ca.company_id = $1 ORDER BY ca.date DESC, ca.number DESC`,
-    [companyId],
+      WHERE ${where.join(" AND ")} ORDER BY ca.date DESC, ca.number DESC`,
+    params,
   );
   return { data: r.rows };
 }
@@ -641,13 +655,17 @@ export async function listCostAllocations(db: Queryable, companyId: string) {
 // ----------------------------------- Finished goods receipt (FGS)
 
 async function standardUnitCost(db: Queryable, companyId: string, woId: string): Promise<bigint> {
-  const mo = await db.query<{ bom_id: string }>(
-    `SELECT mo.bom_id FROM work_orders wo JOIN manufacturing_orders mo ON mo.id = wo.mo_id
+  const mo = await db.query<{ bom_id: string; standard_cost: string | null }>(
+    `SELECT mo.bom_id, b.standard_cost FROM work_orders wo
+       JOIN manufacturing_orders mo ON mo.id = wo.mo_id
+       JOIN boms b ON b.id = mo.bom_id
       WHERE wo.id = $1 AND wo.company_id = $2`,
     [woId, companyId],
   );
   const bomId = mo.rows[0]?.bom_id;
   if (!bomId) throw new LedgerError("BOM not found for work order", 404);
+  const explicit = mo.rows[0]?.standard_cost;
+  if (explicit !== null && explicit !== undefined) return dec(explicit);
   const bom = await db.query<{ qty: string }>(
     `SELECT qty FROM boms WHERE id = $1 AND company_id = $2`,
     [bomId, companyId],
@@ -997,4 +1015,371 @@ export async function voidFinishedGoodsReceipt(
     detail: { number: fg.number, reversal: reversalNumber },
   });
   return { id, number: fg.number, status: "VOID", reversalNumber };
+}
+
+
+// ------------------------------------------------ F31: standard cost, subkon, laporan
+
+export async function setBomStandardCost(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+  body: { standardCost?: string | number },
+) {
+  if (body?.standardCost === undefined || body?.standardCost === null || body?.standardCost === "") {
+    throw new LedgerError("standardCost required", 400);
+  }
+  const cost = dec(body.standardCost);
+  if (cost < 0n) throw new LedgerError("standardCost cannot be negative", 400);
+  const bom = await db.query<{ id: string; number: string }>(
+    `SELECT id, number FROM boms WHERE id = $1 AND company_id = $2`,
+    [id, ctx.companyId],
+  );
+  if (!bom.rows.length) throw new LedgerError("BOM not found", 404);
+  await db.query(`UPDATE boms SET standard_cost = $1 WHERE id = $2 AND company_id = $3`, [
+    fmt(cost),
+    id,
+    ctx.companyId,
+  ]);
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "UPDATE",
+    entity: "bom",
+    entityId: id,
+    detail: { number: bom.rows[0].number, standardCost: fmt(cost) },
+  });
+  return { id, number: bom.rows[0].number, standardCost: fmt(cost) };
+}
+
+export async function createSubcontractCost(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  body: {
+    woId?: string;
+    date?: string;
+    amount?: string | number;
+    vendorName?: string;
+    creditAccountId?: string;
+    memo?: string;
+  },
+) {
+  if (!body?.woId || !body?.date) throw new LedgerError("woId and date required", 400);
+  const amount = positive(body.amount, "amount");
+  const vendorName = (body.vendorName ?? "").trim();
+  if (!vendorName) throw new LedgerError("vendorName required", 400);
+  const wo = await getWoRow(db, ctx.companyId, body.woId);
+  if (wo.status !== "OPEN") throw new LedgerError("Work order must be OPEN", 400);
+  const creditAccountId = await resolveCostCreditAccount(db, ctx.companyId, body.creditAccountId);
+  const number = await nextNumber(db, ctx.companyId, "SUB", "cost_allocations");
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO cost_allocations (id, company_id, number, wo_id, date, amount, credit_account_id, status, kind, vendor_name, memo)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,'POSTED','SUBCON',$8,$9)`,
+    [id, ctx.companyId, number, wo.id, body.date, fmt(amount), creditAccountId, vendorName, body.memo ?? ""],
+  );
+  const wipAccount = await accountIdByCode(db, ctx.companyId, "1350");
+  const journal = await postJournal(db, {
+    companyId: ctx.companyId,
+    date: body.date,
+    memo: body.memo || `Subkon biaya produksi ${number}`,
+    source: number,
+    userId: ctx.userId,
+    lines: [
+      { accountId: wipAccount, debit: fmt(amount) },
+      { accountId: creditAccountId, credit: fmt(amount) },
+    ],
+  });
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "POST",
+    entity: "subcontract_cost",
+    entityId: id,
+    detail: { number, amount: fmt(amount), vendorName, journal: journal.number },
+  });
+  return {
+    id,
+    number,
+    woId: wo.id,
+    date: body.date,
+    amount: fmt(amount),
+    vendorName,
+    kind: "SUBCON",
+    creditAccountId,
+    status: "POSTED",
+    journalId: journal.id,
+    journalNumber: journal.number,
+    memo: body.memo ?? "",
+  };
+}
+
+export async function productionVarianceReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const params: unknown[] = [companyId];
+  const where = ["wo.company_id = $1", "wo.status <> 'VOID'"];
+  if (from) { params.push(from); where.push(`wo.date >= $${params.length}`); }
+  if (to) { params.push(to); where.push(`wo.date <= $${params.length}`); }
+  const r = await db.query<{
+    id: string; number: string; date: string; status: string; item_code: string; item_name: string;
+    qty: string; received_qty: string; material_cost: string; allocated_cost: string;
+  }>(
+    `SELECT wo.id, wo.number, wo.date::text AS date, wo.status, i.code AS item_code, i.name AS item_name,
+            wo.qty, wo.received_qty,
+            COALESCE((SELECT SUM(mi.total_cost) FROM material_issues mi
+                       WHERE mi.company_id = wo.company_id AND mi.wo_id = wo.id AND mi.status = 'POSTED'), 0) AS material_cost,
+            COALESCE((SELECT SUM(ca.amount) FROM cost_allocations ca
+                       WHERE ca.company_id = wo.company_id AND ca.wo_id = wo.id AND ca.status = 'POSTED'), 0) AS allocated_cost
+       FROM work_orders wo
+       JOIN items i ON i.id = wo.item_id
+      WHERE ${where.join(" AND ")}
+      ORDER BY wo.date, wo.number`,
+    params,
+  );
+  let tActual = 0n, tStandard = 0n, tVariance = 0n, tQty = 0n;
+  const rows: Record<string, unknown>[] = [];
+  for (const row of r.rows) {
+    const receivedQty = dec(row.received_qty);
+    const actualCost = dec(row.material_cost) + dec(row.allocated_cost);
+    const standardUnit = await standardUnitCost(db, companyId, row.id);
+    const standardCost = mulAmount(receivedQty, standardUnit);
+    const variance = actualCost - standardCost;
+    tActual += actualCost;
+    tStandard += standardCost;
+    tVariance += variance;
+    tQty += receivedQty;
+    rows.push({
+      woId: row.id,
+      number: row.number,
+      date: row.date,
+      status: row.status,
+      itemCode: row.item_code,
+      itemName: row.item_name,
+      qty: fmt(dec(row.qty)),
+      receivedQty: fmt(receivedQty),
+      actualCost: fmt(actualCost),
+      standardUnitCost: fmt(standardUnit),
+      standardCost: fmt(standardCost),
+      variance: fmt(variance),
+      variancePerUnit: fmt(receivedQty > 0n ? divAmount(variance, receivedQty) : 0n),
+      result: variance > 0n ? "UNFAVORABLE" : variance < 0n ? "FAVORABLE" : "NONE",
+    });
+  }
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    rows,
+    totals: {
+      receivedQty: fmt(tQty),
+      actualCost: fmt(tActual),
+      standardCost: fmt(tStandard),
+      variance: fmt(tVariance),
+      result: tVariance > 0n ? "UNFAVORABLE" : tVariance < 0n ? "FAVORABLE" : "NONE",
+    },
+  };
+}
+
+export async function productionScheduleReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const today = new Date().toISOString().slice(0, 10);
+  const params: unknown[] = [companyId];
+  const where = ["wo.company_id = $1", "wo.status <> 'VOID'"];
+  if (from) { params.push(from); where.push(`wo.date >= $${params.length}`); }
+  if (to) { params.push(to); where.push(`wo.date <= $${params.length}`); }
+  const r = await db.query<{
+    id: string; number: string; mo_number: string; date: string; due_date: string | null; status: string;
+    item_code: string; item_name: string; qty: string; received_qty: string;
+  }>(
+    `SELECT wo.id, wo.number, mo.number AS mo_number, wo.date::text AS date, wo.due_date::text AS due_date,
+            wo.status, i.code AS item_code, i.name AS item_name, wo.qty, wo.received_qty
+       FROM work_orders wo
+       JOIN manufacturing_orders mo ON mo.id = wo.mo_id
+       JOIN items i ON i.id = wo.item_id
+      WHERE ${where.join(" AND ")}
+      ORDER BY COALESCE(wo.due_date, wo.date), wo.number`,
+    params,
+  );
+  let tPlanned = 0n, tReceived = 0n;
+  const rows = r.rows.map((row) => {
+    const qty = dec(row.qty);
+    const received = dec(row.received_qty);
+    const effectiveDue = row.due_date ?? row.date;
+    tPlanned += qty;
+    tReceived += received;
+    return {
+      woId: row.id,
+      number: row.number,
+      moNumber: row.mo_number,
+      date: row.date,
+      dueDate: row.due_date,
+      effectiveDue,
+      status: row.status,
+      itemCode: row.item_code,
+      itemName: row.item_name,
+      qty: fmt(qty),
+      receivedQty: fmt(received),
+      remainingQty: fmt(qty - received),
+      progressPct: fmt(divAmount(received * 100n, qty)),
+      overdue: row.status === "OPEN" && effectiveDue < today,
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    today,
+    rows,
+    totals: { plannedQty: fmt(tPlanned), receivedQty: fmt(tReceived), remainingQty: fmt(tPlanned - tReceived) },
+  };
+}
+
+export async function materialFulfillment(db: Queryable, companyId: string, woId: string) {
+  const wo = await getWoRow(db, companyId, woId);
+  const bom = await db.query<{ bom_id: string; bom_qty: string }>(
+    `SELECT mo.bom_id, b.qty AS bom_qty FROM work_orders wo
+       JOIN manufacturing_orders mo ON mo.id = wo.mo_id
+       JOIN boms b ON b.id = mo.bom_id
+      WHERE wo.id = $1 AND wo.company_id = $2`,
+    [woId, companyId],
+  );
+  if (!bom.rows.length) throw new LedgerError("BOM not found for work order", 404);
+  const bomQty = dec(bom.rows[0].bom_qty);
+  const lines = await db.query<{ item_id: string; code: string; name: string; qty: string }>(
+    `SELECT bl.item_id, i.code, i.name, bl.qty FROM bom_lines bl
+       JOIN items i ON i.id = bl.item_id
+      WHERE bl.bom_id = $1 AND bl.company_id = $2 ORDER BY i.code`,
+    [bom.rows[0].bom_id, companyId],
+  );
+  let totalEstimated = 0n;
+  let shortageCount = 0;
+  const rows: Record<string, unknown>[] = [];
+  for (const l of lines.rows) {
+    const required = mulAmount(divAmount(dec(l.qty), bomQty), dec(wo.qty));
+    const stock = await db.query<{ qty: string }>(
+      `SELECT COALESCE(SUM(CASE WHEN type = 'OUT' THEN -qty ELSE qty END),0) AS qty
+         FROM item_movements WHERE company_id = $1 AND item_id = $2`,
+      [companyId, l.item_id],
+    );
+    const issued = await db.query<{ qty: string }>(
+      `SELECT COALESCE(SUM(mil.qty),0) AS qty FROM material_issue_lines mil
+         JOIN material_issues mi ON mi.id = mil.issue_id
+        WHERE mil.company_id = $1 AND mi.wo_id = $2 AND mi.status = 'POSTED' AND mil.item_id = $3`,
+      [companyId, woId, l.item_id],
+    );
+    const stockQty = dec(stock.rows[0]?.qty ?? "0");
+    const issuedQty = dec(issued.rows[0]?.qty ?? "0");
+    const unitCost = await itemAverage(db, companyId, l.item_id);
+    const shortage = stockQty < required ? required - stockQty : 0n;
+    const estimatedCost = mulAmount(required, unitCost);
+    totalEstimated += estimatedCost;
+    if (shortage > 0n) shortageCount++;
+    rows.push({
+      itemId: l.item_id,
+      code: l.code,
+      name: l.name,
+      requiredQty: fmt(required),
+      stockQty: fmt(stockQty),
+      issuedQty: fmt(issuedQty),
+      shortageQty: fmt(shortage),
+      unitCost: fmt(unitCost),
+      estimatedCost: fmt(estimatedCost),
+      sufficient: shortage === 0n,
+    });
+  }
+  return {
+    woId: wo.id,
+    number: wo.number,
+    itemId: wo.item_id,
+    qty: fmt(dec(wo.qty)),
+    dueDate: wo.due_date,
+    rows,
+    totals: { estimatedCost: fmt(totalEstimated), shortageCount, allSufficient: shortageCount === 0 },
+  };
+}
+
+export async function workOrderMonitorReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const today = new Date().toISOString().slice(0, 10);
+  const params: unknown[] = [companyId];
+  const where = ["wo.company_id = $1", "wo.status <> 'VOID'"];
+  if (from) { params.push(from); where.push(`wo.date >= $${params.length}`); }
+  if (to) { params.push(to); where.push(`wo.date <= $${params.length}`); }
+  const r = await db.query<{
+    id: string; number: string; date: string; due_date: string | null; status: string;
+    item_code: string; item_name: string; qty: string; received_qty: string;
+    material_cost: string; allocated_cost: string; fg_amount: string;
+  }>(
+    `SELECT wo.id, wo.number, wo.date::text AS date, wo.due_date::text AS due_date, wo.status,
+            i.code AS item_code, i.name AS item_name, wo.qty, wo.received_qty,
+            COALESCE((SELECT SUM(mi.total_cost) FROM material_issues mi
+                       WHERE mi.company_id = wo.company_id AND mi.wo_id = wo.id AND mi.status = 'POSTED'), 0) AS material_cost,
+            COALESCE((SELECT SUM(ca.amount) FROM cost_allocations ca
+                       WHERE ca.company_id = wo.company_id AND ca.wo_id = wo.id AND ca.status = 'POSTED'), 0) AS allocated_cost,
+            COALESCE((SELECT SUM(fg.amount) FROM finished_goods_receipts fg
+                       WHERE fg.company_id = wo.company_id AND fg.wo_id = wo.id AND fg.status = 'POSTED'), 0) AS fg_amount
+       FROM work_orders wo
+       JOIN items i ON i.id = wo.item_id
+      WHERE ${where.join(" AND ")}
+      ORDER BY COALESCE(wo.due_date, wo.date), wo.number`,
+    params,
+  );
+  let openCount = 0, closedCount = 0, overdueCount = 0, tOpenQty = 0n, tWip = 0n;
+  const rows = r.rows.map((row) => {
+    const qty = dec(row.qty);
+    const received = dec(row.received_qty);
+    const wip = dec(row.material_cost) + dec(row.allocated_cost) - dec(row.fg_amount);
+    const effectiveDue = row.due_date ?? row.date;
+    const overdue = row.status === "OPEN" && effectiveDue < today;
+    if (row.status === "OPEN") { openCount++; tOpenQty += qty - received; tWip += wip; }
+    if (row.status === "CLOSED") closedCount++;
+    if (overdue) overdueCount++;
+    return {
+      woId: row.id,
+      number: row.number,
+      date: row.date,
+      dueDate: row.due_date,
+      status: row.status,
+      itemCode: row.item_code,
+      itemName: row.item_name,
+      qty: fmt(qty),
+      receivedQty: fmt(received),
+      remainingQty: fmt(qty - received),
+      progressPct: fmt(divAmount(received * 100n, qty)),
+      materialCost: fmt(dec(row.material_cost)),
+      allocatedCost: fmt(dec(row.allocated_cost)),
+      finishedGoodsAmount: fmt(dec(row.fg_amount)),
+      wipCost: fmt(wip),
+      overdue,
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    today,
+    rows,
+    summary: {
+      openCount,
+      closedCount,
+      overdueCount,
+      openRemainingQty: fmt(tOpenQty),
+      openWipCost: fmt(tWip),
+    },
+  };
 }
