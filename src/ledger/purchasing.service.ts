@@ -537,7 +537,19 @@ async function returnsAndAppliedForInvoice(
       WHERE company_id = $1 AND kind = 'PURCHASE' AND invoice_id = $2 AND status = 'POSTED'`,
     [companyId, invoiceId],
   );
-  return dec(ret.rows[0]?.total ?? "0") + dec(app.rows[0]?.amount ?? "0") + dec(retApp.rows[0]?.amount ?? "0");
+  const tp = await db.query<{ amount: string }>(
+    `SELECT COALESCE(SUM(amount),0) AS amount FROM third_party_payments
+      WHERE company_id = $1 AND purchase_invoice_id = $2 AND status = 'POSTED'`,
+    [companyId, invoiceId],
+  );
+  const claim = await db.query<{ amount: string }>(
+    `SELECT COALESCE(SUM(amount),0) AS amount FROM supplier_claims
+      WHERE company_id = $1 AND purchase_invoice_id = $2 AND status = 'POSTED'
+        AND settlement = 'AP_REDUCTION'`,
+    [companyId, invoiceId],
+  );
+  return dec(ret.rows[0]?.total ?? "0") + dec(app.rows[0]?.amount ?? "0") + dec(retApp.rows[0]?.amount ?? "0")
+    + dec(tp.rows[0]?.amount ?? "0") + dec(claim.rows[0]?.amount ?? "0");
 }
 
 async function getInvoiceRow(db: Queryable, companyId: string, id: string) {

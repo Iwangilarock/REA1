@@ -333,6 +333,84 @@
             <tbody id="ppBody"></tbody>
           </table>
 
+          <h3 style="font-size:14px;color:var(--mut)">Perintah Pembayaran, Transfer Pemasok, Klaim &amp; PPN Impor</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Tanggal<input id="pePoDate" type="date" /></label>
+            <label>Supplier<input id="pePoSupplier" placeholder="Nama supplier" /></label>
+            <label>Tagihan<select id="pePoInvoice"></select></label>
+            <label>Jumlah<input id="pePoAmount" type="number" step="0.01" /></label>
+            <label>Memo<input id="pePoMemo" placeholder="Memo" /></label>
+            <button id="pePoCreate">Buat Perintah</button>
+          </div>
+          <p id="pePoMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Nomor</th><th>Tanggal</th><th>Supplier</th><th class="num">Total</th><th>Status</th><th></th></tr></thead>
+            <tbody id="pePoBody"></tbody>
+          </table>
+
+          <div class="row" style="margin-bottom:8px;margin-top:12px">
+            <label>Perintah (APPROVED)<select id="peTrPo"></select></label>
+            <label>Tagihan (langsung)<select id="peTrInvoice"></select></label>
+            <label>Kas/Bank<select id="peTrBank"></select></label>
+            <label>Tanggal<input id="peTrDate" type="date" /></label>
+            <label>Jumlah<input id="peTrAmount" type="number" step="0.01" /></label>
+            <label>Referensi<input id="peTrRef" placeholder="No. transfer" /></label>
+            <button id="peTrCreate">Transfer Pemasok</button>
+          </div>
+          <p id="peTrMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Nomor</th><th>Tanggal</th><th>Tagihan</th><th>Kas/Bank</th><th class="num">Jumlah</th><th>Referensi</th><th>Status</th></tr></thead>
+            <tbody id="peTrBody"></tbody>
+          </table>
+
+          <div class="row" style="margin-bottom:8px;margin-top:12px">
+            <label>Tanggal<input id="peClDate" type="date" /></label>
+            <label>Supplier<input id="peClSupplier" placeholder="Nama supplier" /></label>
+            <label>Tagihan<select id="peClInvoice"></select></label>
+            <label>Deskripsi<input id="peClDesc" placeholder="Barang rusak / klaim" /></label>
+            <label>Qty<input id="peClQty" type="number" step="0.01" value="0" /></label>
+            <label>Jumlah<input id="peClAmount" type="number" step="0.01" /></label>
+            <label>Penyelesaian<select id="peClSettlement">
+              <option value="AP_REDUCTION">Potong Utang Usaha</option>
+              <option value="CASH_REFUND">Refund Kas</option>
+            </select></label>
+            <button id="peClCreate">Buat Klaim</button>
+          </div>
+          <p id="peClMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Nomor</th><th>Tanggal</th><th>Supplier</th><th>Deskripsi</th><th class="num">Jumlah</th><th>Penyelesaian</th><th>Status</th><th></th></tr></thead>
+            <tbody id="peClBody"></tbody>
+          </table>
+
+          <div class="row" style="margin-bottom:8px;margin-top:12px">
+            <label>Tanggal<input id="peTpDate" type="date" /></label>
+            <label>Tagihan<select id="peTpInvoice"></select></label>
+            <label>Pihak Ketiga<input id="peTpParty" placeholder="Nama pihak ketiga" /></label>
+            <label>Jumlah<input id="peTpAmount" type="number" step="0.01" /></label>
+            <button id="peTpCreate">Dilunasi Pihak Ketiga</button>
+          </div>
+          <p id="peTpMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Nomor</th><th>Tanggal</th><th>Tagihan</th><th>Pihak Ketiga</th><th class="num">Jumlah</th><th>Status</th><th></th></tr></thead>
+            <tbody id="peTpBody"></tbody>
+          </table>
+
+          <div class="row" style="margin-bottom:8px;margin-top:12px">
+            <label>Tanggal<input id="peIvDate" type="date" /></label>
+            <label>Tagihan<select id="peIvInvoice"></select></label>
+            <label>Valuta<input id="peIvCurrency" value="USD" style="width:70px" /></label>
+            <label>Nilai Valas<input id="peIvForeign" type="number" step="0.01" /></label>
+            <label>Kurs<input id="peIvRate" type="number" step="0.01" /></label>
+            <label>Tarif PPN %<input id="peIvVatRate" type="number" step="0.01" value="11" style="width:80px" /></label>
+            <label>Dibayar dari<select id="peIvBank"><option value="">— Utang Usaha (2100)</option></select></label>
+            <button id="peIvCreate">Catat PPN Impor</button>
+          </div>
+          <p id="peIvMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Nomor</th><th>Tanggal</th><th>Tagihan</th><th>Valuta</th><th class="num">Nilai Valas</th><th class="num">Kurs</th><th class="num">DPP</th><th class="num">PPN</th><th>Status</th><th></th></tr></thead>
+            <tbody id="peIvBody"></tbody>
+          </table>
+
           <h3 style="font-size:14px;color:var(--mut)">Semua Dokumen</h3>
           <table>
             <thead><tr><th>Jenis</th><th>Nomor</th><th>Tanggal</th><th>Keterangan</th><th class="num">Total</th><th>Status</th></tr></thead>
@@ -2505,6 +2583,7 @@
           await loadGoodsReceipts();
           await loadPurchaseInvoices();
           await loadPurchasePayments();
+          await loadPurchasingExtras();
           renderPurchaseDocs();
         } catch (e) { setMsg("poMsg", e.message, "err"); }
         if ($("prqLines").children.length === 0) purchaseLineRow("prqLines");
@@ -2751,6 +2830,153 @@
           } catch (e) { setMsg("ppMsg", e.message, "err"); }
         });
       }
+
+      async function loadPurchasingExtras() {
+        try {
+          const [pos, trs, cls, tps, ivs] = await Promise.all([
+            api("/payment-orders"),
+            api("/supplier-transfers"),
+            api("/supplier-claims"),
+            api("/third-party-payments"),
+            api("/purchase-import-vats"),
+          ]);
+          purchaseState.paymentOrders = pos.data || [];
+          purchaseState.supplierTransfers = trs.data || [];
+          purchaseState.supplierClaims = cls.data || [];
+          purchaseState.thirdPartyPayments = tps.data || [];
+          purchaseState.importVats = ivs.data || [];
+          const invOpts = `<option value="">— pilih tagihan —</option>` + purchaseState.invoices.filter((x) => x.status !== "VOID").map((x) => `<option value="${x.id}">${x.number} · sisa ${money(x.remaining)}</option>`).join("");
+          ["pePoInvoice", "peTrInvoice", "peClInvoice", "peTpInvoice", "peIvInvoice"].forEach((id) => {
+            const sel = $(id); if (!sel) return;
+            const cur = sel.value; sel.innerHTML = invOpts; sel.value = cur;
+          });
+          const banks = `<option value="">— Utang Usaha (2100)</option>` + (purchaseState.banks || []).map((b) => `<option value="${b.id}">${b.name}</option>`).join("");
+          $("peTrBank").innerHTML = (purchaseState.banks || []).map((b) => `<option value="${b.id}">${b.name}</option>`).join("");
+          $("peIvBank").innerHTML = banks;
+          $("peTrPo").innerHTML = `<option value="">— pilih perintah APPROVED —</option>` + purchaseState.paymentOrders.filter((x) => x.status === "APPROVED").map((x) => `<option value="${x.id}">${x.number} · ${money(x.total)}</option>`).join("");
+
+          $("pePoBody").innerHTML = purchaseState.paymentOrders.map((x) => `<tr>
+            <td>${x.number}</td><td>${String(x.date).slice(0, 10)}</td><td>${x.supplierName || "-"}</td>
+            <td class="num">${money(x.total)}</td><td>${x.status}</td>
+            <td>${x.status === "OPEN" ? `<button class="ghost" data-approve="${x.id}">Setujui</button>` : ""}
+                ${x.status === "OPEN" || x.status === "APPROVED" ? `<button class="ghost" data-void="${x.id}">Void</button>` : ""}</td></tr>`).join("");
+          $("pePoBody").querySelectorAll("[data-approve]").forEach((b) => b.onclick = async () => {
+            try { await api("/payment-orders/" + b.dataset.approve + "/approve", { method: "POST" }); setMsg("pePoMsg", "Perintah pembayaran disetujui", "ok"); await loadPurchasingExtras(); } catch (e) { setMsg("pePoMsg", e.message, "err"); }
+          });
+          $("pePoBody").querySelectorAll("[data-void]").forEach((b) => b.onclick = async () => {
+            try { await api("/payment-orders/" + b.dataset.void + "/void", { method: "POST" }); setMsg("pePoMsg", "Perintah pembayaran dibatalkan", "ok"); await loadPurchasingExtras(); } catch (e) { setMsg("pePoMsg", e.message, "err"); }
+          });
+
+          const bankName = (id) => ((purchaseState.banks || []).find((b) => b.id === id) || {}).name || "-";
+          $("peTrBody").innerHTML = purchaseState.supplierTransfers.map((x) => `<tr>
+            <td>${x.number}</td><td>${String(x.date).slice(0, 10)}</td><td>${x.purchaseInvoiceId}</td>
+            <td>${bankName(x.bankAccountId)}</td><td class="num">${money(x.amount)}</td><td>${x.reference || "-"}</td><td>${x.status}</td></tr>`).join("");
+
+          $("peClBody").innerHTML = purchaseState.supplierClaims.map((x) => `<tr>
+            <td>${x.number}</td><td>${String(x.date).slice(0, 10)}</td><td>${x.supplierName}</td><td>${x.description || "-"}</td>
+            <td class="num">${money(x.amount)}</td><td>${x.settlement}</td><td>${x.status}</td>
+            <td>${x.status === "POSTED" ? `<button class="ghost" data-void="${x.id}">Void</button>` : ""}</td></tr>`).join("");
+          $("peClBody").querySelectorAll("[data-void]").forEach((b) => b.onclick = async () => {
+            try { await api("/supplier-claims/" + b.dataset.void + "/void", { method: "POST" }); setMsg("peClMsg", "Klaim pemasok dibatalkan", "ok"); await loadPurchasingExtras(); } catch (e) { setMsg("peClMsg", e.message, "err"); }
+          });
+
+          $("peTpBody").innerHTML = purchaseState.thirdPartyPayments.map((x) => `<tr>
+            <td>${x.number}</td><td>${String(x.date).slice(0, 10)}</td><td>${x.purchaseInvoiceId}</td><td>${x.partyName}</td>
+            <td class="num">${money(x.amount)}</td><td>${x.status}</td>
+            <td>${x.status === "POSTED" ? `<button class="ghost" data-void="${x.id}">Void</button>` : ""}</td></tr>`).join("");
+          $("peTpBody").querySelectorAll("[data-void]").forEach((b) => b.onclick = async () => {
+            try { await api("/third-party-payments/" + b.dataset.void + "/void", { method: "POST" }); setMsg("peTpMsg", "Pelunasan pihak ketiga dibatalkan", "ok"); await loadPurchasingExtras(); } catch (e) { setMsg("peTpMsg", e.message, "err"); }
+          });
+
+          $("peIvBody").innerHTML = purchaseState.importVats.map((x) => `<tr>
+            <td>${x.number}</td><td>${String(x.date).slice(0, 10)}</td><td>${x.purchaseInvoiceId}</td><td>${x.currencyCode}</td>
+            <td class="num">${money(x.foreignAmount)}</td><td class="num">${money(x.exchangeRate)}</td>
+            <td class="num">${money(x.dpp)}</td><td class="num">${money(x.vatAmount)}</td><td>${x.status}</td>
+            <td>${x.status === "POSTED" ? `<button class="ghost" data-void="${x.id}">Void</button>` : ""}</td></tr>`).join("");
+          $("peIvBody").querySelectorAll("[data-void]").forEach((b) => b.onclick = async () => {
+            try { await api("/purchase-import-vats/" + b.dataset.void + "/void", { method: "POST" }); setMsg("peIvMsg", "PPN impor dibatalkan", "ok"); await loadPurchasingExtras(); } catch (e) { setMsg("peIvMsg", e.message, "err"); }
+          });
+
+          if (!$("pePoDate").value) $("pePoDate").value = todayStr();
+          if (!$("peTrDate").value) $("peTrDate").value = todayStr();
+          if (!$("peClDate").value) $("peClDate").value = todayStr();
+          if (!$("peTpDate").value) $("peTpDate").value = todayStr();
+          if (!$("peIvDate").value) $("peIvDate").value = todayStr();
+        } catch (e) { setMsg("pePoMsg", e.message, "err"); }
+      }
+
+      $("pePoCreate").onclick = async () => {
+        try {
+          const res = await api("/payment-orders", {
+            method: "POST",
+            body: JSON.stringify({
+              date: $("pePoDate").value,
+              supplierName: $("pePoSupplier").value,
+              memo: $("pePoMemo").value,
+              lines: [{ purchaseInvoiceId: $("pePoInvoice").value, amount: $("pePoAmount").value }],
+            }),
+          });
+          setMsg("pePoMsg", `Perintah pembayaran ${res.number} dibuat`, "ok");
+          $("pePoAmount").value = "";
+          await loadPurchasingExtras();
+        } catch (e) { setMsg("pePoMsg", e.message, "err"); }
+      };
+      $("peTrCreate").onclick = async () => {
+        try {
+          const body = { date: $("peTrDate").value, bankAccountId: $("peTrBank").value, reference: $("peTrRef").value };
+          if ($("peTrPo").value) body.paymentOrderId = $("peTrPo").value;
+          else { body.purchaseInvoiceId = $("peTrInvoice").value; body.amount = $("peTrAmount").value; }
+          const res = await api("/supplier-transfers", { method: "POST", body: JSON.stringify(body) });
+          setMsg("peTrMsg", res.paymentOrderId ? "Transfer pemasok dari perintah pembayaran diposting" : `Transfer pemasok ${res.number} diposting`, "ok");
+          $("peTrAmount").value = ""; $("peTrRef").value = "";
+          await loadPurchasingExtras(); await loadPurchaseInvoices(); await loadPurchasePayments(); renderPurchaseDocs();
+        } catch (e) { setMsg("peTrMsg", e.message, "err"); }
+      };
+      $("peClCreate").onclick = async () => {
+        try {
+          const res = await api("/supplier-claims", {
+            method: "POST",
+            body: JSON.stringify({
+              date: $("peClDate").value, supplierName: $("peClSupplier").value,
+              purchaseInvoiceId: $("peClInvoice").value || undefined,
+              description: $("peClDesc").value, qty: $("peClQty").value,
+              amount: $("peClAmount").value, settlement: $("peClSettlement").value,
+            }),
+          });
+          setMsg("peClMsg", `Klaim pemasok ${res.number} diposting`, "ok");
+          $("peClAmount").value = "";
+          await loadPurchasingExtras(); await loadPurchaseInvoices();
+        } catch (e) { setMsg("peClMsg", e.message, "err"); }
+      };
+      $("peTpCreate").onclick = async () => {
+        try {
+          const res = await api("/third-party-payments", {
+            method: "POST",
+            body: JSON.stringify({
+              date: $("peTpDate").value, purchaseInvoiceId: $("peTpInvoice").value,
+              partyName: $("peTpParty").value, amount: $("peTpAmount").value,
+            }),
+          });
+          setMsg("peTpMsg", `Pelunasan pihak ketiga ${res.number} diposting`, "ok");
+          $("peTpAmount").value = "";
+          await loadPurchasingExtras(); await loadPurchaseInvoices();
+        } catch (e) { setMsg("peTpMsg", e.message, "err"); }
+      };
+      $("peIvCreate").onclick = async () => {
+        try {
+          const res = await api("/purchase-import-vats", {
+            method: "POST",
+            body: JSON.stringify({
+              date: $("peIvDate").value, purchaseInvoiceId: $("peIvInvoice").value,
+              currencyCode: $("peIvCurrency").value, foreignAmount: $("peIvForeign").value,
+              exchangeRate: $("peIvRate").value, vatRate: $("peIvVatRate").value,
+              bankAccountId: $("peIvBank").value || undefined,
+            }),
+          });
+          setMsg("peIvMsg", `PPN impor ${res.number} diposting (DPP ${money(res.dpp)}, PPN ${money(res.vatAmount)})`, "ok");
+          await loadPurchasingExtras();
+        } catch (e) { setMsg("peIvMsg", e.message, "err"); }
+      };
 
       function renderPurchaseDocs() {
         const rows = [];
