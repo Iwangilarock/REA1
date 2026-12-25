@@ -675,6 +675,80 @@
             <tbody id="sllJobs"></tbody>
           </table>
 
+
+          <h3 style="font-size:14px;color:var(--mut)">Checkin Penjualan</h3>
+          <div class="row" style="margin-bottom:8px">
+            <select id="chkSalesperson"><option value="">— tanpa salesman —</option></select>
+            <input id="chkCustomer" placeholder="Nama pelanggan" />
+            <input id="chkAddress" placeholder="Alamat" />
+            <input id="chkPhone" placeholder="Telepon" />
+            <input id="chkContact" placeholder="Kontak" />
+            <input id="chkBranch" placeholder="Cabang" />
+            <input id="chkAt" type="datetime-local" />
+            <input id="chkPhoto" placeholder="URL foto" />
+            <input id="chkNote" placeholder="Catatan" />
+            <button id="chkCreate">Simpan Checkin</button>
+          </div>
+          <p id="chkMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Waktu</th><th>Salesman</th><th>Pelanggan</th><th>Cabang</th><th>Alamat</th><th class="num">Transaksi</th><th>Catatan</th></tr></thead>
+            <tbody id="chkBody"></tbody>
+          </table>
+
+          <h3 style="font-size:14px;color:var(--mut)">Trade Portal (Beta)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <input id="tpName" placeholder="Nama toko portal" />
+            <input id="tpSlug" placeholder="Slug (opsional)" />
+            <input id="tpDesc" placeholder="Deskripsi" />
+            <label>Tunai <input id="tpCash" type="checkbox" checked style="width:auto" /></label>
+            <label>Tempo <input id="tpTempo" type="checkbox" style="width:auto" /></label>
+            <button id="tpCreate">Buat Portal</button>
+          </div>
+          <p id="tpMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Nama Toko</th><th>Slug</th><th>Tunai</th><th>Tempo</th><th>Status</th><th></th></tr></thead>
+            <tbody id="tpBody"></tbody>
+          </table>
+          <div class="row" style="margin:8px 0">
+            <select id="tpdPortal"><option value="">— pilih portal —</option></select>
+            <input id="tpdCatName" placeholder="Nama katalog baru" />
+            <button id="tpdCatCreate" class="ghost">Tambah Katalog</button>
+          </div>
+          <div class="row" style="margin-bottom:8px">
+            <select id="tpdCat"></select>
+            <select id="tpdItem"></select>
+            <input id="tpdPrice" type="number" step="0.01" placeholder="Harga (opsional)" style="width:140px" />
+            <button id="tpdProdAdd" class="ghost">Tambah Produk</button>
+          </div>
+          <p id="tpdMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Katalog</th><th>Kode</th><th>Barang</th><th class="num">Harga</th><th class="num">Stok</th><th></th></tr></thead>
+            <tbody id="tpdProdBody"></tbody>
+          </table>
+          <div class="row" style="margin:8px 0">
+            <input id="tpdAgentName" placeholder="Nama agen/reseller" />
+            <input id="tpdAgentEmail" placeholder="Email agen" />
+            <input id="tpdAgentPhone" placeholder="Telepon agen" />
+            <button id="tpdAgentInvite" class="ghost">Undang Agen</button>
+          </div>
+          <table>
+            <thead><tr><th>Nama</th><th>Email</th><th>Telepon</th><th>Kode Undangan</th><th>Status</th><th></th></tr></thead>
+            <tbody id="tpdAgentBody"></tbody>
+          </table>
+          <div class="row" style="margin:8px 0">
+            <select id="tpdOrderAgent"></select>
+            <select id="tpdOrderItem"></select>
+            <input id="tpdOrderQty" type="number" step="0.01" placeholder="Qty" style="width:90px" />
+            <select id="tpdOrderPay"><option value="CASH">Tunai</option><option value="TEMPO">Tempo</option></select>
+            <input id="tpdOrderNote" placeholder="Catatan pesanan" />
+            <button id="tpdOrderCreate">Buat Pesanan</button>
+          </div>
+          <p id="tpoMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>No. Pesanan</th><th>Tanggal</th><th>Agen</th><th class="num">Total</th><th>Bayar</th><th>Status</th><th></th></tr></thead>
+            <tbody id="tpoBody"></tbody>
+          </table>
+
         </section>
 
         <section id="tab-persediaan" class="card hidden">
@@ -3195,6 +3269,7 @@
           await loadSmartlinkStock();
           await loadSalesRemaining();
           await loadSmartlinkLive();
+          await loadCheckinTrade();
         } catch (e) { setMsg("soMsg", e.message, "err"); }
         if ($("soLines").children.length === 0) purchaseLineRow("soLines", true);
         if ($("siLines").children.length === 0) purchaseLineRow("siLines", true);
@@ -3407,6 +3482,134 @@
         });
       }
 
+      const tpState = { portals: [], portalId: "", slug: "", products: [], agents: [] };
+
+      async function loadCheckinTrade() {
+        await fillSalespersonSelect("chkSalesperson");
+        const [checkins, portals, orders] = await Promise.all([
+          api("/sales-checkins"),
+          api("/trade-portals"),
+          api("/trade-portal-orders"),
+        ]);
+        const chk = checkins.data || [];
+        $("chkBody").innerHTML = chk.map((c) => `<tr>
+          <td>${String(c.checkedAt || "").replace("T", " ").slice(0, 16)}</td>
+          <td>${c.salesName || "-"}</td><td>${c.customerName}</td><td>${c.branch || "-"}</td>
+          <td>${c.address || "-"}</td><td class="num">${(c.transactions || []).length}</td>
+          <td>${c.note || "-"}</td></tr>`).join("");
+        tpState.portals = portals.data || [];
+        $("tpdPortal").innerHTML = tpState.portals.length
+          ? tpState.portals.map((p) => `<option value="${p.id}">${p.shopName} (${p.slug})</option>`).join("")
+          : `<option value="">— belum ada portal —</option>`;
+        if (tpState.portals.length && !tpState.portals.some((p) => p.id === tpState.portalId)) {
+          tpState.portalId = tpState.portals[0].id;
+        }
+        if (tpState.portalId) $("tpdPortal").value = tpState.portalId;
+        $("tpBody").innerHTML = tpState.portals.map((p) => `<tr>
+          <td>${p.shopName}</td><td>${p.slug}</td><td>${p.paymentCash ? "Ya" : "-"}</td>
+          <td>${p.paymentTempo ? "Ya" : "-"}</td><td>${p.isActive ? "Aktif" : "Nonaktif"}</td>
+          <td><button class="ghost" data-tp-load="${p.id}">Kelola</button></td></tr>`).join("");
+        $("tpBody").querySelectorAll("[data-tp-load]").forEach((b) => b.onclick = async () => {
+          tpState.portalId = b.dataset.tpLoad;
+          $("tpdPortal").value = tpState.portalId;
+          try { await loadPortalDetail(); } catch (e) { setMsg("tpdMsg", e.message, "err"); }
+        });
+        renderPortalOrders(orders.data || []);
+        if (!$("chkAt").value) $("chkAt").value = new Date().toISOString().slice(0, 16);
+        await loadPortalDetail();
+      }
+
+      async function loadPortalDetail() {
+        const portalId = $("tpdPortal").value;
+        if (!portalId) {
+          tpState.portalId = ""; tpState.slug = ""; tpState.products = []; tpState.agents = [];
+          $("tpdCat").innerHTML = ""; $("tpdProdBody").innerHTML = ""; $("tpdAgentBody").innerHTML = "";
+          $("tpdOrderAgent").innerHTML = ""; $("tpdOrderItem").innerHTML = "";
+          return;
+        }
+        tpState.portalId = portalId;
+        const portal = tpState.portals.find((p) => p.id === portalId);
+        tpState.slug = portal ? portal.slug : "";
+        const [cats, prods, agents, items] = await Promise.all([
+          api("/trade-portals/" + portalId + "/catalogs"),
+          api("/trade-portals/" + portalId + "/products"),
+          api("/trade-portals/" + portalId + "/agents"),
+          api("/items"),
+        ]);
+        const catList = cats.data || [];
+        tpState.products = prods.data || [];
+        tpState.agents = agents.data || [];
+        $("tpdCat").innerHTML = catList.length
+          ? catList.map((c) => `<option value="${c.id}">${c.name}</option>`).join("")
+          : `<option value="">— belum ada katalog —</option>`;
+        $("tpdItem").innerHTML = `<option value="">— pilih barang —</option>` +
+          (items.data || []).map((i) => `<option value="${i.id}">${i.code} · ${i.name}</option>`).join("");
+        $("tpdProdBody").innerHTML = tpState.products.map((p) => `<tr>
+          <td>${p.catalogName}</td><td>${p.itemCode}</td><td>${p.itemName}</td>
+          <td class="num">${money(p.price)}</td><td class="num">${money(p.stockQty)}</td>
+          <td><button class="ghost" data-tp-rm="${p.id}">Hapus</button></td></tr>`).join("");
+        $("tpdProdBody").querySelectorAll("[data-tp-rm]").forEach((b) => b.onclick = async () => {
+          if (!confirm("Hapus produk ini dari portal?")) return;
+          try { await api("/trade-portals/" + portalId + "/products/" + b.dataset.tpRm, { method: "DELETE" }); setMsg("tpdMsg", "Produk dihapus", "ok"); await loadPortalDetail(); } catch (e) { setMsg("tpdMsg", e.message, "err"); }
+        });
+        $("tpdAgentBody").innerHTML = tpState.agents.map((a) => `<tr>
+          <td>${a.name}</td><td>${a.email || "-"}</td><td>${a.phone || "-"}</td>
+          <td>${a.inviteCode}</td><td>${a.status}</td>
+          <td>${a.status !== "ACTIVE" ? `<button class="ghost" data-tp-act="${a.id}">Aktifkan</button>` : ""}</td></tr>`).join("");
+        $("tpdAgentBody").querySelectorAll("[data-tp-act]").forEach((b) => b.onclick = async () => {
+          try { await api("/trade-portals/" + portalId + "/agents/" + b.dataset.tpAct + "/activate", { method: "POST" }); setMsg("tpdMsg", "Agen diaktifkan", "ok"); await loadPortalDetail(); } catch (e) { setMsg("tpdMsg", e.message, "err"); }
+        });
+        $("tpdOrderAgent").innerHTML = `<option value="">— pilih agen —</option>` +
+          tpState.agents.map((a) => `<option value="${a.id}">${a.name}${a.status === "ACTIVE" ? "" : " (undangan)"}</option>`).join("");
+        $("tpdOrderItem").innerHTML = tpState.products.length
+          ? tpState.products.map((p) => `<option value="${p.itemId}">${p.itemCode} · ${p.itemName} (${money(p.price)})</option>`).join("")
+          : `<option value="">— tidak ada produk —</option>`;
+      }
+
+      function renderPortalOrders(list) {
+        $("tpoBody").innerHTML = list.map((o) => {
+          const acts = [];
+          if (o.status === "PENDING_PAYMENT") acts.push(`<button class="ghost" data-tp-pay="${o.id}">Upload Bukti</button>`);
+          if (o.status === "PENDING_CONFIRM") acts.push(`<button class="ghost" data-tp-confirm="${o.id}">Konfirmasi</button>`);
+          if (o.status === "CONFIRMED") acts.push(`<button class="ghost" data-tp-so="${o.id}">Buat Sales Order</button>`);
+          if (o.status !== "COMPLETED" && o.status !== "CANCELLED") acts.push(`<button class="ghost" data-tp-cancel="${o.id}">Batal</button>`);
+          return `<tr><td>${o.number}</td><td>${o.date}</td><td>${o.agentName || "-"}</td>
+            <td class="num">${money(o.total)}</td><td>${o.paymentType}</td><td>${o.status}</td>
+            <td>${acts.join(" ")}</td></tr>`;
+        }).join("");
+        $("tpoBody").querySelectorAll("[data-tp-pay]").forEach((b) => b.onclick = async () => {
+          const proof = prompt("URL/nama file bukti bayar:");
+          if (!proof) return;
+          try {
+            await api("/trade-portal-orders/" + b.dataset.tpPay + "/payment", { method: "POST", body: JSON.stringify({ paymentProof: proof }) });
+            setMsg("tpoMsg", "Bukti bayar diunggah", "ok");
+            await loadCheckinTrade();
+          } catch (e) { setMsg("tpoMsg", e.message, "err"); }
+        });
+        $("tpoBody").querySelectorAll("[data-tp-confirm]").forEach((b) => b.onclick = async () => {
+          try {
+            await api("/trade-portal-orders/" + b.dataset.tpConfirm + "/confirm", { method: "POST" });
+            setMsg("tpoMsg", "Pesanan dikonfirmasi", "ok");
+            await loadCheckinTrade();
+          } catch (e) { setMsg("tpoMsg", e.message, "err"); }
+        });
+        $("tpoBody").querySelectorAll("[data-tp-so]").forEach((b) => b.onclick = async () => {
+          try {
+            const r = await api("/trade-portal-orders/" + b.dataset.tpSo + "/create-sales-order", { method: "POST" });
+            setMsg("tpoMsg", "Sales Order dibuat: " + (r.salesOrder?.number || ""), "ok");
+            await loadCheckinTrade();
+          } catch (e) { setMsg("tpoMsg", e.message, "err"); }
+        });
+        $("tpoBody").querySelectorAll("[data-tp-cancel]").forEach((b) => b.onclick = async () => {
+          if (!confirm("Batalkan pesanan portal ini?")) return;
+          try {
+            await api("/trade-portal-orders/" + b.dataset.tpCancel + "/cancel", { method: "POST", body: JSON.stringify({}) });
+            setMsg("tpoMsg", "Pesanan dibatalkan", "ok");
+            await loadCheckinTrade();
+          } catch (e) { setMsg("tpoMsg", e.message, "err"); }
+        });
+      }
+
       async function loadSalesRemaining() {
         await fillSalespersonSelect("stSalesperson");
         const [cats, gvs, targets] = await Promise.all([
@@ -3454,6 +3657,110 @@
           } catch (e) { setMsg("stMsg", e.message, "err"); }
         });
       }
+
+      $("chkCreate").onclick = async () => {
+        try {
+          const at = $("chkAt").value;
+          await api("/sales-checkins", {
+            method: "POST",
+            body: JSON.stringify({
+              salesId: $("chkSalesperson").value || undefined,
+              customerName: $("chkCustomer").value,
+              address: $("chkAddress").value,
+              phone: $("chkPhone").value,
+              contactName: $("chkContact").value,
+              branch: $("chkBranch").value,
+              checkedAt: at ? new Date(at).toISOString() : undefined,
+              photoUrl: $("chkPhoto").value,
+              note: $("chkNote").value,
+              transactions: [],
+            }),
+          });
+          setMsg("chkMsg", "Checkin disimpan", "ok");
+          ["chkCustomer", "chkAddress", "chkPhone", "chkContact", "chkBranch", "chkPhoto", "chkNote"].forEach((id) => $(id).value = "");
+          await loadCheckinTrade();
+        } catch (e) { setMsg("chkMsg", e.message, "err"); }
+      };
+
+      $("tpCreate").onclick = async () => {
+        try {
+          await api("/trade-portals", {
+            method: "POST",
+            body: JSON.stringify({
+              shopName: $("tpName").value,
+              slug: $("tpSlug").value || undefined,
+              description: $("tpDesc").value,
+              paymentCash: $("tpCash").checked,
+              paymentTempo: $("tpTempo").checked,
+            }),
+          });
+          setMsg("tpMsg", "Portal dibuat", "ok");
+          ["tpName", "tpSlug", "tpDesc"].forEach((id) => $(id).value = "");
+          await loadCheckinTrade();
+        } catch (e) { setMsg("tpMsg", e.message, "err"); }
+      };
+
+      $("tpdPortal").onchange = async () => {
+        tpState.portalId = $("tpdPortal").value;
+        try { await loadPortalDetail(); } catch (e) { setMsg("tpdMsg", e.message, "err"); }
+      };
+
+      $("tpdCatCreate").onclick = async () => {
+        try {
+          if (!tpState.portalId) throw new Error("Pilih portal dulu");
+          await api("/trade-portals/" + tpState.portalId + "/catalogs", {
+            method: "POST", body: JSON.stringify({ name: $("tpdCatName").value }),
+          });
+          setMsg("tpdMsg", "Katalog dibuat", "ok");
+          $("tpdCatName").value = "";
+          await loadPortalDetail();
+        } catch (e) { setMsg("tpdMsg", e.message, "err"); }
+      };
+
+      $("tpdProdAdd").onclick = async () => {
+        try {
+          if (!tpState.portalId) throw new Error("Pilih portal dulu");
+          const body = { catalogId: $("tpdCat").value, itemId: $("tpdItem").value };
+          if ($("tpdPrice").value) body.price = $("tpdPrice").value;
+          await api("/trade-portals/" + tpState.portalId + "/products", { method: "POST", body: JSON.stringify(body) });
+          setMsg("tpdMsg", "Produk ditambahkan", "ok");
+          $("tpdPrice").value = "";
+          await loadPortalDetail();
+        } catch (e) { setMsg("tpdMsg", e.message, "err"); }
+      };
+
+      $("tpdAgentInvite").onclick = async () => {
+        try {
+          if (!tpState.portalId) throw new Error("Pilih portal dulu");
+          await api("/trade-portals/" + tpState.portalId + "/agents", {
+            method: "POST",
+            body: JSON.stringify({
+              name: $("tpdAgentName").value, email: $("tpdAgentEmail").value, phone: $("tpdAgentPhone").value,
+            }),
+          });
+          setMsg("tpdMsg", "Agen diundang", "ok");
+          ["tpdAgentName", "tpdAgentEmail", "tpdAgentPhone"].forEach((id) => $(id).value = "");
+          await loadPortalDetail();
+        } catch (e) { setMsg("tpdMsg", e.message, "err"); }
+      };
+
+      $("tpdOrderCreate").onclick = async () => {
+        try {
+          if (!tpState.slug) throw new Error("Pilih portal dulu");
+          await api("/trade-portal/" + tpState.slug + "/orders", {
+            method: "POST",
+            body: JSON.stringify({
+              agentId: $("tpdOrderAgent").value,
+              paymentType: $("tpdOrderPay").value,
+              note: $("tpdOrderNote").value,
+              items: [{ itemId: $("tpdOrderItem").value, qty: $("tpdOrderQty").value }],
+            }),
+          });
+          setMsg("tpoMsg", "Pesanan dibuat", "ok");
+          $("tpdOrderQty").value = ""; $("tpdOrderNote").value = "";
+          await loadCheckinTrade();
+        } catch (e) { setMsg("tpoMsg", e.message, "err"); }
+      };
 
       $("gvCreate").onclick = async () => {
         try {
