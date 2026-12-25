@@ -640,6 +640,29 @@
             <thead><tr><th>SKU</th><th>Nama</th><th>Satuan</th><th>Merek</th><th class="num">Stok</th><th class="num">Min</th><th class="num">Harga</th><th>Tersedia</th></tr></thead>
             <tbody id="slBody"></tbody>
           </table>
+          <h3 style="font-size:14px;color:var(--mut)">Konektor OAuth Marketplace (Shopee/Tokopedia/Lazada)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <select id="eopChannel">
+              <option value="SHOPEE">Shopee</option>
+              <option value="TOKOPEDIA">Tokopedia</option>
+              <option value="LAZADA">Lazada</option>
+            </select>
+            <input id="eopShopName" placeholder="Nama toko" />
+            <input id="eopShopId" placeholder="Shop ID (opsional)" />
+            <input id="eopClientId" placeholder="Client ID / App Key / Partner ID" />
+            <input id="eopClientSecret" placeholder="Client Secret / App Secret / Partner Key" />
+            <input id="eopRedirect" placeholder="Redirect URI" />
+            <input id="eopApiBase" placeholder="API Base URL (opsional)" />
+            <button id="eopCreate">Tambah Konektor</button>
+          </div>
+          <p id="eopMsg" class="msg"></p>
+          <div class="row" style="margin-bottom:8px">
+            <input id="eopAuthUrl" placeholder="URL otorisasi akan muncul di sini" style="flex:1" readonly />
+          </div>
+          <table>
+            <thead><tr><th>Channel</th><th>Toko</th><th>Status</th><th>Aktif</th><th>Status Terakhir</th><th></th></tr></thead>
+            <tbody id="eopBody"></tbody>
+          </table>
 
           <h3 style="font-size:14px;color:var(--mut)">SmartLink Tax &amp; e-Banking</h3>
           <div class="row" style="margin-bottom:8px">
@@ -3270,6 +3293,7 @@
           await loadSalesRemaining();
           await loadSmartlinkLive();
           await loadCheckinTrade();
+          await loadEcommerceOAuth();
         } catch (e) { setMsg("soMsg", e.message, "err"); }
         if ($("soLines").children.length === 0) purchaseLineRow("soLines", true);
         if ($("siLines").children.length === 0) purchaseLineRow("siLines", true);
@@ -3483,6 +3507,70 @@
       }
 
       const tpState = { portals: [], portalId: "", slug: "", products: [], agents: [] };
+
+      async function loadEcommerceOAuth() {
+        const r = await api("/smartlink/ecommerce/connectors");
+        const rows = r.data || [];
+        $("eopBody").innerHTML = rows.map((c) => `<tr>
+          <td>${c.channel}</td><td>${c.shopName || "-"}</td>
+          <td>${c.status}${c.tokenExpired ? " (kedaluwarsa)" : ""}</td>
+          <td>${c.enabled ? "Aktif" : "Nonaktif"}</td>
+          <td>${c.lastStatus}${c.lastError ? " — " + c.lastError : ""}</td>
+          <td>
+            <button class="ghost" data-eop-auth="${c.id}">URL Otorisasi</button>
+            <button class="ghost" data-eop-refresh="${c.id}">Refresh</button>
+            <button class="ghost" data-eop-disc="${c.id}">Disconnect</button>
+            <button class="ghost" data-eop-del="${c.id}">Hapus</button>
+          </td></tr>`).join("");
+        $("eopBody").querySelectorAll("[data-eop-auth]").forEach((b) => b.onclick = async () => {
+          try {
+            const res = await api("/smartlink/ecommerce/connectors/" + b.dataset.eopAuth + "/authorize-url", { method: "POST", body: JSON.stringify({}) });
+            $("eopAuthUrl").value = res.authorizeUrl;
+            setMsg("eopMsg", "URL otorisasi dibuat (berlaku 15 menit)", "ok");
+          } catch (e) { setMsg("eopMsg", e.message, "err"); }
+        });
+        $("eopBody").querySelectorAll("[data-eop-refresh]").forEach((b) => b.onclick = async () => {
+          try {
+            await api("/smartlink/ecommerce/connectors/" + b.dataset.eopRefresh + "/refresh", { method: "POST", body: JSON.stringify({}) });
+            setMsg("eopMsg", "Token diperbarui", "ok");
+            await loadEcommerceOAuth();
+          } catch (e) { setMsg("eopMsg", e.message, "err"); }
+        });
+        $("eopBody").querySelectorAll("[data-eop-disc]").forEach((b) => b.onclick = async () => {
+          if (!confirm("Putuskan koneksi OAuth konektor ini?")) return;
+          try {
+            await api("/smartlink/ecommerce/connectors/" + b.dataset.eopDisc + "/disconnect", { method: "POST", body: JSON.stringify({}) });
+            setMsg("eopMsg", "Konektor diputuskan", "ok");
+            await loadEcommerceOAuth();
+          } catch (e) { setMsg("eopMsg", e.message, "err"); }
+        });
+        $("eopBody").querySelectorAll("[data-eop-del]").forEach((b) => b.onclick = async () => {
+          if (!confirm("Hapus konektor ini?")) return;
+          try {
+            await api("/smartlink/ecommerce/connectors/" + b.dataset.eopDel, { method: "DELETE" });
+            setMsg("eopMsg", "Konektor dihapus", "ok");
+            await loadEcommerceOAuth();
+          } catch (e) { setMsg("eopMsg", e.message, "err"); }
+        });
+      }
+
+      $("eopCreate").onclick = async () => {
+        try {
+          const body = {
+            channel: $("eopChannel").value,
+            shopName: $("eopShopName").value,
+            shopId: $("eopShopId").value,
+            clientId: $("eopClientId").value,
+            clientSecret: $("eopClientSecret").value,
+            redirectUri: $("eopRedirect").value,
+          };
+          if ($("eopApiBase").value.trim()) body.apiBase = $("eopApiBase").value.trim();
+          await api("/smartlink/ecommerce/connectors", { method: "POST", body: JSON.stringify(body) });
+          setMsg("eopMsg", "Konektor dibuat. Klik URL Otorisasi lalu buka di browser.", "ok");
+          ["eopShopName", "eopShopId", "eopClientId", "eopClientSecret", "eopRedirect", "eopApiBase"].forEach((id) => $(id).value = "");
+          await loadEcommerceOAuth();
+        } catch (e) { setMsg("eopMsg", e.message, "err"); }
+      };
 
       async function loadCheckinTrade() {
         await fillSalespersonSelect("chkSalesperson");
