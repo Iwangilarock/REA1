@@ -4,7 +4,8 @@
 import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal } from "../ledger.js";
-import { createPurchasePayment } from "./purchasing.service.js";
+import { createPurchasePayment, createPurchaseOrder } from "./purchasing.service.js";
+import { stockMinimumReport } from "./inventory.service.js";
 
 const SCALE = 10000n;
 
@@ -827,4 +828,57 @@ export async function voidImportVat(
   );
   const out = await db.query<ImportVatRow>(`${IV_SELECT} WHERE id = $1 AND company_id = $2`, [id, ctx.companyId]);
   return mapImportVat(out.rows[0]);
+}
+
+// Beli otomatis: buat PO DRAFT per pemasok pilihan dari laporan stok minimum.
+export async function generatePurchaseOrdersFromMinimum(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  body: { date?: string; memo?: string } = {},
+) {
+  const date = body?.date ? requiredDate(body.date) : new Date().toISOString().slice(0, 10);
+  const report = await stockMinimumReport(db, ctx.companyId);
+  if (report.rows.length === 0) throw new LedgerError("No items below minimum stock", 400);
+
+  const groups = new Map<string, {
+    supplierName: string;
+    contactId?: string;
+    lines: { description: string; qty: string; unitPrice: string; itemId: string }[];
+  }>();
+  for (const row of report.rows) {
+    const last = await db.query<{ unit_cost: string }>(
+      `SELECT unit_cost FROM item_movements
+        WHERE company_id = $1 AND item_id = $2 AND type IN ('IN', 'ADJUSTMENT') AND unit_cost > 0
+        ORDER BY date DESC, created_at DESC LIMIT 1`,
+      [ctx.companyId, row.itemId],
+    );
+    const unitPrice = last.rows[0]?.unit_cost ?? "0.0001";
+    const key = row.preferredSupplierId ?? "__none__";
+    if (!groups.has(key)) {
+      groups.set(key, {
+        supplierName: row.preferredSupplierName ?? "Belum ditentukan",
+        contactId: row.preferredSupplierId ?? undefined,
+        lines: [],
+      });
+    }
+    groups.get(key)!.lines.push({
+      description: row.name,
+      qty: row.suggestedQty,
+      unitPrice,
+      itemId: row.itemId,
+    });
+  }
+
+  const purchaseOrders = [];
+  for (const g of groups.values()) {
+    const po = await createPurchaseOrder(db, ctx, {
+      date,
+      supplierName: g.supplierName,
+      contactId: g.contactId,
+      memo: body?.memo ?? "Auto PO: stok minimum",
+      lines: g.lines,
+    });
+    purchaseOrders.push(po);
+  }
+  return { purchaseOrders, totalItems: report.rows.length };
 }

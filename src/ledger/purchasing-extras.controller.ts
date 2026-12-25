@@ -10,6 +10,7 @@ import {
   approvePaymentOrder,
   createImportVat,
   createPaymentOrder,
+  generatePurchaseOrdersFromMinimum,
   createSupplierClaim,
   createSupplierTransfer,
   createThirdPartyPayment,
@@ -209,5 +210,16 @@ export class PurchasingExtrasController {
     const { db, ctx } = await ctxOf(req);
     requireWrite(ctx);
     return voidImportVat(db, ctx, id);
+  }
+
+
+  @Post("purchase-orders/from-minimum")
+  async purchaseOrdersFromMinimum(
+    @Req() req: Request,
+    @Body() body: { date?: string; memo?: string },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return generatePurchaseOrdersFromMinimum(db, ctx, body ?? {});
   }
 }

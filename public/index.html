@@ -748,6 +748,45 @@
           <p id="minMsg" class="msg"></p>
           <table><thead><tr><th>Kode</th><th>Barang</th><th>Satuan</th><th class="num">Stok</th><th class="num">Min</th><th class="num">Kurang</th><th class="num">Reorder</th><th class="num">Saran</th><th>Supplier</th></tr></thead><tbody id="minBody"></tbody></table>
 
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Pekerjaan Pesanan / Penyelesaian Pesanan</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Tanggal<input id="owDate" type="date" /></label>
+            <label>Barang Jadi<select id="owItem"></select></label>
+            <label>Qty Hasil<input id="owQty" type="number" step="0.0001" value="1" /></label>
+            <label>Gudang<select id="owWh"></select></label>
+            <label>Memo<input id="owMemo" placeholder="Memo" /></label>
+          </div>
+          <div class="row" style="margin-bottom:8px">
+            <label>Bahan Baku<select id="owMatItem"></select></label>
+            <label>Qty Bahan<input id="owMatQty" type="number" step="0.0001" value="1" /></label>
+            <button id="owCreate">Buat Pekerjaan Pesanan</button>
+            <button id="owMatAdd" class="ghost">Tambah Bahan ke Terpilih</button>
+            <button id="owLoad" class="ghost">Muat Ulang</button>
+          </div>
+          <p id="owMsg" class="msg"></p>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>Barang Jadi</th><th class="num">Qty</th><th>Status</th><th class="num">Biaya</th><th>Aksi</th></tr></thead><tbody id="owBody"></tbody></table>
+          <div id="owDetail" class="hidden" style="margin-top:8px">
+            <p id="owDetailTitle" style="font-weight:600"></p>
+            <table><thead><tr><th>Bahan</th><th class="num">Qty</th><th class="num">Harga</th><th class="num">Jumlah</th></tr></thead><tbody id="owLines"></tbody></table>
+          </div>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Pemenuhan Pesanan</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Pesanan Penjualan<select id="owSo"></select></label>
+            <button id="owFulLoad" class="ghost">Tampilkan Pemenuhan</button>
+          </div>
+          <p id="owFulMsg" class="msg"></p>
+          <table><thead><tr><th>Barang</th><th class="num">Dipesan</th><th class="num">Dikirim</th><th class="num">Sisa</th><th>Status</th></tr></thead><tbody id="owFulBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Alert Stok Minimum</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Tanggal PO<input id="owPoDate" type="date" /></label>
+            <button id="owAlertLoad" class="ghost">Cek Alert Stok</button>
+            <button id="owAutoPo">Buat PO Otomatis</button>
+          </div>
+          <p id="owAlertMsg" class="msg"></p>
+          <table><thead><tr><th>Kode</th><th>Barang</th><th class="num">Stok</th><th class="num">Min</th><th class="num">Kurang</th><th class="num">Saran</th><th>Supplier</th></tr></thead><tbody id="owAlertBody"></tbody></table>
+
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Transfer Gudang</h3>
           <div class="row" style="margin-bottom:8px">
             <label>Tanggal<input id="trfDate" type="date" /></label>
@@ -3692,6 +3731,7 @@
           for (const id of ["trfDate", "opnDate"]) if (!$(id).value) $(id).value = todayStr();
           await loadStockReport();
           await loadInvExtras();
+          await loadOrderWorks();
           for (const id of ["lotItem", "lotWh"]) { const el = $(id); if (!el.options.length || el.options[0].value === "") { el.innerHTML = id === "lotItem" ? itemOpts : whOpts; } }
           if (!$("expBefore").value) $("expBefore").value = todayStr();
         } catch (e) { setMsg("itMsg", e.message, "err"); }
@@ -3886,6 +3926,115 @@
           await loadTransfers();
           await loadStockReport();
         } catch (e) { setMsg("trfMsg", e.message, "err"); }
+      };
+      // ---------------------------------------------- Persediaan sisa (F40)
+      const owState = { works: [], selectedId: null };
+      const owEsc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      function owShowDetail(w) {
+        owState.selectedId = w.id;
+        $("owDetail").classList.remove("hidden");
+        $("owDetailTitle").textContent = `${w.number} · ${w.description} · qty ${money(w.qty)} · ${w.status}`;
+        $("owLines").innerHTML = (w.lines || []).map((l) => `<tr><td>${owEsc(l.description)}</td><td class="num">${money(l.qty)}</td><td class="num">${money(l.unitCost)}</td><td class="num">${money(l.amount)}</td></tr>`).join("");
+      }
+      async function loadOrderWorks() {
+        try {
+          const itemOpts = (invState.items || []).map((i) => `<option value="${i.id}">${owEsc(i.code)} · ${owEsc(i.name)}</option>`).join("");
+          for (const id of ["owItem", "owMatItem"]) { const v = $(id).value; $(id).innerHTML = itemOpts; if (v) $(id).value = v; }
+          const whOpts = (invState.warehouses || []).map((w) => `<option value="${w.id}">${owEsc(w.name)}</option>`).join("");
+          { const v = $("owWh").value; $("owWh").innerHTML = whOpts; if (v) $("owWh").value = v; }
+          if (!$("owDate").value) $("owDate").value = todayStr();
+          if (!$("owPoDate").value) $("owPoDate").value = todayStr();
+          const sos = await api("/sales-orders");
+          const soList = (sos.data || []).filter((x) => x.status !== "VOID");
+          const sv = $("owSo").value;
+          $("owSo").innerHTML = soList.map((x) => `<option value="${x.id}">${owEsc(x.number)} · ${owEsc(x.customer_name || x.customerName || "")}</option>`).join("") || `<option value="">— belum ada pesanan —</option>`;
+          if (sv) $("owSo").value = sv;
+          const res = await api("/order-works");
+          owState.works = res.data || [];
+          $("owBody").innerHTML = owState.works.map((w) => `<tr>
+            <td>${owEsc(w.number)}</td><td>${String(w.date).slice(0, 10)}</td><td>${owEsc(w.description)}</td>
+            <td class="num">${money(w.qty)}</td><td>${owEsc(w.status)}</td>
+            <td class="num">${money((w.lines || []).reduce((a, l) => a + Number(l.amount || 0), 0))}</td>
+            <td><button class="ghost owSel" data-id="${w.id}">Detail</button>
+              ${w.status === "OPEN" ? `<button class="owDone" data-id="${w.id}">Selesaikan</button>` : ""}
+              ${w.status !== "VOID" ? `<button class="ghost owVoid" data-id="${w.id}">Void</button>` : ""}</td></tr>`).join("");
+          $("owBody").querySelectorAll(".owSel").forEach((b) => b.onclick = () => {
+            const w = owState.works.find((x) => x.id === b.dataset.id);
+            if (w) owShowDetail(w);
+          });
+          $("owBody").querySelectorAll(".owDone").forEach((b) => b.onclick = async () => {
+            try {
+              const w = await api(`/order-works/${b.dataset.id}/complete`, { method: "POST", body: JSON.stringify({}) });
+              setMsg("owMsg", `Pekerjaan ${w.number} selesai. Biaya bahan: ${money(w.totalCost)}`, "ok");
+              await loadOrderWorks(); await loadStockReport(); owShowDetail(w);
+            } catch (e) { setMsg("owMsg", e.message, "err"); }
+          });
+          $("owBody").querySelectorAll(".owVoid").forEach((b) => b.onclick = async () => {
+            try {
+              const w = await api(`/order-works/${b.dataset.id}/void`, { method: "POST", body: JSON.stringify({}) });
+              setMsg("owMsg", `Pekerjaan ${w.number} di-void`, "ok");
+              await loadOrderWorks(); await loadStockReport();
+            } catch (e) { setMsg("owMsg", e.message, "err"); }
+          });
+          if (owState.selectedId) {
+            const cur = owState.works.find((x) => x.id === owState.selectedId);
+            if (cur) owShowDetail(cur); else { $("owDetail").classList.add("hidden"); owState.selectedId = null; }
+          }
+        } catch (e) { setMsg("owMsg", e.message, "err"); }
+      }
+      $("owLoad").onclick = () => loadOrderWorks();
+      $("owCreate").onclick = async () => {
+        try {
+          const body = {
+            date: $("owDate").value, itemId: $("owItem").value, qty: $("owQty").value,
+            warehouseId: $("owWh").value || undefined, memo: $("owMemo").value || "",
+            lines: [{ itemId: $("owMatItem").value, qty: $("owMatQty").value }],
+          };
+          if ($("owSo").value) body.soId = $("owSo").value;
+          const w = await api("/order-works", { method: "POST", body: JSON.stringify(body) });
+          setMsg("owMsg", `Pekerjaan pesanan ${w.number} dibuat`, "ok");
+          $("owMemo").value = "";
+          await loadOrderWorks(); owShowDetail(w);
+        } catch (e) { setMsg("owMsg", e.message, "err"); }
+      };
+      $("owMatAdd").onclick = async () => {
+        try {
+          if (!owState.selectedId) throw new Error("Pilih pekerjaan pesanan terlebih dahulu (klik Detail)");
+          await api(`/order-works/${owState.selectedId}/materials`, {
+            method: "POST",
+            body: JSON.stringify({ lines: [{ itemId: $("owMatItem").value, qty: $("owMatQty").value }] }),
+          });
+          setMsg("owMsg", "Bahan baku ditambahkan", "ok");
+          await loadOrderWorks();
+        } catch (e) { setMsg("owMsg", e.message, "err"); }
+      };
+      $("owFulLoad").onclick = async () => {
+        try {
+          if (!$("owSo").value) throw new Error("Pilih pesanan penjualan");
+          const r = await api(`/sales-orders/${$("owSo").value}/fulfillment`);
+          $("owFulBody").innerHTML = (r.lines || []).map((l) => `<tr><td>${owEsc(l.description)}</td>
+            <td class="num">${money(l.orderedQty)}</td><td class="num">${money(l.deliveredQty)}</td>
+            <td class="num">${money(l.remainingQty)}</td><td>${l.fulfilled ? "Terpenuhi" : "Sisa"}</td></tr>`).join("");
+          setMsg("owFulMsg", `${r.salesOrder.number} · ${r.fulfilled ? "semua terpenuhi" : `${r.pendingLines} baris belum terpenuhi`} · ${(r.orderWorks || []).length} pekerjaan pesanan`, "ok");
+        } catch (e) { setMsg("owFulMsg", e.message, "err"); }
+      };
+      async function loadStockAlerts() {
+        try {
+          const r = await api("/reports/stock-alerts");
+          const rows = r.items || [];
+          $("owAlertBody").innerHTML = rows.map((x) => `<tr><td>${owEsc(x.code)}</td><td>${owEsc(x.name)}</td>
+            <td class="num">${money(x.stockQty)}</td><td class="num">${money(x.minQty)}</td><td class="num">${money(x.shortfall)}</td>
+            <td class="num">${money(x.suggestedQty || "0")}</td><td>${owEsc(x.preferredSupplierName || "—")}</td></tr>`).join("");
+          setMsg("owAlertMsg", r.hasAlert ? `ALERT: ${r.count} barang di bawah stok minimum` : "Semua barang di atas stok minimum", r.hasAlert ? "err" : "ok");
+        } catch (e) { setMsg("owAlertMsg", e.message, "err"); }
+      }
+      $("owAlertLoad").onclick = () => loadStockAlerts();
+      $("owAutoPo").onclick = async () => {
+        try {
+          const r = await api("/purchase-orders/from-minimum", { method: "POST", body: JSON.stringify({ date: $("owPoDate").value }) });
+          setMsg("owAlertMsg", `${(r.purchaseOrders || []).length} PO dibuat untuk ${r.totalItems} barang`, "ok");
+          await loadStockAlerts();
+        } catch (e) { setMsg("owAlertMsg", e.message, "err"); }
       };
       $("minLoad").onclick = async () => {
         try {
