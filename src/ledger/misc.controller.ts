@@ -15,6 +15,8 @@ import {
   createQuotation,
   deleteBudget,
   getDashboard,
+  listBudgetTransfers,
+  transferBudget,
   getQuotation,
   listAuditLogs,
   listBudgets,
@@ -162,6 +164,24 @@ export class MiscController {
     await requireModulePermission(db, ctx, "budgets");
     requireWrite(ctx);
     return deleteBudget(db, ctx, id);
+  }
+
+  @Post("budget-transfers")
+  async createBudgetTransfer(
+    @Req() req: Request,
+    @Body() body: { period?: string; fromAccountId?: string; toAccountId?: string; amount?: string | number; memo?: string },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "budgets");
+    requireWrite(ctx);
+    return transferBudget(db, ctx, body);
+  }
+
+  @Get("budget-transfers")
+  async budgetTransfers(@Req() req: Request, @Query("period") period?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "budgets");
+    return listBudgetTransfers(db, ctx.companyId, period);
   }
 
   @Get("dashboard")

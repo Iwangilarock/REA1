@@ -2102,6 +2102,15 @@
           <p id="bdMsg" class="msg"></p>
           <table><thead><tr><th>Akun</th><th>Periode</th><th class="num">Anggaran</th><th>Memo</th><th></th></tr></thead><tbody id="bdBody"></tbody></table>
           <table style="margin-top:8px"><thead><tr><th>Akun</th><th class="num">Anggaran</th><th class="num">Realisasi</th><th class="num">Selisih</th><th class="num">%</th><th>Status</th></tr></thead><tbody id="bdVarBody"></tbody></table>
+          <h4 style="font-size:13px;color:var(--mut);margin-top:14px">Transfer Anggaran</h4>
+          <div class="row" style="margin-bottom:8px">
+            <label>Dari<select id="bdFrom"></select></label>
+            <label>Ke<select id="bdTo"></select></label>
+            <label>Jumlah<input id="bdTrAmount" type="number" step="0.01" value="0" /></label>
+            <label>Memo<input id="bdTrMemo" /></label>
+            <button id="bdTransfer" class="ghost">Transfer Anggaran</button>
+          </div>
+          <table><thead><tr><th>No</th><th>Periode</th><th>Dari</th><th>Ke</th><th class="num">Jumlah</th><th>Memo</th></tr></thead><tbody id="bdTransferBody"></tbody></table>
 
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Log Aktivitas</h3>
           <div class="row" style="margin-bottom:8px">
@@ -2263,8 +2272,14 @@
           const r = await api("/accounts");
           miscCoa = (r.data || r).filter((a) => a.type === "EXPENSE" || String(a.code).startsWith("5") || String(a.code).startsWith("6"));
           const v = $("bdAcc").value;
-          $("bdAcc").innerHTML = miscCoa.map((a) => `<option value="${a.id}">${a.code} · ${a.name}</option>`).join("");
+          const opts = miscCoa.map((a) => `<option value="${a.id}">${a.code} · ${a.name}</option>`).join("");
+          $("bdAcc").innerHTML = opts;
           if (v) $("bdAcc").value = v;
+          const vf = $("bdFrom").value, vt = $("bdTo").value;
+          $("bdFrom").innerHTML = opts; $("bdTo").innerHTML = opts;
+          if (vf) $("bdFrom").value = vf;
+          if (vt) $("bdTo").value = vt;
+          else if (miscCoa.length > 1) $("bdTo").value = miscCoa[1].id;
         } catch (e) { setMsg("bdMsg", e.message, "err"); }
         await Promise.all([loadTerms(), loadQuotes(), loadBudgets(),
           api("/audit-logs?limit=" + ($("alLimit").value || 50)).then(renderAudit).catch((e) => setMsg("alMsg", e.message, "err"))]);
@@ -2325,6 +2340,8 @@
         $("bdBody").querySelectorAll(".bdDel").forEach((b) => b.onclick = async () => {
           try { await api(`/budgets/${b.dataset.id}`, { method: "DELETE" }); setMsg("bdMsg", "Anggaran dihapus", "ok"); await loadBudgets(); } catch (e) { setMsg("bdMsg", e.message, "err"); }
         });
+        const tr = await api("/budget-transfers" + q);
+        $("bdTransferBody").innerHTML = (tr.data || []).map((t) => `<tr><td>${t.number}</td><td>${t.period}</td><td>${t.fromAccountCode} · ${t.fromAccountName}</td><td>${t.toAccountCode} · ${t.toAccountName}</td><td class="num">${money(t.amount)}</td><td>${t.memo || ""}</td></tr>`).join("");
       }
       function renderAudit(r) {
         $("alBody").innerHTML = (r.data || []).map((a) => `<tr><td>${String(a.createdAt).slice(0,19).replace("T"," ")}</td><td>${a.userEmail || ""}</td><td>${a.action}</td><td>${a.entity}</td><td>${a.detail ? JSON.stringify(a.detail).slice(0,120) : ""}</td></tr>`).join("");
@@ -2350,6 +2367,12 @@
         try {
           const r = await api("/budgets", { method: "POST", body: JSON.stringify({ accountId: $("bdAcc").value, period: $("bdPeriod").value, amount: $("bdAmount").value || "0", memo: $("bdMemo").value }) });
           setMsg("bdMsg", `Anggaran ${r.accountCode} ${r.period} ${money(r.amount)}`, "ok"); await loadBudgets();
+        } catch (e) { setMsg("bdMsg", e.message, "err"); }
+      };
+      $("bdTransfer").onclick = async () => {
+        try {
+          const r = await api("/budget-transfers", { method: "POST", body: JSON.stringify({ period: $("bdPeriod").value, fromAccountId: $("bdFrom").value, toAccountId: $("bdTo").value, amount: $("bdTrAmount").value || "0", memo: $("bdTrMemo").value }) });
+          setMsg("bdMsg", `Transfer ${r.number}: ${r.fromAccountCode} ${money(r.amount)} → ${r.toAccountCode}`, "ok"); $("bdTrMemo").value = ""; await loadBudgets();
         } catch (e) { setMsg("bdMsg", e.message, "err"); }
       };
       $("bdVariance").onclick = async () => {

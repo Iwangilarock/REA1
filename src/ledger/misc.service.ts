@@ -389,6 +389,128 @@ export async function upsertBudget(
   };
 }
 
+export async function transferBudget(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  body: { period?: string; fromAccountId?: string; toAccountId?: string; amount?: string | number; memo?: string },
+) {
+  const period = requirePeriod(body?.period);
+  const fromAccountId = String(body?.fromAccountId ?? "");
+  const toAccountId = String(body?.toAccountId ?? "");
+  if (!fromAccountId || !toAccountId) {
+    throw new LedgerError("fromAccountId and toAccountId required", 400);
+  }
+  if (fromAccountId === toAccountId) {
+    throw new LedgerError("Source and destination account must differ", 400);
+  }
+  if (body?.amount === undefined || body?.amount === null || body?.amount === "") {
+    throw new LedgerError("amount required", 400);
+  }
+  const amount = dec(body.amount);
+  if (amount <= 0n) throw new LedgerError("amount must be greater than 0", 400);
+  const memo = String(body?.memo ?? "");
+
+  const accRes = await db.query<{ id: string; type: string; code: string; name: string }>(
+    `SELECT id, type, code, name FROM accounts WHERE company_id = $1 AND id = ANY($2::uuid[])`,
+    [ctx.companyId, [fromAccountId, toAccountId]],
+  );
+  const accMap = new Map(accRes.rows.map((a) => [a.id, a]));
+  if (!accMap.has(fromAccountId)) throw new LedgerError("Source account not found", 404);
+  if (!accMap.has(toAccountId)) throw new LedgerError("Destination account not found", 404);
+  if (accMap.get(fromAccountId)!.type !== "EXPENSE" || accMap.get(toAccountId)!.type !== "EXPENSE") {
+    throw new LedgerError("Budget accounts must be EXPENSE", 400);
+  }
+
+  const budRes = await db.query<{ id: string; account_id: string; amount: string }>(
+    `SELECT id, account_id, amount FROM budgets
+      WHERE company_id = $1 AND period = $2 AND account_id = ANY($3::uuid[])`,
+    [ctx.companyId, period, [fromAccountId, toAccountId]],
+  );
+  const budMap = new Map(budRes.rows.map((b) => [b.account_id, b]));
+  const fromBud = budMap.get(fromAccountId);
+  const toBud = budMap.get(toAccountId);
+  if (!fromBud) throw new LedgerError("Source budget not found", 404);
+  if (!toBud) throw new LedgerError("Destination budget not found", 404);
+  const fromAmount = dec(fromBud.amount);
+  if (fromAmount < amount) throw new LedgerError("Insufficient source budget", 400);
+  const toAmount = dec(toBud.amount);
+
+  await db.query(`UPDATE budgets SET amount = $1 WHERE id = $2 AND company_id = $3`, [
+    fmt(fromAmount - amount), fromBud.id, ctx.companyId,
+  ]);
+  await db.query(`UPDATE budgets SET amount = $1 WHERE id = $2 AND company_id = $3`, [
+    fmt(toAmount + amount), toBud.id, ctx.companyId,
+  ]);
+
+  const number = await nextNumber(db, ctx.companyId, "BT", "budget_transfers");
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO budget_transfers (id, company_id, number, period, from_account_id, to_account_id, amount, memo, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+    [id, ctx.companyId, number, period, fromAccountId, toAccountId, fmt(amount), memo, ctx.userId],
+  );
+  await audit(db, {
+    companyId: ctx.companyId, userId: ctx.userId, action: "CREATE", entity: "budget_transfer", entityId: id,
+    detail: { number, period, fromAccountId, toAccountId, amount: fmt(amount) },
+  });
+  return {
+    id,
+    number,
+    period,
+    fromAccountId,
+    fromAccountCode: accMap.get(fromAccountId)!.code,
+    fromAccountName: accMap.get(fromAccountId)!.name,
+    toAccountId,
+    toAccountCode: accMap.get(toAccountId)!.code,
+    toAccountName: accMap.get(toAccountId)!.name,
+    amount: fmt(amount),
+    fromBalance: fmt(fromAmount - amount),
+    toBalance: fmt(toAmount + amount),
+    memo,
+  };
+}
+
+export async function listBudgetTransfers(db: Queryable, companyId: string, period?: string) {
+  const params: unknown[] = [companyId];
+  let cond = "t.company_id = $1";
+  if (period) {
+    requirePeriod(period);
+    params.push(period);
+    cond += ` AND t.period = $${params.length}`;
+  }
+  const r = await db.query<{
+    id: string; number: string; period: string; amount: string; memo: string; created_at: string | Date;
+    from_account_id: string; from_code: string; from_name: string;
+    to_account_id: string; to_code: string; to_name: string;
+  }>(
+    `SELECT t.id, t.number, t.period, t.amount, t.memo, t.created_at,
+            t.from_account_id, fa.code AS from_code, fa.name AS from_name,
+            t.to_account_id, ta.code AS to_code, ta.name AS to_name
+       FROM budget_transfers t
+       JOIN accounts fa ON fa.id = t.from_account_id
+       JOIN accounts ta ON ta.id = t.to_account_id
+      WHERE ${cond}
+      ORDER BY t.created_at DESC, t.number DESC`,
+    params,
+  );
+  return {
+    data: r.rows.map((x) => ({
+      id: x.id,
+      number: x.number,
+      period: x.period,
+      fromAccountId: x.from_account_id,
+      fromAccountCode: x.from_code,
+      fromAccountName: x.from_name,
+      toAccountId: x.to_account_id,
+      toAccountCode: x.to_code,
+      toAccountName: x.to_name,
+      amount: x.amount,
+      memo: x.memo,
+      createdAt: x.created_at,
+    })),
+  };
+}
+
 export async function listBudgets(db: Queryable, companyId: string, period?: string) {
   const params: unknown[] = [companyId];
   let cond = "b.company_id = $1";
