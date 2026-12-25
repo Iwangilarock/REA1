@@ -1428,6 +1428,17 @@
           </div>
           <p id="setMsg" class="msg"></p>
 
+          <h3 style="font-size:14px;color:var(--mut)">SMTP Email Faktur Pajak</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>SMTP Host<input id="setSmtpHost" placeholder="smtp.gmail.com" /></label>
+            <label>SMTP Port<input id="setSmtpPort" type="number" min="1" max="65535" step="1" placeholder="587" /></label>
+            <label>SMTP SSL/TLS<input id="setSmtpSecure" type="checkbox" /></label>
+            <label>SMTP User<input id="setSmtpUser" placeholder="user@domain.com" /></label>
+            <label>SMTP Password<input id="setSmtpPass" type="password" placeholder="kosongkan bila tidak diubah" /></label>
+            <label>Email Pengirim (From)<input id="setSmtpFrom" placeholder="noreply@domain.com" /></label>
+          </div>
+          <p id="setSmtpMsg" class="msg"></p>
+
           <h3 style="font-size:14px;color:var(--mut)">Satuan (Unit)</h3>
           <div class="row" style="margin-bottom:8px">
             <input id="unitCode" placeholder="Kode (PCS)" />
@@ -1640,10 +1651,11 @@
             <button id="tiSave">Terbitkan Faktur Pajak</button>
           </div>
           <p id="tiMsg" class="msg"></p>
-          <table><thead><tr><th>No Internal</th><th>Tanggal</th><th>NSFP</th><th>Arah</th><th>Lawan</th><th>NPWP</th><th>Kode</th><th class="num">DPP</th><th class="num">PPN</th><th class="num">PPNBM</th><th>Status</th><th></th></tr></thead><tbody id="tiBody"></tbody></table>
+          <table><thead><tr><th>No Internal</th><th>Tanggal</th><th>NSFP</th><th>Arah</th><th>Lawan</th><th>NPWP</th><th>Kode</th><th class="num">DPP</th><th class="num">PPN</th><th class="num">PPNBM</th><th>Status</th><th>Email</th><th></th></tr></thead><tbody id="tiBody"></tbody></table>
           <div class="row" style="margin-top:8px">
             <label>Arah e-Faktur<select id="efDir"><option value="">Semua</option><option value="OUT">Keluaran</option><option value="IN">Masukan</option></select></label>
             <label>Bulan (YYYY-MM)<input id="efMonth" placeholder="2026-01" /></label>
+            <label>Format CSV<select id="efFormat"><option value="summary">Ringkasan</option><option value="legacy">e-Faktur Legacy (3.x)</option><option value="ctas">e-Faktur CTAS (4.0)</option></select></label>
             <button id="efCsv" class="ghost">Unduh CSV e-Faktur</button>
             <button id="efXml" class="ghost">Unduh XML e-Faktur</button>
           </div>
@@ -5585,6 +5597,13 @@
           $("setPrefPurchaseAcc").value = s.defaultPurchaseAccount || "1300";
           $("setPrefSalesMemo").value = s.salesInvoiceMemo || "";
           $("setPrefPurchaseMemo").value = s.purchaseInvoiceMemo || "";
+          $("setSmtpHost").value = s.smtpHost || "";
+          $("setSmtpPort").value = String(s.smtpPort ?? 587);
+          $("setSmtpSecure").checked = !!s.smtpSecure;
+          $("setSmtpUser").value = s.smtpUser || "";
+          $("setSmtpPass").value = "";
+          $("setSmtpPass").placeholder = s.smtpPasswordSet ? "tersimpan (kosongkan bila tidak diubah)" : "kosongkan bila tidak diubah";
+          $("setSmtpFrom").value = s.smtpFrom || "";
         } catch (e) { setMsg("setMsg", e.message, "err"); }
         await loadDeliveryTerms();
         await loadPrintTemplates();
@@ -5605,7 +5624,11 @@
             defaultSalesAccount: $("setPrefSalesAcc").value,
             defaultPurchaseAccount: $("setPrefPurchaseAcc").value,
             salesInvoiceMemo: $("setPrefSalesMemo").value,
-            purchaseInvoiceMemo: $("setPrefPurchaseMemo").value }) });
+            purchaseInvoiceMemo: $("setPrefPurchaseMemo").value,
+            smtpHost: $("setSmtpHost").value, smtpPort: $("setSmtpPort").value,
+            smtpSecure: $("setSmtpSecure").checked, smtpUser: $("setSmtpUser").value,
+            smtpFrom: $("setSmtpFrom").value,
+            ...($("setSmtpPass").value ? { smtpPass: $("setSmtpPass").value } : {}) }) });
           setMsg("setMsg", "Pengaturan disimpan", "ok");
           await loadSettingsTab();
         } catch (e) { setMsg("setMsg", e.message, "err"); }
@@ -5689,7 +5712,14 @@
           const r = await api("/tax-invoices");
           $("tiBody").innerHTML = (r.data || []).map((x) => `<tr><td>${x.number}</td><td>${x.date}</td><td>${x.tax_invoice_no}</td><td>${x.direction}</td><td>${x.partner_name}</td><td>${x.partner_npwp || ""}</td><td>${x.transaction_code || ""}</td>
             <td class="num">${money(x.dpp)}</td><td class="num">${money(x.ppn)}</td><td class="num">${money(x.ppnbm)}</td><td>${x.status}</td>
-            <td>${x.status === "POSTED" ? `<button class="ghost tiVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
+            <td>${x.emailed_at ? `Terkirim ke ${x.emailed_to || ""}` : ""}</td>
+            <td>${x.status === "POSTED" ? `<button class="ghost tiEmail" data-id="${x.id}">Email</button> <button class="ghost tiVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
+          $("tiBody").querySelectorAll(".tiEmail").forEach((b) => b.onclick = async () => {
+            const to = prompt("Email tujuan faktur pajak");
+            if (!to) return;
+            try { await api(`/tax-invoices/${b.dataset.id}/email`, { method: "POST", body: JSON.stringify({ to }) }); setMsg("tiMsg", "Email faktur pajak terkirim", "ok"); await loadTaxTab(); }
+            catch (e2) { setMsg("tiMsg", e2.message, "err"); }
+          });
           $("tiBody").querySelectorAll(".tiVoid").forEach((b) => b.onclick = async () => {
             try { await api(`/tax-invoices/${b.dataset.id}/void`, { method: "POST", body: "{}" }); setMsg("tiMsg", "Faktur pajak dibatalkan", "ok"); await loadTaxTab(); }
             catch (e2) { setMsg("tiMsg", e2.message, "err"); }
@@ -6275,6 +6305,7 @@
         const q = new URLSearchParams();
         if ($("efDir").value) q.set("direction", $("efDir").value);
         if ($("efMonth").value) q.set("month", $("efMonth").value);
+        if ($("efFormat").value) q.set("format", $("efFormat").value);
         downloadAuthed(`/reports/efaktur.csv${q.toString() ? `?${q}` : ""}`, "efMsg");
       };
       $("vatCsv").onclick = () => {

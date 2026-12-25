@@ -22,6 +22,12 @@ interface SettingsRow {
   default_purchase_account: string;
   sales_invoice_memo: string;
   purchase_invoice_memo: string;
+  smtp_host: string;
+  smtp_port: number;
+  smtp_secure: boolean;
+  smtp_user: string;
+  smtp_pass: string;
+  smtp_from: string;
   updated_at: string | Date;
 }
 
@@ -44,6 +50,12 @@ export interface SettingsInput {
   defaultPurchaseAccount?: string;
   salesInvoiceMemo?: string;
   purchaseInvoiceMemo?: string;
+  smtpHost?: string;
+  smtpPort?: number | string;
+  smtpSecure?: boolean;
+  smtpUser?: string;
+  smtpPass?: string;
+  smtpFrom?: string;
 }
 
 async function ensureRow(db: Queryable, companyId: string): Promise<SettingsRow> {
@@ -56,6 +68,7 @@ async function ensureRow(db: Queryable, companyId: string): Promise<SettingsRow>
             tax_rate, invoice_footer, date_format, default_unit, default_brand,
             default_payment_term_days, negative_stock_allowed, quantity_decimals,
             default_sales_account, default_purchase_account, sales_invoice_memo, purchase_invoice_memo,
+            smtp_host, smtp_port, smtp_secure, smtp_user, smtp_pass, smtp_from,
             updated_at
        FROM company_settings WHERE company_id = $1`,
     [companyId],
@@ -85,6 +98,12 @@ async function toJson(db: Queryable, companyId: string, row: SettingsRow) {
     defaultPurchaseAccount: row.default_purchase_account || "1300",
     salesInvoiceMemo: row.sales_invoice_memo ?? "",
     purchaseInvoiceMemo: row.purchase_invoice_memo ?? "",
+    smtpHost: row.smtp_host ?? "",
+    smtpPort: Number(row.smtp_port ?? 587),
+    smtpSecure: Boolean(row.smtp_secure),
+    smtpUser: row.smtp_user ?? "",
+    smtpPasswordSet: Boolean(row.smtp_pass),
+    smtpFrom: row.smtp_from ?? "",
   };
 }
 
@@ -171,6 +190,22 @@ export async function updateSettings(
   const purchaseInvoiceMemo =
     b.purchaseInvoiceMemo === undefined ? cur.purchase_invoice_memo : String(b.purchaseInvoiceMemo ?? "");
 
+  const smtpHost = b.smtpHost === undefined ? cur.smtp_host : String(b.smtpHost ?? "").trim();
+  if (/\s/.test(smtpHost)) throw new LedgerError("Invalid SMTP host", 400);
+  let smtpPort = Number(cur.smtp_port ?? 587);
+  if (b.smtpPort !== undefined && b.smtpPort !== null && (b.smtpPort as unknown) !== "") {
+    const n = Number(b.smtpPort);
+    if (!Number.isInteger(n) || n < 1 || n > 65535) throw new LedgerError("Invalid SMTP port", 400);
+    smtpPort = n;
+  }
+  const smtpSecure = b.smtpSecure === undefined ? Boolean(cur.smtp_secure) : Boolean(b.smtpSecure);
+  const smtpUser = b.smtpUser === undefined ? cur.smtp_user : String(b.smtpUser ?? "").trim();
+  const smtpPass = b.smtpPass === undefined ? cur.smtp_pass : String(b.smtpPass ?? "");
+  const smtpFrom = b.smtpFrom === undefined ? cur.smtp_from : String(b.smtpFrom ?? "").trim();
+  if (smtpFrom && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(smtpFrom)) {
+    throw new LedgerError("Invalid SMTP from address", 400);
+  }
+
   await db.query(
     `UPDATE company_settings
         SET address = $1, phone = $2, email = $3, npwp = $4,
@@ -179,11 +214,14 @@ export async function updateSettings(
             default_unit = $10, default_brand = $11, default_payment_term_days = $12,
             negative_stock_allowed = $13, quantity_decimals = $14,
             default_sales_account = $15, default_purchase_account = $16,
-            sales_invoice_memo = $17, purchase_invoice_memo = $18
-      WHERE company_id = $19`,
+            sales_invoice_memo = $17, purchase_invoice_memo = $18,
+            smtp_host = $19, smtp_port = $20, smtp_secure = $21,
+            smtp_user = $22, smtp_pass = $23, smtp_from = $24
+      WHERE company_id = $25`,
     [address, phone, email, npwp, fiscalYearStartMonth, taxEnabled, fmt(taxRate), invoiceFooter, dateFormat,
      defaultUnit, defaultBrand, defaultPaymentTermDays, negativeStockAllowed, quantityDecimals,
-     defaultSalesAccount, defaultPurchaseAccount, salesInvoiceMemo, purchaseInvoiceMemo, ctx.companyId],
+     defaultSalesAccount, defaultPurchaseAccount, salesInvoiceMemo, purchaseInvoiceMemo,
+     smtpHost, smtpPort, smtpSecure, smtpUser, smtpPass, smtpFrom, ctx.companyId],
   );
   await audit(db, {
     companyId: ctx.companyId,
@@ -191,7 +229,7 @@ export async function updateSettings(
     action: "UPDATE",
     entity: "company_settings",
     entityId: ctx.companyId,
-    detail: { fiscalYearStartMonth, taxEnabled, taxRate: fmt(taxRate), dateFormat, defaultUnit, defaultBrand, defaultPaymentTermDays, negativeStockAllowed, quantityDecimals, defaultSalesAccount, defaultPurchaseAccount, salesInvoiceMemo, purchaseInvoiceMemo },
+    detail: { fiscalYearStartMonth, taxEnabled, taxRate: fmt(taxRate), dateFormat, defaultUnit, defaultBrand, defaultPaymentTermDays, negativeStockAllowed, quantityDecimals, defaultSalesAccount, defaultPurchaseAccount, salesInvoiceMemo, purchaseInvoiceMemo, smtpHost, smtpPort, smtpSecure, smtpUser, smtpFrom },
   });
   return getSettings(db, ctx.companyId);
 }

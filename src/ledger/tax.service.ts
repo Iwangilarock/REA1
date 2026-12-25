@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal } from "../ledger.js";
+import { isValidEmail, MailerError, sendMail } from "../mailer.js";
 
 const KINDS = ["PPN_OUT", "PPN_IN", "PPH21", "PPH23", "PPH_FINAL", "PPH_15", "PPH_22", "PPH_24", "PPH_4_2"] as const;
 type TaxKind = (typeof KINDS)[number];
@@ -315,9 +316,10 @@ export async function listTaxInvoices(db: Queryable, companyId: string, directio
     id: string; number: string; date: string; tax_invoice_no: string; direction: string; partner_name: string;
     dpp: string; ppn: string; ppnbm: string; description: string; sales_invoice_id: string | null;
     partner_npwp: string; transaction_code: string; status: string; created_at: string;
+    emailed_at: string | null; emailed_to: string | null;
   }>(
     `SELECT id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, ppnbm, description,
-            sales_invoice_id, partner_npwp, transaction_code, status, created_at
+            sales_invoice_id, partner_npwp, transaction_code, status, created_at, emailed_at, emailed_to
        FROM tax_invoices WHERE ${where.join(" AND ")}
       ORDER BY date DESC, number DESC`,
     params,
@@ -334,53 +336,296 @@ export async function listTaxInvoices(db: Queryable, companyId: string, directio
 }
 
 // e-Faktur CSV: one row per tax invoice, compatible with the DJP e-Faktur desktop import.
-export async function efakturCsv(db: Queryable, companyId: string, direction?: string, month?: string) {
+export interface EfakturRow {
+  number: string;
+  date: string;
+  tax_invoice_no: string;
+  direction: string;
+  partner_name: string;
+  partner_npwp: string;
+  transaction_code: string;
+  dpp: string;
+  ppn: string;
+  ppnbm: string;
+  description: string;
+  sales_invoice_id: string | null;
+}
+
+const EFAKTUR_LEGACY_HEADER = [
+  "FK", "KD_JENIS_TRANSAKSI", "FG_PENGGANTI", "NOMOR_FAKTUR", "MASA_PAJAK", "TAHUN_PAJAK",
+  "TANGGAL_FAKTUR", "NPWP", "NAMA", "ALAMAT_LENGKAP", "JUMLAH_DPP", "JUMLAH_PPN", "JUMLAH_PPNBM",
+  "ID_KETERANGAN_TAMBAHAN", "FG_UANG_MUKA", "UANG_MUKA_DPP", "UANG_MUKA_PPN", "UANG_MUKA_PPNBM", "REFERENSI",
+];
+const EFAKTUR_CTAS_HEADER = [
+  "FK", "KD_JENIS_TRANSAKSI", "FG_PENGGANTI", "NOMOR_FAKTUR", "MASA_PAJAK", "TAHUN_PAJAK",
+  "TANGGAL_FAKTUR", "NPWP", "NAMA", "ALAMAT_PEMBELI", "JUMLAH_DPP", "JUMLAH_PPN", "JUMLAH_PPNBM",
+  "ID_KETERANGAN_TAMBAHAN", "FG_UANG_MUKA", "UANG_MUKA_DPP", "UANG_MUKA_PPN", "UANG_MUKA_PPNBM", "REFERENSI",
+];
+const EFAKTUR_LT_HEADER = [
+  "LT", "NPWP", "NAMA", "JALAN", "BLOK", "NOMOR", "RT", "RW", "KELURAHAN", "DISTRIK",
+  "KOTA", "PROVINSI", "KODE_POS", "TELP", "EMAIL", "WEBSITE",
+];
+const EFAKTUR_OF_HEADER = [
+  "OF", "KODE_OBJEK", "NAMA", "HARGA_SATUAN", "JUMLAH_BARANG", "HARGA_TOTAL", "DISKON",
+  "DPP", "PPN", "TARIF_PPNBM", "PPNBM",
+];
+
+// Membagi nilai total ke beberapa baris secara proporsional; sisa pembulatan masuk baris terakhir.
+function allocate(total: bigint, weights: bigint[]): bigint[] {
+  const sum = weights.reduce((a, b) => a + b, 0n);
+  if (weights.length === 0) return [];
+  if (sum === 0n) {
+    const out = weights.map(() => 0n);
+    out[out.length - 1] = total;
+    return out;
+  }
+  const out: bigint[] = [];
+  let used = 0n;
+  for (let i = 0; i < weights.length; i++) {
+    if (i === weights.length - 1) {
+      out.push(total - used);
+    } else {
+      const v = (total * weights[i]) / sum;
+      out.push(v);
+      used += v;
+    }
+  }
+  return out;
+}
+
+async function efakturLinesFor(
+  db: Queryable,
+  companyId: string,
+  inv: EfakturRow,
+): Promise<{ description: string; qty: string; unit_price: string; amount: string }[]> {
+  if (!inv.sales_invoice_id) return [];
+  const r = await db.query<{ description: string; qty: string; unit_price: string; amount: string }>(
+    `SELECT description, qty, unit_price, amount
+       FROM sales_invoice_lines WHERE company_id = $1 AND invoice_id = $2
+      ORDER BY description, unit_price, qty`,
+    [companyId, inv.sales_invoice_id],
+  );
+  return r.rows;
+}
+
+export async function efakturCsv(
+  db: Queryable,
+  companyId: string,
+  direction?: string,
+  month?: string,
+  format: string = "summary",
+) {
   if (direction && direction !== "OUT" && direction !== "IN") throw new LedgerError("Invalid direction", 400);
   if (month && !/^\d{4}-\d{2}$/.test(month)) throw new LedgerError("month must be YYYY-MM", 400);
+  if (!["summary", "legacy", "ctas"].includes(format)) {
+    throw new LedgerError("format must be summary, legacy or ctas", 400);
+  }
   const where = ["company_id = $1", "status = 'POSTED'"];
   const params: unknown[] = [companyId];
   if (direction) { params.push(direction); where.push(`direction = $${params.length}`); }
   if (month) { params.push(month); where.push(`to_char(date,'YYYY-MM') = $${params.length}`); }
-  const r = await db.query<{
-    number: string; date: string; tax_invoice_no: string; direction: string; partner_name: string;
-    partner_npwp: string; transaction_code: string; dpp: string; ppn: string; description: string;
-  }>(
-    `SELECT number, date, tax_invoice_no, direction, partner_name, partner_npwp, transaction_code, dpp, ppn, description
+  const r = await db.query<EfakturRow>(
+    `SELECT number, date, tax_invoice_no, direction, partner_name, partner_npwp, transaction_code,
+            dpp, ppn, ppnbm, description, sales_invoice_id
        FROM tax_invoices WHERE ${where.join(" AND ")}
       ORDER BY date, number`,
     params,
   );
-  const rows = r.rows.map((row) => {
-    const dpp = dec(row.dpp);
-    const ppn = dec(row.ppn);
-    const date = dateIso(row.date);
+  const suffix = [direction ?? "ALL", month ?? "ALL"].join("-");
+
+  if (format === "summary") {
+    const rows = r.rows.map((row) => {
+      const dpp = dec(row.dpp);
+      const ppn = dec(row.ppn);
+      const date = dateIso(row.date);
+      const [yyyy, mm, dd] = date.split("-");
+      return [
+        "FK",
+        row.transaction_code || "04",
+        "0",
+        row.tax_invoice_no.split("-").pop() ?? "",
+        mm,
+        yyyy,
+        `${dd}/${mm}/${yyyy}`,
+        row.partner_npwp,
+        row.partner_name,
+        row.direction === "OUT" ? "010" : "020",
+        fmt(dpp),
+        fmt(ppn),
+        fmt(dpp + ppn),
+        row.description ?? "",
+      ];
+    });
+    return {
+      filename: `efaktur-${suffix}.csv`,
+      header: [
+        "FK", "KD_JENIS_TRANSAKSI", "FG_PENGGANTI", "NOMOR_FAKTUR", "MASA_PAJAK", "TAHUN_PAJAK",
+        "TANGGAL_FAKTUR", "NPWP", "NAMA", "KODE_JENIS", "DPP", "PPN", "JUMLAH", "KETERANGAN",
+      ],
+      rows,
+    };
+  }
+
+  // legacy = e-Faktur 3.x desktop (baris FK, LT, OF per faktur)
+  // ctas   = e-Faktur 4.0 / Next (baris FK dengan ALAMAT_PEMBELI, lalu OF; tanpa LT)
+  const rows: (string | number)[][] = [];
+  for (const inv of r.rows) {
+    const dpp = dec(inv.dpp);
+    const ppn = dec(inv.ppn);
+    const ppnbm = dec(inv.ppnbm ?? "0");
+    const date = dateIso(inv.date);
     const [yyyy, mm, dd] = date.split("-");
-    return [
+    const nomor = inv.tax_invoice_no.split("-").pop() ?? "";
+    const fkBase: (string | number)[] = [
       "FK",
-      row.transaction_code || "04",
+      inv.transaction_code || "04",
       "0",
-      row.tax_invoice_no.split("-").pop() ?? "",
+      nomor,
       mm,
       yyyy,
       `${dd}/${mm}/${yyyy}`,
-      row.partner_npwp,
-      row.partner_name,
-      row.direction === "OUT" ? "010" : "020",
-      fmt(dpp),
-      fmt(ppn),
-      fmt(dpp + ppn),
-      row.description ?? "",
+      inv.partner_npwp,
+      inv.partner_name,
     ];
-  });
-  const suffix = [direction ?? "ALL", month ?? "ALL"].join("-");
+    const fkTail = [
+      fmt(dpp), fmt(ppn), fmt(ppnbm),
+      "", "0", "0", "0", "0", "",
+    ];
+    if (format === "legacy") {
+      rows.push([...fkBase, "", ...fkTail]);
+      rows.push(["LT", inv.partner_npwp, inv.partner_name, "", "", "", "", "", "", "", "", "", "", "", "", ""]);
+    } else {
+      rows.push([...fkBase, "", ...fkTail]);
+    }
+    const lines = await efakturLinesFor(db, companyId, inv);
+    if (lines.length === 0) {
+      rows.push([
+        "OF", "00", inv.description || inv.partner_name,
+        fmt(dpp), "1.0000", fmt(dpp), "0",
+        fmt(dpp), fmt(ppn), "0", fmt(ppnbm),
+      ]);
+      continue;
+    }
+    const amounts = lines.map((l) => dec(l.amount));
+    const dps = allocate(dpp, amounts);
+    const ppns = allocate(ppn, dps);
+    lines.forEach((l, i) => {
+      rows.push([
+        "OF", "00", l.description || inv.partner_name,
+        fmt(dec(l.unit_price)), fmt(dec(l.qty)), fmt(dec(l.amount)), "0",
+        fmt(dps[i]), fmt(ppns[i]), "0", i === lines.length - 1 ? fmt(ppnbm) : "0",
+      ]);
+    });
+  }
   return {
-    filename: `efaktur-${suffix}.csv`,
-    header: [
-      "FK", "KD_JENIS_TRANSAKSI", "FG_PENGGANTI", "NOMOR_FAKTUR", "MASA_PAJAK", "TAHUN_PAJAK",
-      "TANGGAL_FAKTUR", "NPWP", "NAMA", "KODE_JENIS", "DPP", "PPN", "JUMLAH", "KETERANGAN",
-    ],
+    filename: `efaktur-${format}-${suffix}.csv`,
+    header: format === "legacy" ? EFAKTUR_LEGACY_HEADER : EFAKTUR_CTAS_HEADER,
     rows,
+    ltHeader: format === "legacy" ? EFAKTUR_LT_HEADER : undefined,
+    ofHeader: EFAKTUR_OF_HEADER,
   };
+}
+
+export async function emailTaxInvoice(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+  body: { to?: string },
+) {
+  const r = await db.query<EfakturRow & { status: string }>(
+    `SELECT id, number, date, tax_invoice_no, direction, partner_name, partner_npwp, transaction_code,
+            dpp, ppn, ppnbm, description, sales_invoice_id, status
+       FROM tax_invoices WHERE id = $1 AND company_id = $2`,
+    [id, ctx.companyId],
+  );
+  const inv = r.rows[0];
+  if (!inv) throw new LedgerError("Tax invoice not found", 404);
+  if (inv.status === "VOID") throw new LedgerError("Tax invoice already void", 400);
+
+  const to = String(body?.to ?? "").trim();
+  if (!to) throw new LedgerError("Recipient email required", 400);
+  if (!isValidEmail(to)) throw new LedgerError("Invalid recipient email", 400);
+
+  const st = await db.query<{
+    company_name: string; smtp_host: string; smtp_port: number; smtp_secure: boolean;
+    smtp_user: string; smtp_pass: string; smtp_from: string;
+  }>(
+    `SELECT c.name AS company_name, s.smtp_host, s.smtp_port, s.smtp_secure, s.smtp_user, s.smtp_pass, s.smtp_from
+       FROM companies c LEFT JOIN company_settings s ON s.company_id = c.id
+      WHERE c.id = $1`,
+    [ctx.companyId],
+  );
+  const cfgRow = st.rows[0];
+  if (!cfgRow?.smtp_host) throw new LedgerError("SMTP not configured", 400);
+  if (!cfgRow.smtp_from) throw new LedgerError("SMTP from address not configured", 400);
+
+  const taxInvoiceNo = inv.tax_invoice_no;
+  const companyName = cfgRow.company_name ?? "";
+  const subject = `Faktur Pajak ${taxInvoiceNo}`;
+  const text = [
+    `Faktur Pajak: ${taxInvoiceNo}`,
+    `Perusahaan: ${companyName}`,
+    `Tanggal: ${dateIso(inv.date)}`,
+    `Pembeli: ${inv.partner_name} (NPWP ${inv.partner_npwp || "-"})`,
+    `DPP: ${fmt(dec(inv.dpp))}`,
+    `PPN: ${fmt(dec(inv.ppn))}`,
+    `PPNBM: ${fmt(dec(inv.ppnbm ?? "0"))}`,
+    `Keterangan: ${inv.description || "-"}`,
+  ].join("\n");
+  const html = `<h3>Faktur Pajak ${escapeHtml(taxInvoiceNo)}</h3>
+<p><b>Perusahaan:</b> ${escapeHtml(companyName)}<br/>
+<b>Tanggal:</b> ${escapeHtml(dateIso(inv.date))}<br/>
+<b>Pembeli:</b> ${escapeHtml(inv.partner_name)}<br/>
+<b>NPWP Pembeli:</b> ${escapeHtml(inv.partner_npwp || "-")}</p>
+<table border="1" cellpadding="4" cellspacing="0">
+<tr><th align="left">DPP</th><td>${fmt(dec(inv.dpp))}</td></tr>
+<tr><th align="left">PPN</th><td>${fmt(dec(inv.ppn))}</td></tr>
+<tr><th align="left">PPNBM</th><td>${fmt(dec(inv.ppnbm ?? "0"))}</td></tr>
+</table>
+<p><b>Keterangan:</b> ${escapeHtml(inv.description || "-")}</p>`;
+
+  try {
+    await sendMail(
+      {
+        host: cfgRow.smtp_host,
+        port: Number(cfgRow.smtp_port ?? 587),
+        secure: Boolean(cfgRow.smtp_secure),
+        user: cfgRow.smtp_user ?? "",
+        pass: cfgRow.smtp_pass ?? "",
+        from: cfgRow.smtp_from,
+      },
+      { to, subject, text, html },
+    );
+  } catch (e) {
+    if (e instanceof MailerError) throw new LedgerError(`Failed to send email: ${e.message}`, 400);
+    throw e;
+  }
+
+  const upd = await db.query<{ emailed_at: string | Date }>(
+    `UPDATE tax_invoices SET emailed_at = now(), emailed_to = $1
+      WHERE id = $2 AND company_id = $3 RETURNING emailed_at`,
+    [to, id, ctx.companyId],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "EMAIL",
+    entity: "tax_invoice",
+    entityId: id,
+    detail: { to, taxInvoiceNo, number: inv.number },
+  });
+  return {
+    id,
+    number: inv.number,
+    taxInvoiceNo,
+    to,
+    subject,
+    emailedAt: upd.rows[0]?.emailed_at ?? null,
+  };
+}
+
+function escapeHtml(v: string): string {
+  return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
 }
 
 export async function voidTaxInvoice(db: Queryable, ctx: { companyId: string; userId: string }, id: string) {

@@ -4,7 +4,7 @@ import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
 import { toCsv } from "./report-csv.js";
-import { efakturCsv, efakturXml, vatReturnCsv } from "./tax.service.js";
+import { efakturCsv, efakturXml, emailTaxInvoice, vatReturnCsv } from "./tax.service.js";
 import {
   createSerial,
   createTax,
@@ -140,6 +140,14 @@ export class TaxController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
     return listTaxInvoices(db, ctx.companyId, direction, month);
+  }
+
+  @Post("tax-invoices/:id/email")
+  async emailInvoice(@Req() req: Request, @Param("id") id: string, @Body() body: { to?: string }) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    return emailTaxInvoice(db, ctx, id, body ?? {});
   }
 
   @Post("tax-invoices/:id/void")
@@ -424,10 +432,11 @@ export class TaxController {
     @Res() res: Response,
     @Query("direction") direction?: string,
     @Query("month") month?: string,
+    @Query("format") format?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    const table = await efakturCsv(db, ctx.companyId, direction, month);
+    const table = await efakturCsv(db, ctx.companyId, direction, month, format);
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));
