@@ -27,16 +27,18 @@ Total ± 177 topik tutorial.
 
 Legenda: **ADA** (API+test+UI), **SEBAGIAN** (sebagian aturan/field), **BELUM**.
 
-### 1. Dashboard (help) — BELUM
+### 1. Dashboard (help) — SEBAGIAN
 Widget: arus kas, beban, faktur terlewat/jatuh tempo, saldo kas & bank, laba rugi tahun ini, pelanggan berutang, aktivitas penjualan, permintaan barang antar cabang, pesanan penjualan, monitoring HPP & margin, laba per cabang.
 Di menu-tree: widget upcoming-events, top-expense, sales, recently-transaction, purchase, profit-loss, net-sales, cash-flow.
 
+Status: **SEBAGIAN** — kartu ringkasan Kas & Bank, Piutang, Utang, Pendapatan/Beban/Laba Bersih bulan berjalan, Nilai Persediaan, Stok Menipis, saldo per bank, dan jurnal terbaru (`GET /dashboard?asOf=`, UI `loadDashboard`). Widget yang bisa diatur, upcoming events, grafik, dan laba per cabang **BELUM**.
+
 ### 2. Pengaturan — SEBAGIAN
-- Preferensi (17 artikel): fitur per modul, periode, akun default, dll — **SEBAGIAN** (company_settings: pajak, tahun buku, footer).
+- Preferensi (17 artikel): fitur per modul, periode, akun default, dll — **SEBAGIAN** (`company_settings`: nama/alamat/telepon/email/NPWP, tahun buku, PPN, footer faktur, format tanggal YYYY-MM-DD atau DD/MM/YYYY; preferensi per modul lainnya BELUM).
 - Akses Grup / hak akses — **ADA** (F22: `access-groups` CRUD + izin per modul 18 kunci via `GET/PUT access-groups/:id/permissions`; pemeriksaan `requireModulePermission` di semua controller; `allowOverBudget` per grup; role OWNER/ADMIN/OPERATOR/VIEWER; UI tab Dimensi & Akses).
 - Pengguna — **ADA** (F22: `GET/POST/PUT/DELETE companies/:companyId/users` dengan role, `groupId`, `branchIds`; pembatasan cabang per user; hanya OWNER/ADMIN yang boleh kelola grup & pengguna).
 - Penomoran (format nomor per dokumen, romawi, counter) — **ADA** (F21: `numbering-formats` + `numbering-counters`, token `{PREFIX}{YYYY}{YY}{MM}{DD}{ROMAN}{SEQ}{SEQ:n}`, reset NONE/YEARLY/MONTHLY, counter per periode, preview, fallback `PREFIX-000000` bila tidak ada format; berlaku untuk semua pemanggil `nextNumber`).
-- Desain Cetakan (40 artikel) — **BELUM**.
+- Desain Cetakan (40 artikel) — **ADA** (F28: `print-templates` CRUD + default per jenis dokumen, ukuran kertas A4/A5/LETTER, salinan 1–5, header/footer, opsi pajak & tanda tangan; cetak HTML `GET /print/:docType/:id` untuk SALES_INVOICE, SALES_ORDER, DELIVERY, PURCHASE_INVOICE, PURCHASE_ORDER).
 - Penyetuju Transaksi / Approval — **ADA** (F22: `approval-setting` toggle, jurnal operator yang dikirim saat approval aktif disimpan sebagai `approvals` PENDING tanpa posting; `approve`/`reject`/`batch-approve`; jurnal baru diposting setelah approve; transaksi tertahan tidak masuk laporan; audit peminta & pemutus; UI di tab Dimensi & Akses).
 
 ### 3. Perusahaan — SEBAGIAN
@@ -44,71 +46,71 @@ Di menu-tree: widget upcoming-events, top-expense, sales, recently-transaction, 
 - Cabang — **ADA** (F22: `branches` CRUD (nama, telepon, alamat), dimensi `branchId` di jurnal, laporan `reports/profit-loss-by-dimension` & `reports/balance-by-dimension` (dimension=branch|department|project), filter dimensi di trial balance/neraca/laba rugi; cabang yang sudah dipakai tidak bisa dihapus).
 - Pajak (master pajak, akun pajak, PPN/PPh, tarif, kena pajak) — **SEBAGIAN** (F10: `taxes` PPN_OUT/PPN_IN/PPH21/PPH23, PPN di faktur/retur, `tax-invoice-serials` NSFP sederhana, `tax-invoices` keluaran/masukan + void, laporan `reports/vat-return`; F20: bukti potong PPh 23 `pph23-withholdings` WITHHELD/RECEIVED + void, `reports/pph23-return` + `.csv`, `reports/pph21-summary` + `.csv`; F26.3: `tax-invoices` menerima `partnerNpwp` dan `transactionCode` (2 digit, default `04`), ekspor CSV e-Faktur `reports/efaktur.csv?direction=&month=` (baris POSTED saja, FK/KD_JENIS_TRANSAKSI/FG_PENGGANTI/NOMOR_FAKTUR/MASA_PAJAK/TAHUN_PAJAK/TANGGAL_FAKTUR/NPWP/NAMA/KODE_JENIS/DPP/PPN/JUMLAH/KETERANGAN), laporan 1721-A1 `reports/pph21-1721-a1` + `.csv?year=`; F27: `ppnbm` di faktur pajak, `reports/vat-return` (priorCredit, status LEBIH_BAYAR, detail OUT/IN) + `.csv` (SPT Masa PPN), `reports/efaktur.xml`, SPT Masa PPh 21 `reports/pph21-spt` + `.csv`, e-Bupot PPh 23 `reports/pph23-bupot` + `.csv`; BELUM: e-Faktur CTAS/Legacy, email faktur pajak, SPT 15/1721/ePPh, upload e-Bupot).
 - Syarat Pembayaran (payment term) — **ADA** (F14: `payment-terms`, dropdown faktur jual/beli).
-- Pengiriman / FOB — **BELUM**.
+- Pengiriman / FOB — **ADA** (F28: `delivery-terms` CRUD (`code`, `name`, `description`, `isActive`); `fob` Incoterms 2020 (EXW/FCA/FAS/FOB/CFR/CIF/CPT/CIP/DAP/DPU/DDP) + `deliveryTermId` di SO dan faktur penjualan).
 - Gaji dan Tunjangan / Karyawan — **SEBAGIAN** (F10: `employees`, `payrolls`, `reports/payroll-summary`; F20: `pph21.ts` PTKP 12 status, TER Kategori A/B/C PP 58/2023, progresif Pasal 17 + biaya jabatan 5% maks 6jt; payroll `calculation` RATE/TER/ANNUAL + `pph21_info`; F26.3: karyawan & payroll punya `pension_contribution`/`bpjs_health` (opsional, default 0), iuran pensiun mengurangi PKP PPh 21 tahunan, potongan dikreditkan ke akun `2210` "Utang Iuran Pensiun & BPJS" (dibuat otomatis), jurnal payroll: debit gaji 6100, kredit 2200 PPh 21, kredit 2210 potongan, kredit bank neto; laporan 1721-A1 per karyawan per tahun (`reports/pph21-1721-a1` + `.csv`); F27: payroll `kind` REGULAR/THR/BONUS + `calculation=TRUE_UP` (selisih setahun vs YTD, refund didebit ke akun pajak), SPT Masa PPh 21 `reports/pph21-spt` + `.csv`; BELUM: form 1721 resmi DJP).
 - Transaksi Berulang (recurring) — **ADA** (F21: `recurring-transactions` template jurnal dengan frekuensi DAILY/WEEKLY/MONTHLY/QUARTERLY/YEARLY + interval, tanggal mulai/akhir, run manual & `run-due` catch-up, jurnal source `REC`, auto-nonaktif setelah `endDate`; UI tab Berulang & Tutup Buku).
 - Proses Akhir Bulan (tutup buku, penyusutan via proses, cegah stok minus) — **ADA** (F17 `period-closings`; F21 `GET /month-end/preview` + `POST /month-end/process`: pra-cek stok minus menolak seluruh proses, urutan tetap recurring → penyusutan → revaluasi kurs → tutup buku, status per langkah DONE/SKIPPED/ERROR).
 - Departemen & Proyek — **ADA** (F22: `departments` & `projects` CRUD dengan induk/hierarki, proyek: no kontrak, pelanggan, kontak, manajer, tgl mulai/selesai, % penyelesaian, alamat; dimensi `departmentId`/`projectId` di jurnal dan laporan per dimensi).
-- Kontak, Kalender, Log Aktivitas, Transaksi Favorit (memorize) — **BELUM** (audit ada internal).
+- Kontak, Kalender, Log Aktivitas, Transaksi Favorit (memorize) — **ADA** (kontak master `contacts` + detail `contacts/:id` F19/F24, `contactId` di SO/SI/PO/PI; kalender `calendar-events` & `calendar`; log aktivitas `audit-logs` F23; transaksi favorit `favorite-transactions`).
 
 ### 4. Buku Besar — SEBAGIAN
 - Akun Perkiraan (COA) — **ADA** (F1).
 - Jurnal Umum + Histori/Log — **ADA** (jurnal + void/reverse).
 - Pencatatan Beban (expense accrual) — **ADA** (F19: `/accruals` → jurnal Dr beban / Cr 2160 Utang Beban, `/settle` Dr utang / Cr bank, `/void` reversal; laporan `reports/expense-accruals` + umur; auto-jurnal akrual berulang BELUM).
-- Pencatatan Gaji (+PPh 21, THR, karyawan baru, Desember) — **SEBAGIAN** (F20 payrolls mode RATE/TER/ANNUAL; THR/Desember true-up BELUM).
+- Pencatatan Gaji (+PPh 21, THR, karyawan baru, Desember) — **SEBAGIAN** (F20 payrolls mode RATE/TER/ANNUAL; F27 `kind` REGULAR/THR/BONUS dan `calculation=TRUE_UP` untuk perhitungan setahun/Desember; form 1721 resmi DJP BELUM).
 - Anggaran / Transfer Anggaran / Monitor Anggaran — **SEBAGIAN** (F13: `budgets` + `reports/budget-variance`; transfer anggaran BELUM).
-- Pinjaman Karyawan — **BELUM**.
+- Pinjaman Karyawan — **ADA** (F25.2: `employee-loans` + angsuran + void, jurnal Dr 1170 / Cr bank, bunga ke 4200, laporan `reports/employee-loans` per karyawan).
 - Histori Akun — **SEBAGIAN** (bisa lihat buku besar per akun; buku besar pembantu piutang/utang, kartu uang muka, retur per barang, laba ditahan, perubahan ekuitas, arus kas multi periode, perbandingan periode F26.2).
 
 ### 5. Kas & Bank — SEBAGIAN
 - Pembayaran, Penerimaan, Transfer Bank — **ADA** (F3).
-- Rekonsiliasi Bank, Rekening Koran, Histori Bank — **SEBAGIAN** (rekonsiliasi ada; rekening koran/bank book belum).
+- Rekonsiliasi Bank, Rekening Koran, Histori Bank — **SEBAGIAN** (rekonsiliasi bank ADA; impor rekening koran e-banking + matching F23 ADA (`integrations/ebanking/import|statements|match`); histori bank/bank book BELUM).
 - Pencairan Pinjaman, Pembayaran Angsuran, Pelunasan Pinjaman — **BELUM**.
-- SmartLink e-Banking / VA / e-Payment — **BELUM** (integrasi pihak ketiga; di luar inti).
+- SmartLink e-Banking / VA / e-Payment — **SEBAGIAN** (F23: impor rekening koran e-banking + matching, VA bills + notifikasi, e-payment link publik; integrasi real-time ke bank/pihak ketiga BELUM).
 
 ### 6. Penjualan — SEBAGIAN
-- Pelanggan, Kategori Pelanggan — **SEBAGIAN** (F19: master `contacts` CUSTOMER/SUPPLIER/BOTH + `master_categories`; dokumen penjualan masih `customerName` teks bebas, belum pakai contactId).
-- Penawaran Penjualan (quotation) — **ADA** (F13: `quotations`, accept/convert ke SO, void).
+- Pelanggan, Kategori Pelanggan — **ADA** (F19 master `contacts` CUSTOMER/SUPPLIER/BOTH + `master_categories`; F24 `contactId` opsional di SO/SI/PO/PI + dropdown kontak; nama diambil dari kontak bila teks kosong).
+- Penawaran Penjualan (quotation) — **ADA** (F13: `quotations`, accept/convert ke SO, void; faktur proforma F18–F21: draft/void/convert).
 - Pesanan Penjualan (SO, dengan DP) — **ADA** (SO; DP kaitan **BELUM**).
 - Pengiriman Pesanan (DO) — **ADA**.
-- Uang Muka Penjualan (DP, potong faktur, DP dengan barang, saldo awal) — **SEBAGIAN** (F12: `sales-down-payments` + `apply` + void, akun Uang Muka; saldo awal & DP dengan barang BELUM).
-- Faktur Penjualan (termasuk faktur dimuka, diskon bertingkat, harga grosir, PPh 23, valas) — **ADA** (dasar; fitur lanjutan **BELUM**).
-- Penerimaan Penjualan (termasuk overpay, multi mata uang, bukti potong) — **ADA** (dasar).
-- Retur Penjualan (dengan/tanpa faktur, tukar barang, dari faktur lunas, potong faktur lain, refund, retur DP) — **SEBAGIAN** (F12: `sales-returns` + void; tukar barang/potong faktur lain/refund DP BELUM).
-- Tukar Faktur, Klaim Pelanggan, Pengepakkan Barang, Faktur Proforma, Gift Voucher, Target Penjualan, Komisi Penjualan, Penyesuaian Harga/Diskon, Kategori Penjualan — **BELUM**.
-- Kategori Penjualan / harga grosir berdasarkan kuantitas — **BELUM**.
-- SmartLink E-Commerce — **SEBAGIAN** (payout marketplace F8 ada; integrasi/order belum).
+- Uang Muka Penjualan (DP, potong faktur, DP dengan barang, saldo awal) — **SEBAGIAN** (F12: `sales-down-payments` + `apply` + void, akun Uang Muka; F25.4 refund DP `sales-down-payments/:id/refund`; saldo awal & DP dengan barang BELUM).
+- Faktur Penjualan (termasuk faktur dimuka, diskon bertingkat, harga grosir, PPh 23, valas) — **SEBAGIAN** (dasar + proforma/faktur dimuka F18–F21; F26.4 proyek di faktur; F28 syarat kirim/FOB; F29 diskon baris & header, salesman; harga bertingkat via `GET /items/:id/price`; **BELUM**: diskon bertingkat, PPh 23 dipotong di faktur penjualan, valas/mata uang asing).
+- Penerimaan Penjualan (termasuk overpay, multi mata uang, bukti potong) — **SEBAGIAN** (dasar ADA; overpay, multi mata uang, bukti potong BELUM).
+- Retur Penjualan (dengan/tanpa faktur, tukar barang, dari faktur lunas, potong faktur lain, refund, retur DP) — **ADA** (F12: `sales-returns` + void; F25.4: `exchangeLines` tukar barang, `applyToInvoiceId`/`applyAmount` potong faktur lain, `settlementType` NONE/CREDIT/CHARGE/REFUND, refund DP).
+- Tukar Faktur, Klaim Pelanggan, Pengepakan Barang, Faktur Proforma, Gift Voucher, Target Penjualan, Komisi Penjualan, Penyesuaian Harga/Diskon, Kategori Penjualan — **SEBAGIAN** (Faktur Proforma ADA F18–F21; Komisi Penjualan ADA F29 via `salespersons` + `reports/sales-commission`; Penyesuaian Harga/Diskon ADA F29 diskon baris/header + `price-tiers`; **BELUM**: Tukar Faktur, Klaim Pelanggan, Pengepakan Barang, Gift Voucher, Target Penjualan, Kategori Penjualan).
+- Kategori Penjualan / harga grosir berdasarkan kuantitas — **SEBAGIAN** (harga bertingkat per kuantitas `price-tiers` SALES/PURCHASE ADA F29; Kategori Penjualan BELUM).
+- SmartLink E-Commerce — **SEBAGIAN** (payout marketplace F8 ADA; impor order e-commerce F23 `POST /integrations/ecommerce/import` + `GET /integrations/ecommerce/orders`; integrasi real-time/pembaruan stok otomatis BELUM).
 - Checkin, Trade Portal — **BELUM**.
 
 ### 7. Pembelian — SEBAGIAN
-- Pemasok, Kategori Pemasok — **SEBAGIAN** (F19: master `contacts` type SUPPLIER/BOTH + kategori kind SUPPLIER; dokumen pembelian masih `supplierName` teks).
+- Pemasok, Kategori Pemasok — **ADA** (F19 master `contacts` type SUPPLIER/BOTH + kategori kind SUPPLIER; F24 `contactId` opsional di PO/PI + dropdown kontak).
 - Pesanan Pembelian (PO) — **ADA**.
 - Penerimaan Barang — **ADA**.
-- Uang Muka Pembelian (DP, partial, dari PO, barang, saldo awal) — **SEBAGIAN** (F12: `purchase-down-payments` + `apply` + void; saldo awal & DP dengan barang BELUM).
-- Faktur Pembelian (termasuk pembulatan, alokasi biaya tambahan ke HPP, dilunasi pihak ketiga, PPN impor valas) — **SEBAGIAN** (dasar **ADA**; alokasi biaya tambahan/pembulatan **BELUM**).
+- Uang Muka Pembelian (DP, partial, dari PO, barang, saldo awal) — **SEBAGIAN** (F12: `purchase-down-payments` + `apply` + void; F25.4 refund DP `purchase-down-payments/:id/refund`; saldo awal & DP dengan barang BELUM).
+- Faktur Pembelian (termasuk pembulatan, alokasi biaya tambahan ke HPP, dilunasi pihak ketiga, PPN impor valas) — **SEBAGIAN** (dasar ADA; F29 biaya tambahan `extraCosts` + `roundingAmount` + `paymentTermId`/`dueDate`; **BELUM**: dilunasi pihak ketiga, PPN impor valas).
 - Pembayaran Pembelian (termasuk kelebihan bayar) — **ADA**.
-- Retur Pembelian (dari faktur, sebagian, faktur lunas, dimuka, biaya, jasa) — **SEBAGIAN** (F12: `purchase-returns` + void; sebagian biaya/jasa BELUM).
-- Perintah Pembayaran, Transfer Pemasok, Harga Pemasok, Klaim Pemasok — **BELUM**.
+- Retur Pembelian (dari faktur, sebagian, faktur lunas, dimuka, biaya, jasa) — **SEBAGIAN** (F12: `purchase-returns` + void; F25.4: tukar barang, potong faktur lain, settlement NONE/CREDIT/CHARGE/REFUND, refund DP; retur biaya/jasa BELUM).
+- Perintah Pembayaran, Transfer Pemasok, Harga Pemasok, Klaim Pemasok — **SEBAGIAN** (Harga Pemasok via harga bertingkat tipe PURCHASE `price-tiers` F29; Perintah Pembayaran, Transfer Pemasok, Klaim Pemasok BELUM).
 
 ### 8. Persediaan — SEBAGIAN
 - Barang & Jasa (termasuk jasa, non-persediaan, multi gudang, nomor seri, FIFO/Average, stok minus) — **ADA** (dasar, metode rata-rata & FIFO; nomor seri/batch/expiry F26).
 - Gudang, Satuan Barang, Kategori Barang, Merek Barang — **SEBAGIAN** (F19: `items.categoryId` ke `master_categories` kind ITEM + `items.brand`; gudang F5; satuan teks; CRUD kategori bukan level satuan/merek terpisah).
 - Penyesuaian Persediaan — **ADA** (F5).
-- Permintaan Barang (purchase requisition) — **BELUM** (di menu-tree `purchase-requisition`).
-- Pemindahan Barang (transfer gudang) — **ADA** (F13: `item-transfers` + void, mutasi per gudang; area ini juga dipakai F14 `stock-transfers`? cek route).
+- Permintaan Barang (purchase requisition) — **ADA** (F25.1: `purchase-requisitions` DRAFT→CONFIRMED→PROCESSED/VOID, convert ke PO; F30 `POST /purchase-requisitions/from-minimum` membuat PRQ dari item di bawah stok minimum).
+- Pemindahan Barang (transfer gudang) — **ADA** (F13: `item-transfers` + void, mutasi per gudang; F26 transfer menerima `serials?`/`batchNo?` dan memindah/memecah lot).
 - Perintah Stok Opname + Hasil Stok Opname (proses 2 tahap, import excel) — **ADA** (F13: `stock-opnames` + count/post/void; import Excel/CSV F26).
-- Pekerjaan Pesanan / Penyelesaian Pesanan (work order non-manufaktur), Pemenuhan Pesanan — **BELUM**.
-- Penambahan Bahan Baku — **BELUM** (ada di manufaktur F6?
-- Barang Stok Minimum (alert, beli otomatis) — **SEBAGIAN** (F13: laporan `reports/stock-minimum`; alert & beli otomatis BELUM).
-- Pengisian Nomor Seri, Barang per Gudang, Aset Tetap ↔ Stok — **BELUM** (barang per gudang ada via stok per gudang).
+- Pekerjaan Pesanan / Penyelesaian Pesanan (work order non-manufaktur), Pemenuhan Pesanan — **BELUM** (pemenuhan bahan baku manufaktur ADA: F31 `GET /work-orders/:id/material-fulfillment`).
+- Penambahan Bahan Baku — **BELUM** (pengambilan bahan baku manufaktur ADA F6 `material-issues`; fitur penambahan bahan baku di menu Persediaan BELUM).
+- Barang Stok Minimum (alert, beli otomatis) — **SEBAGIAN** (F13 laporan `reports/stock-minimum`; F30 menyertakan `reorderQty`, `suggestedQty`, supplier utama, alias `reports/stock-low`, dan tombol Buat PRQ dari Minimum; alert otomatis & pembelian otomatis penuh BELUM).
+- Pengisian Nomor Seri, Barang per Gudang, Aset Tetap ↔ Stok — **SEBAGIAN** (F26 input nomor seri/batch di penerimaan barang, pengiriman, transfer; F30 laporan Nomor Seri `GET /reports/serial-numbers?itemId=&warehouseId=&status=&q=` + UI tab Persediaan, laporan Barang per Gudang `GET /reports/stock-by-warehouse`; Aset Tetap ↔ Stok BELUM).
 
 ### 9. Aset Tetap — ADA (inti)
 - Aset Tetap (master, penyusutan) — **ADA** (F7).
-- Kategori Aset Tetap / Pajak — **BELUM**.
-- Perubahan Aset Tetap (revaluasi/kapitalisasi nilai) — **BELUM**.
+- Kategori Aset Tetap / Pajak — **SEBAGIAN** (F30: `asset-categories` CRUD dengan tipe TANGIBLE/INTANGIBLE, metode SL/DDB/SYD, umur manfaat, akun aset/akumulasi/beban; ringkasan `GET /reports/fixed-assets-summary`; pajak khusus aset BELUM).
+- Perubahan Aset Tetap (revaluasi/kapitalisasi nilai) — **ADA** (F30: `POST/GET /fixed-assets/:id/adjustments`, nilai positif menambah cost (Dr aset/Cr 3100) dan negatif mengurangi (Dr 3100/Cr aset), jurnal source `ADJ`).
 - Disposisi Aset Tetap — **ADA**.
 - Pindah Aset Tetap, Aset per Lokasi — **ADA** (F14: `POST /fixed-assets/:id/move`, riwayat mutasi, laporan aset per lokasi).
-- Sewa dibayar dimuka (aset tak berwujud + amortisasi), renovasi/pembangunan — **SEBAGIAN** (metode garis lurus DDB SYD tersedia; aset tak berwujud **BELUM**).
+- Sewa dibayar dimuka (aset tak berwujud + amortisasi), renovasi/pembangunan — **SEBAGIAN** (metode garis lurus/DDB/SYD ADA; F30 aset tak berwujud ADA dengan akun default 1520/1530/6320 dan amortisasi via depreciation runs; sewa dibayar dimuka & renovasi/pembangunan BELUM).
 
 ### 10. Manufaktur — ADA (inti)
 - Formula Produksi (BOM), Rencana Produksi (MO), Perintah Kerja (WO), Pengambilan Bahan Baku (material slip), Persiapan Bahan Baku, Penyelesaian Barang Jadi, Alokasi Biaya Produksi, Tahapan Proses, Standar Biaya Produksi, Penanggung Jawab, Tahapan Produksi — **ADA** (F6; standar biaya produksi & variance **ADA** sejak F31).
@@ -118,12 +120,13 @@ Di menu-tree: widget upcoming-events, top-expense, sales, recently-transaction, 
 Proyek kontraktor, rencana anggaran (RAB berkelompok), bahan baku terpakai (alokasi material issue), survey proyek, penyelesaian proyek, monitoring, timeline, laporan RAB-vs-aktual & P&L proyek — `contractor.controller.ts` / `contractor.service.ts`, tab UI **Kontraktor** (`POST/GET /contractor/projects`, `/rab-groups`, `/rab`, `/materials`, `/survey`, `/closing`, `/reports/rab-vs-actual`, `/reports/profit-loss`). Formula pekerjaan & komponen biaya per item RAB, cetak RAB (HTML) dan ekspor CSV RAB **ADA** (F26.4); penandaan proyek di faktur penjualan dan ringkasan proyek **ADA** (F26.4).
 
 ### 12. SmartLink Tax — BELUM
-- e-Faktur CTAS, e-Faktur Legacy, Email Faktur Pajak.
+- e-Faktur CTAS, e-Faktur Legacy, Email Faktur Pajak (integrasi langsung).
 - Terkait: penomoran faktur pajak (NSFP), faktur pajak masukan/keluaran, PPN 12%, SPT Masa PPN/PPNBM, SPT PPh 21 (1721), 1721-A1, bukti potong, SPT PPh 23, PPh 15, ePPh 2326/1771.
+- Sudah tersedia berupa ekspor/laporan (bukan integrasi langsung): e-Faktur CSV & XML, SPT Masa PPN/PPNBM, SPT Masa PPh 21, e-Bupot PPh 23, 1721-A1 (F26.3/F27). Belum: upload/e-Faktur CTAS/Legacy otomatis, ePPh 2326/1771, PPh 15.
 
 ### 13. Laporan — SEBAGIAN
-Sudah ada: buku besar, neraca saldo (filter `asOf`), neraca (`asOf`), laba rugi (`from`/`to`), arus kas langsung/rinci/tidak langsung, laporan HPP (`reports/cogs`), laba kotor per barang, aging piutang, aging utang, penjualan per pelanggan, aset per lokasi, laporan HPP/ringkasan produksi, laporan pajak (PPN return), laporan stok/minimum, ringkasan payroll, budget variance, **ekspor CSV 13 laporan** (`GET /reports/export?report=…`) (F15–F16).
-Belum: laporan per departemen/cabang, laporan per kategori barang, laporan pembelian per pemasok, pesanan belum proses, kuantitas DO belum diproses, laba setelah pajak, grafik harta bersih, laporan pinjaman karyawan, laporan selisih penjualan vs laba rugi, SPT, laporan proyek, format laporan tersimpan, format tanggal DD/MM/YYYY.
+Sudah ada: buku besar, neraca saldo (filter `asOf`), neraca (`asOf`), laba rugi (`from`/`to`), arus kas langsung/rinci/tidak langsung, laporan HPP (`reports/cogs`), laba kotor per barang, aging piutang, aging utang, penjualan per pelanggan, aset per lokasi, laporan HPP/ringkasan produksi, laporan pajak (PPN return), laporan stok/minimum, ringkasan payroll, budget variance (F15–F16). Tambahan F22–F31: laba rugi & neraca multi-periode per dimensi/cabang/departemen/proyek, laba kotor per kategori barang, pembelian per pemasok, pesanan belum proses, kuantitas DO belum diproses, laba setelah pajak, laporan proyek, buku besar pembantu piutang/utang, kartu DP, penerimaan/pembayaran, retur per barang, laba ditahan, perubahan ekuitas, arus kas multi-periode, perbandingan periode, ringkasan aset tetap, selisih/jadwal/monitor produksi, nomor seri, stok per gudang, komisi penjualan, pinjaman karyawan, SPT (PPN/21/23), laporan per departemen/cabang (F25.3/F26.2/F26.4/F27/F30/F31). **Ekspor CSV 31 laporan** (`GET /reports/export?report=…`, daftar di `src/ledger/report-csv.ts`) (F15–F16 + F25.3 + F26.2). Format tanggal laporan YYYY-MM-DD atau DD/MM/YYYY (`company_settings.date_format`, F25.3).
+Belum: grafik harta bersih, laporan selisih penjualan vs laba rugi, format laporan tersimpan. Sisa daftar lama sudah ADA: laporan per departemen/cabang, per kategori barang, pembelian per pemasok, pesanan belum proses, kuantitas DO belum diproses, laba setelah pajak, pinjaman karyawan, SPT, laporan proyek, format tanggal DD/MM/YYYY.
 
 ## Prioritas usulan pengembangan berikutnya
 
