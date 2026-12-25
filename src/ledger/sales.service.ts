@@ -597,10 +597,10 @@ async function getInvoiceRow(db: Queryable, companyId: string, id: string) {
   const r = await db.query<{
     id: string; number: string; date: string; customer_name: string; contact_id: string | null; so_id: string | null;
     status: string; tax_amount: string; total: string; journal_id: string; memo: string; created_at: string;
-    due_date: string | null; payment_term_id: string | null;
+    due_date: string | null; payment_term_id: string | null; project_id: string | null;
   }>(
     `SELECT id, number, date, customer_name, contact_id, so_id, status, tax_amount, total, journal_id, memo, created_at,
-            due_date, payment_term_id
+            due_date, payment_term_id, project_id
        FROM sales_invoices WHERE id = $1 AND company_id = $2`,
     [id, companyId],
   );
@@ -617,6 +617,7 @@ export async function createSalesInvoice(
     customerName?: string;
     contactId?: string;
     soId?: string;
+    projectId?: string;
     taxAmount?: string | number;
     memo?: string;
     paymentTermId?: string;
@@ -659,11 +660,25 @@ export async function createSalesInvoice(
     creditAccount = accruedAccount;
   }
 
-  const journalLines: { accountId: string; debit?: string; credit?: string }[] = [
+  let projectId: string | null = null;
+  if (body.projectId) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.projectId)) {
+      throw new LedgerError("Project not found", 404);
+    }
+    const proj = await db.query(
+      `SELECT 1 FROM projects WHERE id = $1 AND company_id = $2`,
+      [body.projectId, ctx.companyId],
+    );
+    if (!proj.rows.length) throw new LedgerError("Project not found", 404);
+    projectId = body.projectId;
+  }
+
+  const baseLines: { accountId: string; debit?: string; credit?: string }[] = [
     { accountId: arAccount, debit: fmt(total + tax) },
     { accountId: creditAccount, credit: fmt(total) },
   ];
-  if (tax > 0n) journalLines.push({ accountId: vatAccount, credit: fmt(tax) });
+  if (tax > 0n) baseLines.push({ accountId: vatAccount, credit: fmt(tax) });
+  const journalLines = projectId ? baseLines.map((l) => ({ ...l, projectId })) : baseLines;
 
   const number = await nextNumber(db, ctx.companyId, "SI", "sales_invoices");
   const journal = await postJournal(db, {
@@ -679,12 +694,12 @@ export async function createSalesInvoice(
   await db.query(
     `INSERT INTO sales_invoices
        (id, company_id, number, date, customer_name, contact_id, so_id, status, tax_amount, total, journal_id, memo,
-        due_date, payment_term_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,'POSTED',$8,$9,$10,$11,$12,$13)`,
+        due_date, payment_term_id, project_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,'POSTED',$8,$9,$10,$11,$12,$13,$14)`,
     [
       id, ctx.companyId, number, body.date, customerName, contactId,
       body.soId ?? null, fmt(tax), fmt(total), journal.id, body.memo ?? "",
-      due.dueDate, due.paymentTermId,
+      due.dueDate, due.paymentTermId, projectId,
     ],
   );
   for (const l of lines) {
@@ -710,6 +725,7 @@ export async function createSalesInvoice(
     contactId,
     date: body.date,
     soId: body.soId ?? null,
+    projectId,
     status: "POSTED",
     dueDate: due.dueDate,
     paymentTermId: due.paymentTermId,
@@ -727,7 +743,7 @@ export async function listSalesInvoices(db: Queryable, companyId: string) {
     status: string; tax_amount: string; total: string; journal_id: string; memo: string; created_at: string;
   }>(
     `SELECT id, number, date, customer_name, contact_id, so_id, status, tax_amount, total, journal_id, memo, created_at,
-            due_date, payment_term_id
+            due_date, payment_term_id, project_id
        FROM sales_invoices WHERE company_id = $1
       ORDER BY date DESC, number DESC`,
     [companyId],

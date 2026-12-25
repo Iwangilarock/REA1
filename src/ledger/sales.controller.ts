@@ -137,6 +137,7 @@ export class SalesController {
       customerName?: string;
       contactId?: string;
       soId?: string;
+      projectId?: string;
       taxAmount?: string | number;
       memo?: string;
       paymentTermId?: string;

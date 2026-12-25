@@ -1,5 +1,5 @@
-import { Body, Controller, Delete, Get, Param, Post, Put, Query, Req } from "@nestjs/common";
-import type { Request } from "express";
+import { Body, Controller, Delete, Get, Param, Post, Put, Query, Req, Res } from "@nestjs/common";
+import type { Request, Response } from "express";
 import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
@@ -12,6 +12,7 @@ import {
   createRabItem,
   createSurvey,
   contractorProfitLoss,
+  contractorProjectSummary,
   deleteAllocation,
   deleteContractorProject,
   deleteRabGroup,
@@ -28,12 +29,15 @@ import {
   listContractorProjects,
   listSurveys,
   materialsSummary,
+  rabExportTable,
+  rabPrintHtml,
   rabVsActual,
   updateContractorProject,
   updateRabGroup,
   updateRabItem,
 } from "./contractor.service.js";
 import { requireAddon } from "./addons.js";
+import { toCsv } from "./report-csv.js";
 
 async function ctxOf(req: Request) {
   const db = await getDb();
@@ -163,6 +167,10 @@ export class ContractorController {
       volume?: string | number;
       unitCost?: string | number;
       unitPrice?: string | number;
+      formula?: string;
+      materialCost?: string | number;
+      laborCost?: string | number;
+      overheadCost?: string | number;
       billable?: boolean;
       billingType?: string;
       thirdParty?: string;
@@ -187,6 +195,10 @@ export class ContractorController {
       volume?: string | number;
       unitCost?: string | number;
       unitPrice?: string | number;
+      formula?: string;
+      materialCost?: string | number;
+      laborCost?: string | number;
+      overheadCost?: string | number;
       billable?: boolean;
       billingType?: string;
       thirdParty?: string;
@@ -353,5 +365,28 @@ export class ContractorController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return contractorProfitLoss(db, ctx.companyId, projectId, from, to);
+  }
+
+  @Get("contractor/reports/project-summary")
+  async projectSummary(@Req() req: Request) {
+    const { db, ctx } = await ctxOf(req);
+    return contractorProjectSummary(db, ctx.companyId);
+  }
+
+  @Get("contractor/projects/:id/rab/print")
+  async rabPrint(@Req() req: Request, @Param("id") id: string, @Res() res: Response) {
+    const { db, ctx } = await ctxOf(req);
+    const html = await rabPrintHtml(db, ctx.companyId, id);
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.status(200).send(html);
+  }
+
+  @Get("contractor/projects/:id/rab/export")
+  async rabExport(@Req() req: Request, @Param("id") id: string, @Res() res: Response) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await rabExportTable(db, ctx.companyId, id);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
   }
 }

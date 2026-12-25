@@ -63,6 +63,65 @@ function nonNegative(v: unknown, label: string): bigint {
   return n;
 }
 
+// F26.4: safe arithmetic formula evaluator (angka, + - * /, kurung) → bigint skala 10000.
+function evalFormula(exprRaw: string): bigint {
+  const expr = exprRaw.replace(/\s+/g, "");
+  if (!expr) throw new LedgerError("Empty formula", 400);
+  const ONE = dec("1");
+  let pos = 0;
+  const peek = () => expr[pos];
+  const parseFactor = (): bigint => {
+    if (peek() === "(") {
+      pos++;
+      const v = parseExpr();
+      if (peek() !== ")") throw new LedgerError("Invalid formula", 400);
+      pos++;
+      return v;
+    }
+    if (peek() === "-") {
+      pos++;
+      return -parseFactor();
+    }
+    const m = /^\d+(\.\d+)?/.exec(expr.slice(pos));
+    if (!m) throw new LedgerError("Invalid formula", 400);
+    pos += m[0].length;
+    return dec(m[0]);
+  };
+  const parseTerm = (): bigint => {
+    let v = parseFactor();
+    while (peek() === "*" || peek() === "/") {
+      const op = expr[pos++];
+      const r = parseFactor();
+      if (op === "*") {
+        v = (v * r) / ONE;
+      } else {
+        if (r === 0n) throw new LedgerError("Division by zero in formula", 400);
+        v = (v * ONE) / r;
+      }
+    }
+    return v;
+  };
+  const parseExpr = (): bigint => {
+    let v = parseTerm();
+    while (peek() === "+" || peek() === "-") {
+      const op = expr[pos++];
+      const r = parseTerm();
+      v = op === "+" ? v + r : v - r;
+    }
+    return v;
+  };
+  const out = parseExpr();
+  if (pos !== expr.length) throw new LedgerError("Invalid formula", 400);
+  if (out <= 0n) throw new LedgerError("Formula result must be greater than 0", 400);
+  return out;
+}
+
+function formulaText(v: unknown): string {
+  if (v === undefined || v === null) return "";
+  if (typeof v !== "string") throw new LedgerError("Invalid formula", 400);
+  return v.trim();
+}
+
 async function accountIdByCode(db: Queryable, companyId: string, code: string): Promise<string> {
   const r = await db.query<{ id: string }>(
     `SELECT id FROM accounts WHERE company_id = $1 AND code = $2`,
@@ -425,6 +484,10 @@ interface RabItemRow {
   total_cost: string;
   unit_price: string;
   total_price: string;
+  formula: string;
+  material_cost: string;
+  labor_cost: string;
+  overhead_cost: string;
   billable: boolean;
   billing_type: string;
   third_party: string;
@@ -446,6 +509,10 @@ function rabItemJson(r: RabItemRow) {
     totalCost: fmt(dec(r.total_cost)),
     unitPrice: fmt(dec(r.unit_price)),
     totalPrice: fmt(dec(r.total_price)),
+    formula: r.formula ?? "",
+    materialCost: fmt(dec(r.material_cost ?? "0")),
+    laborCost: fmt(dec(r.labor_cost ?? "0")),
+    overheadCost: fmt(dec(r.overhead_cost ?? "0")),
     billable: Boolean(r.billable),
     billingType: r.billing_type,
     thirdParty: r.third_party,
@@ -456,8 +523,8 @@ function rabItemJson(r: RabItemRow) {
 }
 
 const RAB_ITEM_COLUMNS = `id, company_id, project_id, group_id, name, description, unit, volume,
-       unit_cost, total_cost, unit_price, total_price, billable, billing_type, third_party,
-       progress_pct, sort_order, created_at`;
+       unit_cost, total_cost, unit_price, total_price, formula, material_cost, labor_cost, overhead_cost,
+       billable, billing_type, third_party, progress_pct, sort_order, created_at`;
 
 async function getRabItemRow(db: Queryable, companyId: string, id: string): Promise<RabItemRow> {
   if (!isUuid(id)) throw new LedgerError("RAB item not found", 404);
@@ -661,6 +728,10 @@ export async function createRabItem(
     volume?: string | number;
     unitCost?: string | number;
     unitPrice?: string | number;
+    formula?: string;
+    materialCost?: string | number;
+    laborCost?: string | number;
+    overheadCost?: string | number;
     billable?: boolean;
     billingType?: string;
     thirdParty?: string;
@@ -670,8 +741,14 @@ export async function createRabItem(
   await getContractorProject(db, ctx.companyId, projectId);
   const name = typeof body?.name === "string" ? body.name.trim() : "";
   if (!name) throw new LedgerError("Item name required", 400);
-  const volume = positive(body?.volume, "volume");
-  const unitCost = nonNegative(body?.unitCost, "unitCost");
+  const formula = formulaText(body?.formula);
+  const volume = formula ? evalFormula(formula) : positive(body?.volume, "volume");
+  const materialCost = nonNegative(body?.materialCost, "materialCost");
+  const laborCost = nonNegative(body?.laborCost, "laborCost");
+  const overheadCost = nonNegative(body?.overheadCost, "overheadCost");
+  const hasCostParts =
+    body?.materialCost !== undefined || body?.laborCost !== undefined || body?.overheadCost !== undefined;
+  const unitCost = hasCostParts ? materialCost + laborCost + overheadCost : nonNegative(body?.unitCost, "unitCost");
   const unitPrice = nonNegative(body?.unitPrice, "unitPrice");
   let groupId: string | null = null;
   if (body?.groupId) {
@@ -689,9 +766,9 @@ export async function createRabItem(
   await db.query(
     `INSERT INTO contractor_rab_items
        (id, company_id, project_id, group_id, name, description, unit, volume, unit_cost,
-        total_cost, unit_price, total_price, billable, billing_type, third_party,
-        progress_pct, sort_order)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,0,$16)`,
+        total_cost, unit_price, total_price, formula, material_cost, labor_cost, overhead_cost,
+        billable, billing_type, third_party, progress_pct, sort_order)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,0,$20)`,
     [
       id,
       ctx.companyId,
@@ -705,6 +782,10 @@ export async function createRabItem(
       fmt(totalCost),
       fmt(unitPrice),
       fmt(totalPrice),
+      formula,
+      fmt(materialCost),
+      fmt(laborCost),
+      fmt(overheadCost),
       body?.billable === false ? false : true,
       body?.billingType ?? "JASA",
       body?.thirdParty ?? "",
@@ -734,6 +815,10 @@ export async function updateRabItem(
     volume?: string | number;
     unitCost?: string | number;
     unitPrice?: string | number;
+    formula?: string;
+    materialCost?: string | number;
+    laborCost?: string | number;
+    overheadCost?: string | number;
     billable?: boolean;
     billingType?: string;
     thirdParty?: string;
@@ -743,8 +828,16 @@ export async function updateRabItem(
   const cur = await getRabItemRow(db, ctx.companyId, id);
   const name = body?.name === undefined ? cur.name : String(body.name ?? "").trim();
   if (!name) throw new LedgerError("Item name required", 400);
-  const volume = body?.volume === undefined ? dec(cur.volume) : positive(body.volume, "volume");
-  const unitCost = body?.unitCost === undefined ? dec(cur.unit_cost) : nonNegative(body.unitCost, "unitCost");
+  const formula = body?.formula === undefined ? cur.formula : formulaText(body.formula);
+  let volume = body?.volume === undefined ? dec(cur.volume) : positive(body.volume, "volume");
+  if (body?.formula !== undefined && formula) volume = evalFormula(formula);
+  const hasCostParts =
+    body?.materialCost !== undefined || body?.laborCost !== undefined || body?.overheadCost !== undefined;
+  const materialCost = body?.materialCost === undefined ? dec(cur.material_cost ?? "0") : nonNegative(body.materialCost, "materialCost");
+  const laborCost = body?.laborCost === undefined ? dec(cur.labor_cost ?? "0") : nonNegative(body.laborCost, "laborCost");
+  const overheadCost = body?.overheadCost === undefined ? dec(cur.overhead_cost ?? "0") : nonNegative(body.overheadCost, "overheadCost");
+  let unitCost = body?.unitCost === undefined ? dec(cur.unit_cost) : nonNegative(body.unitCost, "unitCost");
+  if (hasCostParts) unitCost = materialCost + laborCost + overheadCost;
   const unitPrice = body?.unitPrice === undefined ? dec(cur.unit_price) : nonNegative(body.unitPrice, "unitPrice");
   let groupId = cur.group_id;
   if (body?.groupId !== undefined) {
@@ -766,7 +859,8 @@ export async function updateRabItem(
     `UPDATE contractor_rab_items
         SET group_id = $1, name = $2, description = $3, unit = $4, volume = $5,
             unit_cost = $6, total_cost = $7, unit_price = $8, total_price = $9,
-            billable = $10, billing_type = $11, third_party = $12, sort_order = $13
+            billable = $10, billing_type = $11, third_party = $12, sort_order = $13,
+            formula = $16, material_cost = $17, labor_cost = $18, overhead_cost = $19
       WHERE id = $14 AND company_id = $15`,
     [
       groupId,
@@ -784,6 +878,10 @@ export async function updateRabItem(
       body?.sortOrder === undefined ? Number(cur.sort_order ?? 0) : Number(body.sortOrder) || 0,
       id,
       ctx.companyId,
+      formula,
+      fmt(materialCost),
+      fmt(laborCost),
+      fmt(overheadCost),
     ],
   );
   await audit(db, {
@@ -1862,4 +1960,194 @@ export async function contractorProfitLoss(
     netProfit: fmt(revenue - cost),
     byAccount,
   };
+}
+
+// ------------------------------------------------------------ F26.4: laporan proyek & cetak RAB
+
+export async function contractorProjectSummary(db: Queryable, companyId: string) {
+  const projects = await db.query<ContractorProjectRow>(
+    `SELECT ${PROJECT_COLUMNS} FROM projects
+      WHERE company_id = $1 AND is_contractor = true ORDER BY name`,
+    [companyId],
+  );
+  const rows = [];
+  let rabCostTotal = 0n;
+  let rabPriceTotal = 0n;
+  let materialCostTotal = 0n;
+  let actualCostTotal = 0n;
+  let billedTotal = 0n;
+  for (const p of projects.rows) {
+    const summary = await computeProjectSummary(db, companyId, p.id);
+    const progress = await computeRabProgress(db, companyId, p.id);
+    const billed = await db.query<{ total: string; count: string }>(
+      `SELECT COALESCE(SUM(total),0) AS total, COUNT(*) AS count
+         FROM sales_invoices WHERE company_id = $1 AND project_id = $2 AND status <> 'VOID'`,
+      [companyId, p.id],
+    );
+    const billedAmt = dec(billed.rows[0]?.total ?? "0");
+    rabCostTotal += summary.rabCost;
+    rabPriceTotal += summary.rabPrice;
+    materialCostTotal += summary.materialCost;
+    actualCostTotal += summary.actualCost;
+    billedTotal += billedAmt;
+    rows.push({
+      id: p.id,
+      name: p.name,
+      customerName: p.customer_name,
+      contractNo: p.contract_no,
+      contractorStatus: p.contractor_status,
+      startDate: dateOnly(p.start_date),
+      endDate: dateOnly(p.end_date),
+      progressPct: fmt(progress),
+      rabCost: fmt(summary.rabCost),
+      rabPrice: fmt(summary.rabPrice),
+      materialCost: fmt(summary.materialCost),
+      actualCost: fmt(summary.actualCost),
+      billed: fmt(billedAmt),
+      invoiceCount: Number(billed.rows[0]?.count ?? 0),
+      profitEstimate: fmt(summary.rabPrice - summary.materialCost),
+      marginPct: summary.rabPrice === 0n
+        ? "0.0000"
+        : fmt(((summary.rabPrice - summary.materialCost) * dec("100")) / summary.rabPrice),
+    });
+  }
+  return {
+    rows,
+    totals: {
+      projectCount: rows.length,
+      rabCost: fmt(rabCostTotal),
+      rabPrice: fmt(rabPriceTotal),
+      materialCost: fmt(materialCostTotal),
+      actualCost: fmt(actualCostTotal),
+      billed: fmt(billedTotal),
+      profitEstimate: fmt(rabPriceTotal - materialCostTotal),
+    },
+  };
+}
+
+function escapeHtml(v: unknown): string {
+  return String(v ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function rupiah(v: string): string {
+  const n = Number(v);
+  return n.toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+export async function rabPrintHtml(db: Queryable, companyId: string, projectId: string) {
+  const project = await getContractorProject(db, companyId, projectId);
+  const rab = await getRab(db, companyId, projectId);
+  const sections = [
+    ...rab.groups.map((g) => ({ name: `${g.code ? g.code + " · " : ""}${g.name}`, items: g.items })),
+    ...(rab.ungrouped.length ? [{ name: "Lain-lain", items: rab.ungrouped }] : []),
+  ];
+  const rowsHtml = sections
+    .map((sec) => {
+      const head = `<tr class="grp"><td colspan="8">${escapeHtml(sec.name)}</td></tr>`;
+      const items = sec.items
+        .map(
+          (i) => `<tr>
+            <td>${escapeHtml(i.name)}</td>
+            <td>${escapeHtml(i.unit)}</td>
+            <td class="num">${escapeHtml(i.formula || i.volume)}</td>
+            <td class="num">${escapeHtml(i.volume)}</td>
+            <td class="num">${rupiah(i.unitCost)}</td>
+            <td class="num">${rupiah(i.totalCost)}</td>
+            <td class="num">${rupiah(i.unitPrice)}</td>
+            <td class="num">${rupiah(i.totalPrice)}</td>
+          </tr>`,
+        )
+        .join("");
+      return head + items;
+    })
+    .join("");
+  return `<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<title>RAB - ${escapeHtml(project.name)}</title>
+<style>
+  body { font-family: Arial, Helvetica, sans-serif; margin: 24px; color: #111; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 13px; font-weight: normal; color: #555; margin: 0 0 12px; }
+  .meta { font-size: 12px; margin-bottom: 16px; line-height: 1.6; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  th, td { border: 1px solid #333; padding: 4px 6px; }
+  th { background: #eee; }
+  .num { text-align: right; }
+  tr.grp td { background: #f5f5f5; font-weight: bold; }
+  .totals { margin-top: 12px; font-size: 13px; }
+  .print-btn { margin-bottom: 16px; padding: 6px 14px; font-size: 13px; }
+  @media print { .print-btn { display: none; } }
+</style>
+</head>
+<body>
+<button class="print-btn" onclick="window.print()">Cetak</button>
+<h1>RENCANA ANGGARAN BIAYA (RAB)</h1>
+<h2>${escapeHtml(project.name)}</h2>
+<div class="meta">
+  Pelanggan: ${escapeHtml(project.customer_name || "-")}<br />
+  No. Kontrak: ${escapeHtml(project.contract_no || "-")}<br />
+  Periode: ${escapeHtml(dateOnly(project.start_date) || "-")} s/d ${escapeHtml(dateOnly(project.end_date) || "-")}<br />
+  Alamat: ${escapeHtml(project.address || "-")}
+</div>
+<table>
+  <thead><tr><th>Uraian Pekerjaan</th><th>Satuan</th><th class="num">Formula</th><th class="num">Volume</th>
+  <th class="num">Harga Satuan Biaya</th><th class="num">Total Biaya</th>
+  <th class="num">Harga Satuan Jual</th><th class="num">Total Harga</th></tr></thead>
+  <tbody>${rowsHtml || `<tr><td colspan="8">Belum ada item RAB</td></tr>`}</tbody>
+</table>
+<div class="totals">
+  Total Biaya RAB: <b>${rupiah(rab.totals.totalCost)}</b><br />
+  Total Harga RAB: <b>${rupiah(rab.totals.totalPrice)}</b><br />
+  Progres RAB: <b>${escapeHtml(rab.totals.progressPct)}%</b>
+</div>
+</body>
+</html>`;
+}
+
+export async function rabExportTable(db: Queryable, companyId: string, projectId: string) {
+  const project = await getContractorProject(db, companyId, projectId);
+  const rab = await getRab(db, companyId, projectId);
+  const headers = [
+    "Kelompok",
+    "Uraian",
+    "Satuan",
+    "Formula",
+    "Volume",
+    "Komponen Material",
+    "Komponen Tenaga Kerja",
+    "Komponen Overhead",
+    "Harga Satuan Biaya",
+    "Total Biaya",
+    "Harga Satuan Jual",
+    "Total Harga",
+  ];
+  const rows: (string | number | null | undefined)[][] = [];
+  const pushItems = (groupName: string, items: typeof rab.ungrouped) => {
+    for (const i of items) {
+      rows.push([
+        groupName,
+        i.name,
+        i.unit,
+        i.formula,
+        i.volume,
+        i.materialCost,
+        i.laborCost,
+        i.overheadCost,
+        i.unitCost,
+        i.totalCost,
+        i.unitPrice,
+        i.totalPrice,
+      ]);
+    }
+  };
+  for (const g of rab.groups) pushItems(`${g.code ? g.code + " - " : ""}${g.name}`, g.items);
+  pushItems("Lain-lain", rab.ungrouped);
+  const slug = project.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || projectId;
+  return { filename: `rab-${slug}.csv`, header: headers, rows };
 }

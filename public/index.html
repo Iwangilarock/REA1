@@ -360,6 +360,7 @@
             <label>Kontak<select id="siContact"><option value="">— manual —</option></select></label>
             <label>Pelanggan<input id="siCustomer" placeholder="Nama pelanggan" /></label>
             <label>SO (opsional)<select id="siSo"></select></label>
+            <label>Proyek (opsional)<select id="siProject"></select></label>
             <label>Syarat Pembayaran<select id="siTerm"><option value="">— jatuh tempo = tanggal</option></select></label>
             <label>PPN<input id="siTax" type="number" step="0.01" value="0" /></label>
             <label>Memo<input id="siMemo" placeholder="Memo" /></label>
@@ -1360,10 +1361,18 @@
             <label>Proyek<select id="kpSel"></select></label>
             <button id="kpRab" class="ghost">Muat RAB vs Aktual</button>
             <button id="kpPl" class="ghost">Laba Rugi Proyek</button>
+            <button id="kpPrint" class="ghost">Cetak RAB</button>
+            <button id="kpCsv" class="ghost">Ekspor RAB CSV</button>
           </div>
           <p id="kpRabMsg" class="msg"></p>
           <table><thead><tr><th>Item RAB</th><th>Satuan</th><th class="num">Volume</th><th class="num">Anggaran</th><th class="num">Aktual</th><th class="num">Selisih</th><th class="num">% Aktual</th></tr></thead><tbody id="kpRabBody"></tbody></table>
           <table><thead><tr><th>Akun</th><th class="num">Nilai</th></tr></thead><tbody id="kpPlBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:20px">Ringkasan Proyek</h3>
+          <div class="row" style="margin-bottom:8px">
+            <button id="kpSummary" class="ghost">Muat Ringkasan</button>
+          </div>
+          <table><thead><tr><th>Proyek</th><th>Pelanggan</th><th>Status</th><th class="num">Progres %</th><th class="num">RAB Biaya</th><th class="num">RAB Harga</th><th class="num">Realisasi Material</th><th class="num">Aktual</th><th class="num">Ditagih</th><th class="num">Estimasi Laba</th><th class="num">Margin %</th></tr></thead><tbody id="kpSummaryBody"></tbody></table>
         </section>
 
         <section id="tab-integrasi" class="card hidden">
@@ -2400,6 +2409,7 @@
             customerName: $("siCustomer").value || undefined,
             contactId: $("siContact").value || undefined,
             soId: $("siSo").value || undefined,
+            projectId: $("siProject").value || undefined,
             paymentTermId: $("siTerm").value || undefined,
             taxAmount: $("siTax").value || "0",
             memo: $("siMemo").value,
@@ -2414,6 +2424,13 @@
       };
 
       async function loadSalesInvoices() {
+        try {
+          const pr = await api("/contractor/projects");
+          const cur = $("siProject").value;
+          $("siProject").innerHTML = `<option value="">-</option>` +
+            (pr.data || []).map((p) => `<option value="${p.id}">${p.name}</option>`).join("");
+          if (cur) $("siProject").value = cur;
+        } catch { /* proyek opsional */ }
         const res = await api("/sales-invoices");
         salesState.invoices = res.data || [];
         $("siBody").innerHTML = salesState.invoices.map((p) => `<tr>
@@ -4279,6 +4296,41 @@
           const rows = (r.lines || []).map((l) => `<tr><td>${l.label || l.accountName || l.code || ""}</td><td class="num">${money(l.amount)}</td></tr>`);
           $("kpPlBody").innerHTML = rows.join("") || `<tr><td colspan="2">${JSON.stringify(r).slice(0, 200)}</td></tr>`;
         } catch (e) { setMsg("kpRabMsg", e.message, "err"); }
+      };
+      async function openAuthedHtml(url, msgId) {
+        try {
+          const headers = {};
+          if (state.token) headers.Authorization = "Bearer " + state.token;
+          if (state.companyId) headers["X-Company-Id"] = state.companyId;
+          const res = await fetch("/api/v1" + url, { headers });
+          if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.message || d.error || res.statusText); }
+          const html = await res.text();
+          const w = window.open("", "_blank");
+          if (!w) throw new Error("Popup diblokir browser");
+          w.document.write(html); w.document.close();
+          setMsg(msgId, "RAB dibuka di tab baru", "ok");
+        } catch (e) { setMsg(msgId, e.message, "err"); }
+      }
+      $("kpPrint").onclick = () => {
+        const id = $("kpSel").value;
+        if (!id) return setMsg("kpRabMsg", "Pilih proyek", "err");
+        openAuthedHtml("/contractor/projects/" + encodeURIComponent(id) + "/rab/print", "kpRabMsg");
+      };
+      $("kpCsv").onclick = () => {
+        const id = $("kpSel").value;
+        if (!id) return setMsg("kpRabMsg", "Pilih proyek", "err");
+        downloadAuthed("/contractor/projects/" + encodeURIComponent(id) + "/rab/export", "kpRabMsg");
+      };
+      $("kpSummary").onclick = async () => {
+        try {
+          const r = await api("/contractor/reports/project-summary");
+          $("kpSummaryBody").innerHTML = (r.rows || []).map((x) => `<tr>
+            <td>${x.name}</td><td>${x.customerName || ""}</td><td>${x.contractorStatus || ""}</td>
+            <td class="num">${money(x.progressPct)}</td><td class="num">${money(x.rabCost)}</td><td class="num">${money(x.rabPrice)}</td>
+            <td class="num">${money(x.materialCost)}</td><td class="num">${money(x.actualCost)}</td><td class="num">${money(x.billed)}</td>
+            <td class="num">${money(x.profitEstimate)}</td><td class="num">${money(x.marginPct)}</td></tr>`).join("");
+          setMsg("kpMsg", `Ringkasan ${r.totals.projectCount} proyek · ditagih ${money(r.totals.billed)}`, "ok");
+        } catch (e) { setMsg("kpMsg", e.message, "err"); }
       };
 
       async function loadIntegrasiTab() {

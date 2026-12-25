@@ -703,3 +703,106 @@ describe("contractor survey, closing, monitoring and reports", () => {
     expect(proj.body.contractorStatus).toBe("DONE");
   });
 });
+
+describe("F26.4 RAB kustom, cetak RAB, proyek di faktur dan ringkasan proyek", () => {
+  it("menghitung volume dari formula dan unitCost dari komponen biaya", async () => {
+    const s = await setupProject();
+    const item = await s.api(`/contractor/projects/${s.projectId}/rab-items`, {
+      body: {
+        groupId: s.groupId,
+        name: "Beton K-300",
+        unit: "m3",
+        formula: "(2 + 3) * 4",
+        materialCost: "60000",
+        laborCost: "30000",
+        overheadCost: "10000",
+        unitPrice: "250000",
+      },
+    });
+    expect(item.status, JSON.stringify(item.body)).toBe(201);
+    expect(item.body).toMatchObject({
+      volume: "20.0000",
+      formula: "(2 + 3) * 4",
+      unitCost: "100000.0000",
+      totalCost: "2000000.0000",
+      materialCost: "60000.0000",
+      laborCost: "30000.0000",
+      overheadCost: "10000.0000",
+      totalPrice: "5000000.0000",
+    });
+
+    const upd = await s.api(`/contractor/rab-items/${item.body.id}`, {
+      method: "PUT",
+      body: { formula: "10 / 2", overheadCost: "20000" },
+    });
+    expect(upd.status, JSON.stringify(upd.body)).toBe(200);
+    expect(upd.body).toMatchObject({
+      volume: "5.0000",
+      unitCost: "110000.0000",
+      totalCost: "550000.0000",
+      totalPrice: "1250000.0000",
+    });
+
+    const bad = await s.api(`/contractor/projects/${s.projectId}/rab-items`, {
+      body: { groupId: s.groupId, name: "Bad", unit: "m2", formula: "2 +", unitPrice: "1" },
+    });
+    expect(bad.status).toBe(400);
+    const divZero = await s.api(`/contractor/projects/${s.projectId}/rab-items`, {
+      body: { groupId: s.groupId, name: "Bad", unit: "m2", formula: "4 / 0", unitPrice: "1" },
+    });
+    expect(divZero.status).toBe(400);
+  });
+
+  it("mencetak RAB sebagai HTML dan mengekspor CSV", async () => {
+    const s = await setupProject();
+    const print = await s.api(`/contractor/projects/${s.projectId}/rab/print`);
+    expect(print.status).toBe(200);
+    expect(print.text).toContain("RENCANA ANGGARAN BIAYA");
+    expect(print.text).toContain("Proyek Gedung A");
+    expect(print.text).toContain("Bekisting");
+    expect(print.text).toContain("window.print()");
+
+    const csv = await s.api(`/contractor/projects/${s.projectId}/rab/export`);
+    expect(csv.status).toBe(200);
+    expect(csv.text).toContain("Kelompok,Uraian,Satuan,Formula,Volume");
+    expect(csv.text).toContain("Pekerjaan Struktur,Bekisting,m2");
+    expect(csv.text).toContain("4000000.0000");
+  });
+
+  it("menandai faktur penjualan dengan proyek dan melaporkan ringkasan proyek", async () => {
+    const s = await setupProject();
+    const inv = await s.api("/sales-invoices", {
+      body: {
+        date: "2026-02-12",
+        customerName: "PT Klien",
+        projectId: s.projectId,
+        lines: [{ description: "Termin 1", qty: "1", unitPrice: "5000000" }],
+      },
+    });
+    expect(inv.status, JSON.stringify(inv.body)).toBe(201);
+    expect(inv.body.projectId).toBe(s.projectId);
+
+    const got = await s.api(`/sales-invoices/${inv.body.id}`);
+    expect(got.body.project_id).toBe(s.projectId);
+
+    const j = await journalRows(inv.body.journalId);
+    expect(j.length).toBeGreaterThan(0);
+    expect(j.every((r) => r.project_id === s.projectId)).toBe(true);
+
+    const bad = await s.api("/sales-invoices", {
+      body: {
+        date: "2026-02-12",
+        customerName: "PT Klien",
+        projectId: randomUUID(),
+        lines: [{ description: "x", qty: "1", unitPrice: "1" }],
+      },
+    });
+    expect(bad.status).toBe(404);
+
+    const report = await s.api("/contractor/reports/project-summary");
+    expect(report.status).toBe(200);
+    const row = report.body.rows.find((x: any) => x.id === s.projectId);
+    expect(row).toMatchObject({ billed: "5000000.0000", invoiceCount: 1 });
+    expect(report.body.totals.projectCount).toBeGreaterThanOrEqual(1);
+  });
+});
