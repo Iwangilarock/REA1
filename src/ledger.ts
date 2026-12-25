@@ -356,6 +356,8 @@ export const DEFAULT_COA: { code: string; name: string; type: AccountType }[] = 
   { code: "1350", name: "Barang Dalam Proses", type: "ASSET" },
   { code: "1500", name: "Aset Tetap", type: "ASSET" },
   { code: "1510", name: "Akumulasi Penyusutan", type: "ASSET" },
+  { code: "1520", name: "Aset Tak Berwujud", type: "ASSET" },
+  { code: "1530", name: "Akumulasi Amortisasi", type: "ASSET" },
   { code: "2100", name: "Utang Usaha", type: "LIABILITY" },
   { code: "2110", name: "PPN Keluaran", type: "LIABILITY" },
   { code: "2130", name: "Uang Muka Penjualan", type: "LIABILITY" },
@@ -375,6 +377,7 @@ export const DEFAULT_COA: { code: string; name: string; type: AccountType }[] = 
   { code: "6100", name: "Beban Gaji", type: "EXPENSE" },
   { code: "6200", name: "Beban Sewa", type: "EXPENSE" },
   { code: "6300", name: "Beban Penyusutan", type: "EXPENSE" },
+  { code: "6320", name: "Beban Amortisasi", type: "EXPENSE" },
   { code: "6900", name: "Beban Lain", type: "EXPENSE" },
 ];
 

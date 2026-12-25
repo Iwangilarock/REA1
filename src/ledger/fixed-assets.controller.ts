@@ -1,17 +1,24 @@
-import { Body, Controller, Get, Param, Post, Req } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
 import {
+  createAssetAdjustment,
+  createAssetCategory,
   createDepreciationRun,
   createFixedAsset,
+  deleteAssetCategory,
   disposeFixedAsset,
+  fixedAssetsSummaryReport,
   getFixedAsset,
+  listAssetAdjustments,
+  listAssetCategories,
   listAssetMovements,
   listDepreciationRuns,
   listFixedAssets,
   moveFixedAsset,
+  updateAssetCategory,
   voidDepreciationRun,
   voidFixedAsset,
 } from "./fixed-assets.service.js";
@@ -41,6 +48,7 @@ export class FixedAssetsController {
       creditAccountId?: string;
       location?: string;
       memo?: string;
+      categoryId?: string;
     },
   ) {
     const { db, ctx } = await ctxOf(req);
@@ -100,6 +108,89 @@ export class FixedAssetsController {
     await requireModulePermission(db, ctx, "fixed-assets");
     requireWrite(ctx);
     return voidFixedAsset(db, ctx, id);
+  }
+
+  @Get("asset-categories")
+  async listAssetCategories(@Req() req: Request) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "fixed-assets");
+    return listAssetCategories(db, ctx.companyId);
+  }
+
+  @Post("asset-categories")
+  async createAssetCategory(
+    @Req() req: Request,
+    @Body()
+    body: {
+      name: string;
+      assetType?: string;
+      method?: string;
+      usefulLifeMonths: number;
+      assetAccountId?: string;
+      accumAccountId?: string;
+      deprAccountId?: string;
+    },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "fixed-assets");
+    requireWrite(ctx);
+    return createAssetCategory(db, ctx, body);
+  }
+
+  @Patch("asset-categories/:id")
+  async updateAssetCategory(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body()
+    body: {
+      name?: string;
+      assetType?: string;
+      method?: string;
+      usefulLifeMonths?: number;
+      assetAccountId?: string | null;
+      accumAccountId?: string | null;
+      deprAccountId?: string | null;
+      isActive?: boolean;
+    },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "fixed-assets");
+    requireWrite(ctx);
+    return updateAssetCategory(db, ctx, id, body);
+  }
+
+  @Delete("asset-categories/:id")
+  async deleteAssetCategory(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "fixed-assets");
+    requireWrite(ctx);
+    return deleteAssetCategory(db, ctx, id);
+  }
+
+  @Post("fixed-assets/:id/adjustments")
+  async createAssetAdjustment(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() body: { date: string; amount: string | number; accountId?: string; memo?: string },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "fixed-assets");
+    requireWrite(ctx);
+    return createAssetAdjustment(db, ctx, id, body);
+  }
+
+  @Get("fixed-assets/:id/adjustments")
+  async listAssetAdjustments(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "fixed-assets");
+    return listAssetAdjustments(db, ctx.companyId, id);
+  }
+
+  @Get("reports/fixed-assets-summary")
+  async fixedAssetsSummaryReport(@Req() req: Request) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "fixed-assets");
+    return fixedAssetsSummaryReport(db, ctx.companyId);
   }
 
   @Post("depreciation-runs")

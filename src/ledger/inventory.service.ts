@@ -56,6 +56,9 @@ export interface ItemRow {
   brand: string;
   track_serial: boolean;
   track_batch: boolean;
+  reorder_qty: string;
+  preferred_supplier_id: string | null;
+  preferred_supplier_name: string | null;
 }
 
 function itemJson(r: ItemRow) {
@@ -64,7 +67,21 @@ function itemJson(r: ItemRow) {
     categoryId: r.category_id,
     categoryName: r.category_name,
     brand: r.brand,
+    reorderQty: r.reorder_qty,
+    preferredSupplierId: r.preferred_supplier_id,
+    preferredSupplierName: r.preferred_supplier_name,
   };
+}
+
+async function resolvePreferredSupplier(
+  db: Queryable,
+  companyId: string,
+  id: string | null | undefined,
+): Promise<string | null> {
+  if (id === undefined || id === null || id === "") return null;
+  const r = await db.query(`SELECT 1 FROM contacts WHERE id = $1 AND company_id = $2`, [id, companyId]);
+  if (!r.rows.length) throw new LedgerError("Contact not found", 404);
+  return id;
 }
 
 async function resolveItemCategory(
@@ -85,9 +102,11 @@ export async function getItemRow(db: Queryable, companyId: string, id: string): 
   const r = await db.query<ItemRow>(
     `SELECT i.id, i.company_id, i.code, i.name, i.unit, i.selling_price, i.cost_method,
             i.min_qty, i.is_active, i.created_at, i.category_id, i.brand, i.track_serial, i.track_batch,
+            i.reorder_qty, i.preferred_supplier_id, sup.name AS preferred_supplier_name,
             c.name AS category_name
        FROM items i
        LEFT JOIN master_categories c ON c.id = i.category_id
+       LEFT JOIN contacts sup ON sup.id = i.preferred_supplier_id
       WHERE i.id = $1 AND i.company_id = $2`,
     [id, companyId],
   );
@@ -228,6 +247,8 @@ export async function createItem(
     brand?: string;
     trackSerial?: boolean;
     trackBatch?: boolean;
+    reorderQty?: string | number;
+    preferredSupplierId?: string | null;
   },
 ) {
   if (!body?.code || !body?.name) throw new LedgerError("code and name required", 400);
@@ -251,11 +272,16 @@ export async function createItem(
   const brand = typeof body.brand === "string" ? body.brand : "";
   const trackSerial = body.trackSerial === true;
   const trackBatch = body.trackBatch === true;
+  const reorderQty =
+    body.reorderQty === undefined || body.reorderQty === null || body.reorderQty === ""
+      ? 0n
+      : nonNeg(body.reorderQty, "reorderQty");
+  const preferredSupplierId = await resolvePreferredSupplier(db, ctx.companyId, body.preferredSupplierId);
   const id = randomUUID();
   await db.query(
-    `INSERT INTO items (id, company_id, code, name, unit, selling_price, cost_method, min_qty, is_active, category_id, brand, track_serial, track_batch)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$10,$11,$12)`,
-    [id, ctx.companyId, body.code, body.name, unit, fmt(sellingPrice), costMethod, fmt(minQty), categoryId, brand, trackSerial, trackBatch],
+    `INSERT INTO items (id, company_id, code, name, unit, selling_price, cost_method, min_qty, is_active, category_id, brand, track_serial, track_batch, reorder_qty, preferred_supplier_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$10,$11,$12,$13,$14)`,
+    [id, ctx.companyId, body.code, body.name, unit, fmt(sellingPrice), costMethod, fmt(minQty), categoryId, brand, trackSerial, trackBatch, fmt(reorderQty), preferredSupplierId],
   );
   await audit(db, {
     companyId: ctx.companyId,
@@ -272,9 +298,11 @@ export async function listItems(db: Queryable, companyId: string) {
   const r = await db.query<ItemRow>(
     `SELECT i.id, i.company_id, i.code, i.name, i.unit, i.selling_price, i.cost_method,
             i.min_qty, i.is_active, i.created_at, i.category_id, i.brand, i.track_serial, i.track_batch,
+            i.reorder_qty, i.preferred_supplier_id, sup.name AS preferred_supplier_name,
             c.name AS category_name
        FROM items i
        LEFT JOIN master_categories c ON c.id = i.category_id
+       LEFT JOIN contacts sup ON sup.id = i.preferred_supplier_id
       WHERE i.company_id = $1 ORDER BY i.code`,
     [companyId],
   );
@@ -297,6 +325,8 @@ export async function updateItem(
     brand?: string;
     trackSerial?: boolean;
     trackBatch?: boolean;
+    reorderQty?: string | number;
+    preferredSupplierId?: string | null;
   },
 ) {
   const cur = await getItemRow(db, ctx.companyId, id);
@@ -325,11 +355,18 @@ export async function updateItem(
   const brand = body.brand === undefined ? cur.brand : String(body.brand);
   const trackSerial = body.trackSerial === undefined ? cur.track_serial : body.trackSerial === true;
   const trackBatch = body.trackBatch === undefined ? cur.track_batch : body.trackBatch === true;
+  const reorderQty = body.reorderQty === undefined ? dec(cur.reorder_qty) : nonNeg(body.reorderQty, "reorderQty");
+  const preferredSupplierId =
+    body.preferredSupplierId === undefined
+      ? cur.preferred_supplier_id
+      : await resolvePreferredSupplier(db, ctx.companyId, body.preferredSupplierId);
   await db.query(
     `UPDATE items SET code = $1, name = $2, unit = $3, selling_price = $4, cost_method = $5, min_qty = $6,
-            is_active = $7, category_id = $8, brand = $9, track_serial = $10, track_batch = $11
-      WHERE id = $12 AND company_id = $13`,
-    [code, name, unit, fmt(sellingPrice), costMethod, fmt(minQty), isActive, categoryId, brand, trackSerial, trackBatch, id, ctx.companyId],
+            is_active = $7, category_id = $8, brand = $9, track_serial = $10, track_batch = $11,
+            reorder_qty = $12, preferred_supplier_id = $13
+      WHERE id = $14 AND company_id = $15`,
+    [code, name, unit, fmt(sellingPrice), costMethod, fmt(minQty), isActive, categoryId, brand, trackSerial, trackBatch,
+      fmt(reorderQty), preferredSupplierId, id, ctx.companyId],
   );
   await audit(db, {
     companyId: ctx.companyId,
@@ -1348,13 +1385,16 @@ export async function voidStockOpname(
 export async function stockMinimumReport(db: Queryable, companyId: string) {
   const r = await db.query<{
     id: string; code: string; name: string; unit: string; min_qty: string; stock_qty: string;
+    reorder_qty: string; preferred_supplier_id: string | null; preferred_supplier_name: string | null;
   }>(
-    `SELECT i.id, i.code, i.name, i.unit, i.min_qty,
+    `SELECT i.id, i.code, i.name, i.unit, i.min_qty, i.reorder_qty,
+            i.preferred_supplier_id, sup.name AS preferred_supplier_name,
             COALESCE(SUM(CASE WHEN m.type = 'OUT' THEN -m.qty ELSE m.qty END),0) AS stock_qty
        FROM items i
+       LEFT JOIN contacts sup ON sup.id = i.preferred_supplier_id
        LEFT JOIN item_movements m ON m.item_id = i.id AND m.company_id = i.company_id
       WHERE i.company_id = $1 AND i.is_active = true AND i.min_qty > 0
-      GROUP BY i.id, i.code, i.name, i.unit, i.min_qty`,
+      GROUP BY i.id, i.code, i.name, i.unit, i.min_qty, i.reorder_qty, i.preferred_supplier_id, sup.name`,
     [companyId],
   );
   const rows = r.rows
@@ -1362,7 +1402,12 @@ export async function stockMinimumReport(db: Queryable, companyId: string) {
       const minQty = dec(x.min_qty);
       const stockQty = dec(x.stock_qty);
       const shortfall = minQty > stockQty ? minQty - stockQty : 0n;
-      return { itemId: x.id, code: x.code, name: x.name, unit: x.unit, minQty, stockQty, shortfall };
+      const reorderQty = dec(x.reorder_qty);
+      return {
+        itemId: x.id, code: x.code, name: x.name, unit: x.unit, minQty, stockQty, shortfall,
+        reorderQty, suggestedQty: reorderQty > 0n ? reorderQty : shortfall,
+        preferredSupplierId: x.preferred_supplier_id, preferredSupplierName: x.preferred_supplier_name,
+      };
     })
     .filter((x) => x.shortfall > 0n)
     .sort((a, b) => (b.shortfall > a.shortfall ? 1 : b.shortfall < a.shortfall ? -1 : a.code.localeCompare(b.code)))
@@ -1374,6 +1419,10 @@ export async function stockMinimumReport(db: Queryable, companyId: string) {
       minQty: fmt(x.minQty),
       stockQty: fmt(x.stockQty),
       shortfall: fmt(x.shortfall),
+      reorderQty: fmt(x.reorderQty),
+      suggestedQty: fmt(x.suggestedQty),
+      preferredSupplierId: x.preferredSupplierId,
+      preferredSupplierName: x.preferredSupplierName,
     }));
   return { rows };
 }
@@ -1998,4 +2047,182 @@ export async function importStockOpname(
   await countStockOpname(db, ctx, id, { lines });
   const result = await getStockOpname(db, ctx.companyId, id);
   return { ...result, imported: entries.length };
+}
+
+
+// ------------------------------------------- Stock by warehouse (F30)
+
+export async function stockByWarehouseReport(
+  db: Queryable,
+  companyId: string,
+  opts: { warehouseId?: string; itemId?: string } = {},
+) {
+  const params: unknown[] = [companyId];
+  let cond = "";
+  if (opts.warehouseId) {
+    params.push(opts.warehouseId);
+    cond += ` AND w.id = $${params.length}`;
+  }
+  if (opts.itemId) {
+    params.push(opts.itemId);
+    cond += ` AND i.id = $${params.length}`;
+  }
+  const r = await db.query<{
+    item_id: string; code: string; name: string; unit: string;
+    warehouse_id: string; warehouse_name: string; qty: string; amount: string;
+  }>(
+    `SELECT i.id AS item_id, i.code, i.name, i.unit,
+            w.id AS warehouse_id, w.name AS warehouse_name,
+            COALESCE(SUM(CASE WHEN m.type = 'OUT' THEN -m.qty ELSE m.qty END),0) AS qty,
+            COALESCE(SUM(CASE WHEN m.type = 'OUT' THEN -m.amount ELSE m.amount END),0) AS amount
+       FROM items i
+       JOIN warehouses w ON w.company_id = i.company_id
+       LEFT JOIN item_movements m ON m.item_id = i.id AND m.warehouse_id = w.id AND m.company_id = i.company_id
+      WHERE i.company_id = $1 AND i.is_active = true AND w.is_active = true${cond}
+      GROUP BY i.id, i.code, i.name, i.unit, w.id, w.name
+     HAVING COALESCE(SUM(CASE WHEN m.type = 'OUT' THEN -m.qty ELSE m.qty END),0) <> 0
+      ORDER BY i.code, w.name`,
+    params,
+  );
+  const itemMap = new Map<string, {
+    itemId: string; code: string; name: string; unit: string; totalQty: bigint;
+    warehouses: { warehouseId: string; warehouseName: string; qty: string; value: string }[];
+  }>();
+  let grandQty = 0n;
+  for (const row of r.rows) {
+    const qty = dec(row.qty);
+    grandQty += qty;
+    const prev = itemMap.get(row.item_id) ?? {
+      itemId: row.item_id, code: row.code, name: row.name, unit: row.unit, totalQty: 0n, warehouses: [],
+    };
+    prev.totalQty += qty;
+    prev.warehouses.push({
+      warehouseId: row.warehouse_id,
+      warehouseName: row.warehouse_name,
+      qty: fmt(qty),
+      value: fmt(dec(row.amount)),
+    });
+    itemMap.set(row.item_id, prev);
+  }
+  return {
+    rows: [...itemMap.values()].map((x) => ({
+      itemId: x.itemId,
+      code: x.code,
+      name: x.name,
+      unit: x.unit,
+      totalQty: fmt(x.totalQty),
+      warehouses: x.warehouses,
+    })),
+    totalQty: fmt(grandQty),
+  };
+}
+
+// ------------------------------------------- Serial numbers report (F30)
+
+export async function serialNumbersReport(
+  db: Queryable,
+  companyId: string,
+  opts: { itemId?: string; warehouseId?: string; status?: string; q?: string } = {},
+) {
+  const params: unknown[] = [companyId];
+  let cond = " AND l.serial_no <> ''";
+  if (opts.itemId) {
+    params.push(opts.itemId);
+    cond += ` AND l.item_id = $${params.length}`;
+  }
+  if (opts.warehouseId) {
+    params.push(opts.warehouseId);
+    cond += ` AND l.warehouse_id = $${params.length}`;
+  }
+  if (opts.status) {
+    const st = String(opts.status).toUpperCase();
+    if (!["AVAILABLE", "ISSUED", "VOID"].includes(st)) throw new LedgerError("Invalid status", 400);
+    params.push(st);
+    cond += ` AND l.status = $${params.length}`;
+  }
+  if (opts.q) {
+    params.push(`%${opts.q}%`);
+    cond += ` AND (l.serial_no ILIKE $${params.length} OR i.code ILIKE $${params.length} OR i.name ILIKE $${params.length})`;
+  }
+  const r = await db.query<{
+    id: string; item_id: string; item_code: string; item_name: string;
+    warehouse_id: string; warehouse_name: string; serial_no: string; batch_no: string;
+    expiry_date: string | null; qty: string; unit_cost: string; status: string;
+    ref_type: string; ref_id: string | null; created_at: string;
+  }>(
+    `SELECT l.id, l.item_id, i.code AS item_code, i.name AS item_name,
+            l.warehouse_id, w.name AS warehouse_name, l.serial_no, l.batch_no,
+            l.expiry_date::text AS expiry_date, l.qty, l.unit_cost, l.status,
+            l.ref_type, l.ref_id, l.created_at
+       FROM item_lots l
+       JOIN items i ON i.id = l.item_id
+       JOIN warehouses w ON w.id = l.warehouse_id
+      WHERE l.company_id = $1${cond}
+      ORDER BY i.code, l.serial_no`,
+    params,
+  );
+  return {
+    rows: r.rows.map((x) => ({
+      id: x.id,
+      itemId: x.item_id,
+      itemCode: x.item_code,
+      itemName: x.item_name,
+      warehouseId: x.warehouse_id,
+      warehouseName: x.warehouse_name,
+      serialNo: x.serial_no,
+      batchNo: x.batch_no,
+      expiryDate: x.expiry_date,
+      qty: x.qty,
+      unitCost: x.unit_cost,
+      status: x.status,
+      refType: x.ref_type,
+      refId: x.ref_id,
+      createdAt: x.created_at,
+    })),
+    total: r.rows.length,
+  };
+}
+
+// ------------------------------------------- Auto PRQ from minimum stock (F30)
+
+export async function generateRequisitionsFromMinimum(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  body: { date?: string; neededDate?: string; requestor?: string; memo?: string } = {},
+) {
+  const date = body.date || new Date().toISOString().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new LedgerError("Invalid date", 400);
+  const report = await stockMinimumReport(db, ctx.companyId);
+  if (report.rows.length === 0) throw new LedgerError("No items below minimum stock", 400);
+  const lines: { description: string; qty: string; unitPrice: string; itemId: string }[] = [];
+  const suppliers: { itemId: string; code: string; supplierId: string | null; supplierName: string | null }[] = [];
+  for (const row of report.rows) {
+    const last = await db.query<{ unit_cost: string }>(
+      `SELECT unit_cost FROM item_movements
+        WHERE company_id = $1 AND item_id = $2 AND type IN ('IN', 'ADJUSTMENT') AND unit_cost > 0
+        ORDER BY date DESC, created_at DESC LIMIT 1`,
+      [ctx.companyId, row.itemId],
+    );
+    lines.push({
+      description: row.name,
+      qty: row.suggestedQty,
+      unitPrice: last.rows[0]?.unit_cost ?? "0",
+      itemId: row.itemId,
+    });
+    suppliers.push({
+      itemId: row.itemId,
+      code: row.code,
+      supplierId: row.preferredSupplierId,
+      supplierName: row.preferredSupplierName,
+    });
+  }
+  const { createPurchaseRequisition } = await import("./purchase-requisition.service.js");
+  const requisition = await createPurchaseRequisition(db, ctx, {
+    date,
+    requestor: body.requestor ?? "Auto",
+    neededDate: body.neededDate,
+    memo: body.memo ?? "Auto PRQ: stok minimum",
+    lines,
+  });
+  return { requisition, suppliers };
 }

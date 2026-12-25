@@ -160,6 +160,7 @@ export async function createFixedAsset(
     creditAccountId?: string;
     location?: string;
     memo?: string;
+    categoryId?: string;
   },
 ) {
   if (!body?.name || !String(body.name).trim()) throw new LedgerError("name required", 400);
@@ -169,14 +170,18 @@ export async function createFixedAsset(
     ? 0n
     : nonNegative(body.salvageValue, "salvageValue");
   if (salvage >= cost) throw new LedgerError("salvageValue must be less than cost", 400);
-  const usefulLifeMonths = positiveInt(body.usefulLifeMonths, "usefulLifeMonths");
-  const method = body.method;
+  const category = body.categoryId ? await getAssetCategoryRow(db, ctx.companyId, body.categoryId) : null;
+  const usefulLifeMonths = body.usefulLifeMonths === undefined || body.usefulLifeMonths === null
+    ? (category ? category.useful_life_months : positiveInt(body.usefulLifeMonths, "usefulLifeMonths"))
+    : positiveInt(body.usefulLifeMonths, "usefulLifeMonths");
+  const method = body.method ?? category?.method;
   if (method !== "SL" && method !== "DDB" && method !== "SYD") {
     throw new LedgerError("method must be SL, DDB or SYD", 400);
   }
-  const assetAccountId = await resolveAccount(db, ctx.companyId, body.assetAccountId, "1500");
-  const accumAccountId = await resolveAccount(db, ctx.companyId, body.accumAccountId, "1510");
-  const deprAccountId = await resolveAccount(db, ctx.companyId, body.deprAccountId, "6300");
+  const intangible = category?.asset_type === "INTANGIBLE";
+  const assetAccountId = await resolveAccount(db, ctx.companyId, body.assetAccountId ?? category?.asset_account_id, intangible ? "1520" : "1500");
+  const accumAccountId = await resolveAccount(db, ctx.companyId, body.accumAccountId ?? category?.accum_account_id, intangible ? "1530" : "1510");
+  const deprAccountId = await resolveAccount(db, ctx.companyId, body.deprAccountId ?? category?.depr_account_id, intangible ? "6320" : "6300");
   const creditAccountId = await resolveAccount(db, ctx.companyId, body.creditAccountId, "1110");
 
   const location = typeof body.location === "string" ? body.location.trim() : "";
@@ -196,11 +201,12 @@ export async function createFixedAsset(
   await db.query(
     `INSERT INTO fixed_assets
        (id, company_id, number, name, acquisition_date, cost, salvage_value, useful_life_months, method,
-        asset_account_id, accum_account_id, depr_account_id, journal_id, status, memo, location)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'ACTIVE',$14,$15)`,
+        asset_account_id, accum_account_id, depr_account_id, journal_id, status, memo, location, category_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'ACTIVE',$14,$15,$16)`,
     [
       id, ctx.companyId, number, String(body.name).trim(), acquisitionDate, fmt(cost), fmt(salvage),
       usefulLifeMonths, method, assetAccountId, accumAccountId, deprAccountId, journal.id, body.memo ?? "", location,
+      category ? category.id : null,
     ],
   );
   await audit(db, {
@@ -229,6 +235,8 @@ export async function createFixedAsset(
     months_depreciated: 0,
     memo: body.memo ?? "",
     location,
+    category_id: category ? category.id : null,
+    category_name: category ? category.name : null,
   };
 }
 
@@ -238,11 +246,13 @@ export async function listFixedAssets(db: Queryable, companyId: string) {
             fa.useful_life_months, fa.method, fa.asset_account_id, fa.accum_account_id,
             fa.depr_account_id, fa.journal_id, fa.status, fa.months_depreciated,
             fa.disposal_date, fa.disposal_proceeds, fa.disposal_gain_loss, fa.memo, fa.location, fa.created_at,
+            fa.category_id, ac.name AS category_name, ac.asset_type AS category_type,
             COALESCE((SELECT SUM(l.amount) FROM depreciation_run_lines l
                         JOIN depreciation_runs dr ON dr.id = l.run_id
                        WHERE l.asset_id = fa.id AND l.company_id = fa.company_id
                          AND dr.status = 'POSTED'), 0) AS accumulated_depreciation
        FROM fixed_assets fa
+       LEFT JOIN asset_categories ac ON ac.id = fa.category_id
       WHERE fa.company_id = $1 ORDER BY fa.number DESC`,
     [companyId],
   );
@@ -264,11 +274,13 @@ export async function getFixedAsset(db: Queryable, companyId: string, id: string
             fa.useful_life_months, fa.method, fa.asset_account_id, fa.accum_account_id,
             fa.depr_account_id, fa.journal_id, fa.status, fa.months_depreciated,
             fa.disposal_date, fa.disposal_proceeds, fa.disposal_gain_loss, fa.memo, fa.location, fa.created_at,
+            fa.category_id, ac.name AS category_name, ac.asset_type AS category_type,
             COALESCE((SELECT SUM(l.amount) FROM depreciation_run_lines l
                         JOIN depreciation_runs dr ON dr.id = l.run_id
                        WHERE l.asset_id = fa.id AND l.company_id = fa.company_id
                          AND dr.status = 'POSTED'), 0) AS accumulated_depreciation
        FROM fixed_assets fa
+       LEFT JOIN asset_categories ac ON ac.id = fa.category_id
       WHERE fa.id = $1 AND fa.company_id = $2`,
     [id, companyId],
   );
@@ -685,5 +697,325 @@ export async function listAssetMovements(db: Queryable, companyId: string, asset
       memo: m.memo,
       createdAt: m.created_at,
     })),
+  };
+}
+
+
+// --------------------------------------------------- Categories (F30)
+
+export interface AssetCategoryRow {
+  id: string;
+  company_id: string;
+  name: string;
+  asset_type: string;
+  method: string;
+  useful_life_months: number;
+  asset_account_id: string | null;
+  accum_account_id: string | null;
+  depr_account_id: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+function categoryJson(c: AssetCategoryRow) {
+  return {
+    id: c.id,
+    name: c.name,
+    assetType: c.asset_type,
+    method: c.method,
+    usefulLifeMonths: c.useful_life_months,
+    assetAccountId: c.asset_account_id,
+    accumAccountId: c.accum_account_id,
+    deprAccountId: c.depr_account_id,
+    isActive: c.is_active,
+    createdAt: c.created_at,
+  };
+}
+
+async function getAssetCategoryRow(db: Queryable, companyId: string, id: string): Promise<AssetCategoryRow> {
+  const r = await db.query<AssetCategoryRow>(
+    `SELECT id, company_id, name, asset_type, method, useful_life_months,
+            asset_account_id, accum_account_id, depr_account_id, is_active, created_at
+       FROM asset_categories WHERE id = $1 AND company_id = $2`,
+    [id, companyId],
+  );
+  if (!r.rows.length) throw new LedgerError("Asset category not found", 404);
+  return r.rows[0];
+}
+
+function normalizeAssetType(v: unknown): string {
+  const t = String(v ?? "TANGIBLE").trim().toUpperCase();
+  if (t !== "TANGIBLE" && t !== "INTANGIBLE") throw new LedgerError("assetType must be TANGIBLE or INTANGIBLE", 400);
+  return t;
+}
+
+function normalizeAssetMethod(v: unknown): string {
+  const m = String(v ?? "SL").trim().toUpperCase();
+  if (m !== "SL" && m !== "DDB" && m !== "SYD") throw new LedgerError("method must be SL, DDB or SYD", 400);
+  return m;
+}
+
+async function optionalAccount(db: Queryable, companyId: string, id: unknown): Promise<string | null> {
+  if (id === undefined || id === null || id === "") return null;
+  return accountById(db, companyId, String(id));
+}
+
+export async function listAssetCategories(db: Queryable, companyId: string) {
+  const r = await db.query<AssetCategoryRow>(
+    `SELECT id, company_id, name, asset_type, method, useful_life_months,
+            asset_account_id, accum_account_id, depr_account_id, is_active, created_at
+       FROM asset_categories WHERE company_id = $1 ORDER BY name`,
+    [companyId],
+  );
+  return { data: r.rows.map(categoryJson) };
+}
+
+export async function createAssetCategory(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  body: {
+    name?: string;
+    assetType?: string;
+    method?: string;
+    usefulLifeMonths?: number;
+    assetAccountId?: string;
+    accumAccountId?: string;
+    deprAccountId?: string;
+  },
+) {
+  const name = String(body?.name ?? "").trim();
+  if (!name) throw new LedgerError("name required", 400);
+  const usefulLifeMonths = positiveInt(body.usefulLifeMonths, "usefulLifeMonths");
+  const assetType = normalizeAssetType(body.assetType);
+  const method = normalizeAssetMethod(body.method);
+  const dup = await db.query(`SELECT 1 FROM asset_categories WHERE company_id = $1 AND name = $2`, [ctx.companyId, name]);
+  if (dup.rows.length) throw new LedgerError("Asset category name already exists", 400);
+  const assetAccountId = await optionalAccount(db, ctx.companyId, body.assetAccountId);
+  const accumAccountId = await optionalAccount(db, ctx.companyId, body.accumAccountId);
+  const deprAccountId = await optionalAccount(db, ctx.companyId, body.deprAccountId);
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO asset_categories
+       (id, company_id, name, asset_type, method, useful_life_months, asset_account_id, accum_account_id, depr_account_id, is_active)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,true)`,
+    [id, ctx.companyId, name, assetType, method, usefulLifeMonths, assetAccountId, accumAccountId, deprAccountId],
+  );
+  await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "CREATE", entity: "asset_category", entityId: id, detail: { name } });
+  return categoryJson(await getAssetCategoryRow(db, ctx.companyId, id));
+}
+
+export async function updateAssetCategory(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+  body: {
+    name?: string;
+    assetType?: string;
+    method?: string;
+    usefulLifeMonths?: number;
+    assetAccountId?: string | null;
+    accumAccountId?: string | null;
+    deprAccountId?: string | null;
+    isActive?: boolean;
+  },
+) {
+  const cur = await getAssetCategoryRow(db, ctx.companyId, id);
+  const name = body.name === undefined ? cur.name : String(body.name).trim();
+  if (!name) throw new LedgerError("name required", 400);
+  if (name !== cur.name) {
+    const dup = await db.query(`SELECT 1 FROM asset_categories WHERE company_id = $1 AND name = $2 AND id <> $3`, [ctx.companyId, name, id]);
+    if (dup.rows.length) throw new LedgerError("Asset category name already exists", 400);
+  }
+  const usefulLifeMonths = body.usefulLifeMonths === undefined ? cur.useful_life_months : positiveInt(body.usefulLifeMonths, "usefulLifeMonths");
+  const assetType = body.assetType === undefined ? cur.asset_type : normalizeAssetType(body.assetType);
+  const method = body.method === undefined ? cur.method : normalizeAssetMethod(body.method);
+  const assetAccountId = body.assetAccountId === undefined ? cur.asset_account_id : await optionalAccount(db, ctx.companyId, body.assetAccountId);
+  const accumAccountId = body.accumAccountId === undefined ? cur.accum_account_id : await optionalAccount(db, ctx.companyId, body.accumAccountId);
+  const deprAccountId = body.deprAccountId === undefined ? cur.depr_account_id : await optionalAccount(db, ctx.companyId, body.deprAccountId);
+  const isActive = body.isActive === undefined ? cur.is_active : body.isActive === true;
+  await db.query(
+    `UPDATE asset_categories
+        SET name = $1, asset_type = $2, method = $3, useful_life_months = $4,
+            asset_account_id = $5, accum_account_id = $6, depr_account_id = $7, is_active = $8
+      WHERE id = $9 AND company_id = $10`,
+    [name, assetType, method, usefulLifeMonths, assetAccountId, accumAccountId, deprAccountId, isActive, id, ctx.companyId],
+  );
+  await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "UPDATE", entity: "asset_category", entityId: id, detail: { name } });
+  return categoryJson(await getAssetCategoryRow(db, ctx.companyId, id));
+}
+
+export async function deleteAssetCategory(db: Queryable, ctx: { companyId: string; userId: string }, id: string) {
+  await getAssetCategoryRow(db, ctx.companyId, id);
+  const used = await db.query(`SELECT 1 FROM fixed_assets WHERE company_id = $1 AND category_id = $2 LIMIT 1`, [ctx.companyId, id]);
+  if (used.rows.length) throw new LedgerError("Asset category is used by fixed assets", 400);
+  await db.query(`DELETE FROM asset_categories WHERE id = $1 AND company_id = $2`, [id, ctx.companyId]);
+  await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "DELETE", entity: "asset_category", entityId: id, detail: {} });
+  return { deleted: true, id };
+}
+
+// ------------------------------------------------ Adjustments (F30)
+
+export async function createAssetAdjustment(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  assetId: string,
+  body: { date?: string; amount?: string | number; accountId?: string; memo?: string },
+) {
+  const fa = await db.query<{
+    id: string; number: string; name: string; cost: string; salvage_value: string;
+    asset_account_id: string; status: string;
+  }>(
+    `SELECT id, number, name, cost, salvage_value, asset_account_id, status
+       FROM fixed_assets WHERE id = $1 AND company_id = $2`,
+    [assetId, ctx.companyId],
+  );
+  if (!fa.rows.length) throw new LedgerError("Fixed asset not found", 404);
+  const asset = fa.rows[0];
+  if (asset.status !== "ACTIVE") throw new LedgerError("Only ACTIVE fixed asset can be adjusted", 400);
+  const date = validDate(body?.date, "date");
+  if (body.amount === undefined || body.amount === null || body.amount === "") throw new LedgerError("amount required", 400);
+  const amount = dec(body.amount as string | number);
+  if (amount === 0n) throw new LedgerError("amount cannot be zero", 400);
+  const newCost = dec(asset.cost) + amount;
+  if (newCost <= 0n) throw new LedgerError("cost must be greater than 0", 400);
+  const salvage = dec(asset.salvage_value);
+  if (salvage >= newCost) throw new LedgerError("salvageValue must be less than cost", 400);
+  const accountId = body.accountId
+    ? await accountById(db, ctx.companyId, body.accountId)
+    : await accountIdByCode(db, ctx.companyId, "3100");
+  const journal = await postJournal(db, {
+    companyId: ctx.companyId,
+    date,
+    memo: body.memo || `Perubahan aset tetap ${asset.number}`,
+    source: asset.number,
+    userId: ctx.userId,
+    lines: amount > 0n
+      ? [
+          { accountId: asset.asset_account_id, debit: fmt(amount) },
+          { accountId, credit: fmt(amount) },
+        ]
+      : [
+          { accountId, debit: fmt(-amount) },
+          { accountId: asset.asset_account_id, credit: fmt(-amount) },
+        ],
+  });
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO fixed_asset_adjustments (id, company_id, asset_id, date, amount, account_id, journal_id, memo)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+    [id, ctx.companyId, assetId, date, fmt(amount), accountId, journal.id, body.memo ?? ""],
+  );
+  await db.query(
+    `UPDATE fixed_assets SET cost = $1 WHERE id = $2 AND company_id = $3`,
+    [fmt(newCost), assetId, ctx.companyId],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "ADJUST",
+    entity: "fixed_asset",
+    entityId: assetId,
+    detail: { amount: fmt(amount), journal: journal.number },
+  });
+  return {
+    id,
+    assetId,
+    assetNumber: asset.number,
+    date,
+    amount: fmt(amount),
+    cost: fmt(newCost),
+    accountId,
+    journalId: journal.id,
+    journalNumber: journal.number,
+    memo: body.memo ?? "",
+  };
+}
+
+export async function listAssetAdjustments(db: Queryable, companyId: string, assetId: string) {
+  const fa = await db.query(`SELECT 1 FROM fixed_assets WHERE id = $1 AND company_id = $2`, [assetId, companyId]);
+  if (!fa.rows.length) throw new LedgerError("Fixed asset not found", 404);
+  const r = await db.query<{
+    id: string; date: string; amount: string; account_id: string; journal_id: string | null;
+    journal_number: string | null; memo: string; created_at: string;
+  }>(
+    `SELECT a.id, a.date::text AS date, a.amount, a.account_id, a.journal_id, j.number AS journal_number,
+            a.memo, a.created_at
+       FROM fixed_asset_adjustments a
+       LEFT JOIN journals j ON j.id = a.journal_id
+      WHERE a.company_id = $1 AND a.asset_id = $2
+      ORDER BY a.date DESC, a.created_at DESC`,
+    [companyId, assetId],
+  );
+  return {
+    data: r.rows.map((a) => ({
+      id: a.id,
+      date: a.date,
+      amount: a.amount,
+      accountId: a.account_id,
+      journalId: a.journal_id,
+      journalNumber: a.journal_number,
+      memo: a.memo,
+      createdAt: a.created_at,
+    })),
+  };
+}
+
+// ------------------------------------------------ Summary report (F30)
+
+export async function fixedAssetsSummaryReport(db: Queryable, companyId: string) {
+  const base = `
+    SELECT fa.id, fa.cost, fa.location, fa.category_id,
+           COALESCE(c.name, 'Tanpa Kategori') AS category_name,
+           COALESCE(c.asset_type, 'TANGIBLE') AS asset_type,
+           COALESCE((SELECT SUM(l.amount) FROM depreciation_run_lines l
+                        JOIN depreciation_runs dr ON dr.id = l.run_id
+                       WHERE l.asset_id = fa.id AND l.company_id = fa.company_id
+                         AND dr.status = 'POSTED'), 0) AS accumulated
+      FROM fixed_assets fa
+      LEFT JOIN asset_categories c ON c.id = fa.category_id
+     WHERE fa.company_id = $1 AND fa.status <> 'VOID'`;
+  const r = await db.query<{
+    category_name: string; asset_type: string; location: string; cost: string; accumulated: string;
+  }>(base, [companyId]);
+  type Bucket = { key: string; label: string; assetCount: number; cost: bigint; accumulated: bigint };
+  const cat = new Map<string, Bucket>();
+  const loc = new Map<string, Bucket>();
+  let totalCost = 0n;
+  let totalAccum = 0n;
+  for (const row of r.rows) {
+    const cost = dec(row.cost);
+    const accum = dec(row.accumulated);
+    totalCost += cost;
+    totalAccum += accum;
+    const ck = row.category_name;
+    const cprev = cat.get(ck) ?? { key: ck, label: ck, assetCount: 0, cost: 0n, accumulated: 0n };
+    cprev.assetCount += 1;
+    cprev.cost += cost;
+    cprev.accumulated += accum;
+    cat.set(ck, cprev);
+    const lk = row.location || "";
+    const lprev = loc.get(lk) ?? { key: lk, label: lk || "(Tanpa Lokasi)", assetCount: 0, cost: 0n, accumulated: 0n };
+    lprev.assetCount += 1;
+    lprev.cost += cost;
+    lprev.accumulated += accum;
+    loc.set(lk, lprev);
+  }
+  const fmtBucket = (b: Bucket) => ({
+    key: b.key,
+    label: b.label,
+    assetCount: b.assetCount,
+    cost: fmt(b.cost),
+    accumulatedDepreciation: fmt(b.accumulated),
+    bookValue: fmt(b.cost - b.accumulated),
+  });
+  return {
+    byCategory: [...cat.values()].map(fmtBucket).sort((a, b) => a.label.localeCompare(b.label)),
+    byLocation: [...loc.values()].map(fmtBucket).sort((a, b) => a.label.localeCompare(b.label)),
+    total: {
+      assetCount: r.rows.length,
+      cost: fmt(totalCost),
+      accumulatedDepreciation: fmt(totalAccum),
+      bookValue: fmt(totalCost - totalAccum),
+    },
   };
 }

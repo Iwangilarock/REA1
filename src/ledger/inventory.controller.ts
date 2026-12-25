@@ -10,6 +10,7 @@ import {
   createItemTransfer,
   createStockOpname,
   createWarehouse,
+  generateRequisitionsFromMinimum,
   getItemLayers,
   getItemRow,
   getStockOpname,
@@ -22,6 +23,8 @@ import {
   listStockOpnames,
   listWarehouses,
   postStockOpname,
+  serialNumbersReport,
+  stockByWarehouseReport,
   stockMinimumReport,
   stockReport,
   updateItem,
@@ -42,7 +45,7 @@ export class InventoryController {
   async createItem(
     @Req() req: Request,
     @Body()
-    body: { code: string; name: string; unit?: string; sellingPrice?: string | number; costMethod?: string; minQty?: string | number; categoryId?: string | null; brand?: string; trackSerial?: boolean; trackBatch?: boolean },
+    body: { code: string; name: string; unit?: string; sellingPrice?: string | number; costMethod?: string; minQty?: string | number; categoryId?: string | null; brand?: string; trackSerial?: boolean; trackBatch?: boolean; reorderQty?: string | number; preferredSupplierId?: string | null },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "inventory");
@@ -310,5 +313,39 @@ export class InventoryController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "inventory");
     return stockMinimumReport(db, ctx.companyId);
+  }
+  @Get("reports/stock-by-warehouse")
+  async stockByWarehouse(
+    @Req() req: Request,
+    @Query("warehouseId") warehouseId?: string,
+    @Query("itemId") itemId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
+    return stockByWarehouseReport(db, ctx.companyId, { warehouseId, itemId });
+  }
+
+  @Get("reports/serial-numbers")
+  async serialNumbers(
+    @Req() req: Request,
+    @Query("itemId") itemId?: string,
+    @Query("warehouseId") warehouseId?: string,
+    @Query("status") status?: string,
+    @Query("q") q?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
+    return serialNumbersReport(db, ctx.companyId, { itemId, warehouseId, status, q });
+  }
+
+  @Post("purchase-requisitions/from-minimum")
+  async requisitionsFromMinimum(
+    @Req() req: Request,
+    @Body() body: { date?: string; neededDate?: string; requestor?: string; memo?: string },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
+    requireWrite(ctx);
+    return generateRequisitionsFromMinimum(db, ctx, body ?? {});
   }
 }
