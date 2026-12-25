@@ -420,6 +420,8 @@
             <label>Satuan<input id="itUnit" value="PCS" /></label>
             <label>Harga Jual<input id="itPrice" type="number" step="0.01" value="0" /></label>
             <label>Stok Min<input id="itMin" type="number" step="0.0001" value="0" /></label>
+            <label>Reorder Qty<input id="itReorder" type="number" step="0.0001" value="0" /></label>
+            <label>Supplier Utama<select id="itSupplier"></select></label>
             <label>Metode<select id="itMethod"><option value="AVG">Rata-rata</option><option value="FIFO">FIFO</option></select></label>
             <label><input type="checkbox" id="itTrackSerial" /> Lacak Nomor Seri</label>
             <label><input type="checkbox" id="itTrackBatch" /> Lacak Batch/Expiry</label>
@@ -427,7 +429,7 @@
           </div>
           <p id="itMsg" class="msg"></p>
           <table>
-            <thead><tr><th>Kode</th><th>Nama</th><th>Satuan</th><th class="num">Harga Jual</th><th class="num">Stok Min</th><th>Metode</th><th>Lacak</th><th>Status</th><th></th></tr></thead>
+            <thead><tr><th>Kode</th><th>Nama</th><th>Satuan</th><th class="num">Harga Jual</th><th class="num">Stok Min</th><th class="num">Reorder</th><th>Supplier</th><th>Metode</th><th>Lacak</th><th>Status</th><th></th></tr></thead>
             <tbody id="itBody"></tbody>
           </table>
 
@@ -472,9 +474,14 @@
           </table>
 
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Stok Minimum (Reorder)</h3>
-          <div class="row" style="margin-bottom:8px"><button id="minLoad" class="ghost">Tampilkan Stok Menipis</button></div>
+          <div class="row" style="margin-bottom:8px">
+            <label>Tanggal PRQ<input id="minPrqDate" type="date" /></label>
+            <label>Dibutuhkan<input id="minPrqNeeded" type="date" /></label>
+            <button id="minLoad" class="ghost">Tampilkan Stok Menipis</button>
+            <button id="minPrq" class="ghost">Buat PRQ dari Minimum</button>
+          </div>
           <p id="minMsg" class="msg"></p>
-          <table><thead><tr><th>Kode</th><th>Barang</th><th>Satuan</th><th class="num">Stok</th><th class="num">Min</th><th class="num">Kurang</th></tr></thead><tbody id="minBody"></tbody></table>
+          <table><thead><tr><th>Kode</th><th>Barang</th><th>Satuan</th><th class="num">Stok</th><th class="num">Min</th><th class="num">Kurang</th><th class="num">Reorder</th><th class="num">Saran</th><th>Supplier</th></tr></thead><tbody id="minBody"></tbody></table>
 
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Transfer Gudang</h3>
           <div class="row" style="margin-bottom:8px">
@@ -538,6 +545,25 @@
           </div>
           <p id="expMsg" class="msg"></p>
           <table><thead><tr><th>Barang</th><th>Gudang</th><th>Batch</th><th>Expired</th><th class="num">Sisa Qty</th><th>Status</th></tr></thead><tbody id="expBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Stok per Gudang</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Gudang<select id="sbwWh"></select></label>
+            <button id="sbwLoad" class="ghost">Tampilkan Stok per Gudang</button>
+          </div>
+          <p id="sbwMsg" class="msg"></p>
+          <table><thead><tr><th>Kode</th><th>Barang</th><th>Satuan</th><th class="num">Total Qty</th><th>Rincian Gudang</th></tr></thead><tbody id="sbwBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Laporan Nomor Seri</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Barang<select id="snItem"></select></label>
+            <label>Gudang<select id="snWh"></select></label>
+            <label>Status<select id="snStatus"><option value="">— semua —</option><option value="AVAILABLE">AVAILABLE</option><option value="ISSUED">ISSUED</option><option value="VOID">VOID</option></select></label>
+            <label>Cari<input id="snQ" placeholder="Serial / batch / kode" /></label>
+            <button id="snLoad" class="ghost">Tampilkan Nomor Seri</button>
+          </div>
+          <p id="snMsg" class="msg"></p>
+          <table><thead><tr><th>Barang</th><th>Gudang</th><th>Serial</th><th>Batch</th><th>Expired</th><th class="num">Qty</th><th class="num">Harga</th><th>Status</th></tr></thead><tbody id="snBody"></tbody></table>
         </section>
 
         <section id="tab-manufaktur" class="card hidden">
@@ -650,8 +676,23 @@
         </section>
 
         <section id="tab-aset" class="card hidden">
+          <h3 style="font-size:14px;color:var(--mut)">Kategori Aset</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Nama Kategori<input id="facName" placeholder="Mesin Produksi" /></label>
+            <label>Jenis<select id="facType"><option value="TANGIBLE">Berwujud</option><option value="INTANGIBLE">Tak Berwujud</option></select></label>
+            <label>Metode<select id="facMethod"><option value="SL">SL</option><option value="DDB">DDB</option><option value="SYD">SYD</option></select></label>
+            <label>Umur (bulan)<input id="facLife" type="number" step="1" value="12" /></label>
+            <label>Akun Aset<select id="facAssetAcc"></select></label>
+            <label>Akun Akumulasi<select id="facAccumAcc"></select></label>
+            <label>Akun Beban<select id="facDeprAcc"></select></label>
+            <button id="facSave">Simpan Kategori</button>
+          </div>
+          <p id="facMsg" class="msg"></p>
+          <table><thead><tr><th>Nama</th><th>Jenis</th><th>Metode</th><th class="num">Umur (bln)</th><th>Akun Aset</th><th>Akun Akumulasi</th><th>Akun Beban</th><th>Status</th><th></th></tr></thead><tbody id="facBody"></tbody></table>
+
           <h3 style="font-size:14px;color:var(--mut)">Master Aset Tetap</h3>
           <div class="row" style="margin-bottom:8px">
+            <label>Kategori<select id="faCat"></select></label>
             <label>Nama<input id="faName" /></label>
             <label>Tanggal Perolehan<input id="faDate" type="date" /></label>
             <label>Harga Perolehan<input id="faCost" type="number" step="0.01" /></label>
@@ -672,6 +713,19 @@
             <tbody id="faBody"></tbody>
           </table>
 
+          <h3 style="font-size:14px;color:var(--mut)">Penyesuaian Nilai Aset</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Aset<select id="faAdjSel"></select></label>
+            <label>Tanggal<input id="faAdjDate" type="date" /></label>
+            <label>Jumlah (+/-)<input id="faAdjAmount" type="number" step="0.01" /></label>
+            <label>Akun (opsional)<select id="faAdjAcc"></select></label>
+            <label>Memo<input id="faAdjMemo" /></label>
+            <button id="faAdjSave">Simpan Penyesuaian</button>
+            <button id="faAdjHist" class="ghost">Riwayat</button>
+          </div>
+          <p id="faAdjMsg" class="msg"></p>
+          <table><thead><tr><th>Tanggal</th><th class="num">Jumlah</th><th>Jurnal</th><th>Memo</th></tr></thead><tbody id="faAdjBody"></tbody></table>
+
           <h3 style="font-size:14px;color:var(--mut)">Mutasi / Pindah Lokasi Aset</h3>
           <div class="row" style="margin-bottom:8px">
             <label>Aset<select id="faMoveSel"></select></label>
@@ -688,6 +742,12 @@
           <div class="row" style="margin-bottom:8px"><button id="faLocLoad" class="ghost">Tampilkan Laporan</button></div>
           <p id="faLocMsg" class="msg"></p>
           <table><thead><tr><th>Lokasi</th><th class="num">Jumlah</th><th class="num">Harga Perolehan</th><th class="num">Akum. Penyusutan</th><th class="num">Nilai Buku</th></tr></thead><tbody id="faLocBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut)">Ringkasan Aset (Kategori &amp; Lokasi)</h3>
+          <div class="row" style="margin-bottom:8px"><button id="faSumLoad" class="ghost">Tampilkan Ringkasan</button></div>
+          <p id="faSumMsg" class="msg"></p>
+          <table><thead><tr><th>Kategori</th><th class="num">Jumlah Aset</th><th class="num">Harga Perolehan</th><th class="num">Akum. Penyusutan</th><th class="num">Nilai Buku</th></tr></thead><tbody id="faSumCatBody"></tbody></table>
+          <table style="margin-top:8px"><thead><tr><th>Lokasi</th><th class="num">Jumlah Aset</th><th class="num">Harga Perolehan</th><th class="num">Akum. Penyusutan</th><th class="num">Nilai Buku</th></tr></thead><tbody id="faSumLocBody"></tbody></table>
 
           <h3 style="font-size:14px;color:var(--mut)">Pelepasan Aset</h3>
           <div class="row" style="margin-bottom:8px">
@@ -2643,19 +2703,24 @@
           <td class="num">${money(r.total)}</td><td>${r.status}</td></tr>`).join("");
       }
 
-      const invState = { items: [], warehouses: [] };
+      const invState = { items: [], warehouses: [], suppliers: [] };
 
       async function loadInventoryTab() {
         try {
-          const [items, whs] = await Promise.all([api("/items"), api("/warehouses")]);
+          const [items, whs, cts] = await Promise.all([api("/items"), api("/warehouses"), api("/contacts")]);
           invState.items = items.data || [];
           invState.warehouses = whs.data || [];
+          invState.suppliers = (cts.data || []).filter((c) => c.type === "SUPPLIER" && c.is_active !== false);
           $("itBody").innerHTML = invState.items.map((i) => `<tr>
             <td>${i.code}</td><td>${i.name}</td><td>${i.unit}</td>
-            <td class="num">${money(i.selling_price)}</td><td class="num">${money(i.min_qty || "0")}</td><td>${i.cost_method || "AVG"}</td>
+            <td class="num">${money(i.selling_price)}</td><td class="num">${money(i.min_qty || "0")}</td>
+            <td class="num">${money(i.reorderQty || "0")}</td><td>${i.preferredSupplierName || "—"}</td><td>${i.cost_method || "AVG"}</td>
             <td>${[i.track_serial ? "Serial" : "", i.track_batch ? "Batch" : ""].filter(Boolean).join(" + ") || "—"}</td>
             <td>${i.is_active === false ? "Nonaktif" : "Aktif"}</td>
             <td><button class="ghost itEdit" data-id="${i.id}">Edit</button></td></tr>`).join("");
+          const supCur = $("itSupplier").value;
+          $("itSupplier").innerHTML = `<option value="">— tanpa supplier —</option>` + invState.suppliers.map((c) => `<option value="${c.id}">${c.name}</option>`).join("");
+          if (supCur) $("itSupplier").value = supCur;
           $("itBody").querySelectorAll(".itEdit").forEach((b) => b.onclick = async () => {
             const it = invState.items.find((x) => x.id === b.dataset.id);
             const min = prompt(`Stok minimum ${it.code} (${it.name})`, it.min_qty || "0");
@@ -2666,10 +2731,17 @@
               (it.track_serial ? "S" : "") + (it.track_batch ? "B" : "") || "N");
             if (track === null) return;
             const t = track.trim().toUpperCase();
+            const reorder = prompt(`Reorder qty ${it.code}`, it.reorderQty || "0");
+            if (reorder === null) return;
+            const supName = prompt(`Supplier utama ${it.code} (nama persis, kosongkan untuk hapus)`, it.preferredSupplierName || "");
+            if (supName === null) return;
+            const sup = invState.suppliers.find((x) => x.name.trim().toLowerCase() === supName.trim().toLowerCase());
+            if (supName.trim() && !sup) { setMsg("itMsg", "Supplier tidak ditemukan: " + supName, "err"); return; }
             try {
               await api(`/items/${it.id}`, { method: "PATCH", body: JSON.stringify({
                 minQty: min || "0", costMethod: method.trim().toUpperCase(),
                 trackSerial: t.includes("S"), trackBatch: t.includes("B"),
+                reorderQty: reorder || "0", preferredSupplierId: sup ? sup.id : null,
               }) });
               setMsg("itMsg", `${it.code} diperbarui`, "ok");
               await loadInventoryTab();
@@ -2679,8 +2751,8 @@
             <td>${w.name}</td><td>${w.is_active === false ? "Nonaktif" : "Aktif"}</td></tr>`).join("");
           const itemOpts = `<option value="">— semua barang —</option>` + invState.items.map((i) => `<option value="${i.id}">${i.code} · ${i.name}</option>`).join("");
           const whOpts = `<option value="">— semua gudang —</option>` + invState.warehouses.map((w) => `<option value="${w.id}">${w.name}</option>`).join("");
-          for (const id of ["adjItem", "stItem", "layItem"]) { const v = $(id).value; $(id).innerHTML = id === "layItem" ? invState.items.filter((i) => (i.cost_method || "AVG") === "FIFO").map((i) => `<option value="${i.id}">${i.code} · ${i.name}</option>`).join("") || `<option value="">— tidak ada item FIFO —</option>` : itemOpts; if (v) $(id).value = v; }
-          for (const id of ["adjWh", "stWh", "layWh", "opnWh"]) { const v = $(id).value; $(id).innerHTML = id === "layWh" ? whOpts.replace('— semua gudang —', '— gudang default —') : whOpts; if (v) $(id).value = v; }
+          for (const id of ["adjItem", "stItem", "layItem", "snItem"]) { const v = $(id).value; $(id).innerHTML = id === "layItem" ? invState.items.filter((i) => (i.cost_method || "AVG") === "FIFO").map((i) => `<option value="${i.id}">${i.code} · ${i.name}</option>`).join("") || `<option value="">— tidak ada item FIFO —</option>` : itemOpts; if (v) $(id).value = v; }
+          for (const id of ["adjWh", "stWh", "layWh", "opnWh", "snWh", "sbwWh"]) { const v = $(id).value; $(id).innerHTML = id === "layWh" ? whOpts.replace('— semua gudang —', '— gudang default —') : whOpts; if (v) $(id).value = v; }
           const itemPlain = invState.items.map((i) => `<option value="${i.id}">${i.code} · ${i.name}</option>`).join("");
           const whPlain = invState.warehouses.map((w) => `<option value="${w.id}">${w.name}</option>`).join("");
           for (const id of ["trfItem"]) { const v = $(id).value; $(id).innerHTML = itemPlain; if (v) $(id).value = v; }
@@ -2719,9 +2791,10 @@
             code: $("itCode").value, name: $("itName").value, unit: $("itUnit").value || "PCS", sellingPrice: $("itPrice").value || "0",
             minQty: $("itMin").value || "0", costMethod: $("itMethod").value,
             trackSerial: $("itTrackSerial").checked, trackBatch: $("itTrackBatch").checked,
+            reorderQty: $("itReorder").value || "0", preferredSupplierId: $("itSupplier").value || null,
           }) });
           setMsg("itMsg", "Barang ditambahkan", "ok");
-          $("itCode").value = ""; $("itName").value = ""; $("itPrice").value = "0"; $("itMin").value = "0";
+          $("itCode").value = ""; $("itName").value = ""; $("itPrice").value = "0"; $("itMin").value = "0"; $("itReorder").value = "0"; $("itSupplier").value = "";
           $("itTrackSerial").checked = false; $("itTrackBatch").checked = false;
           await loadInventoryTab();
         } catch (e) { setMsg("itMsg", e.message, "err"); }
@@ -2890,9 +2963,49 @@
           const r = await api("/reports/stock-minimum");
           const rows = r.rows || (Array.isArray(r) ? r : []);
           $("minBody").innerHTML = rows.map((x) => `<tr><td>${x.code}</td><td>${x.name}</td><td>${x.unit || ""}</td>
-            <td class="num">${money(x.stockQty)}</td><td class="num">${money(x.minQty)}</td><td class="num">${money(x.shortfall)}</td></tr>`).join("");
+            <td class="num">${money(x.stockQty)}</td><td class="num">${money(x.minQty)}</td><td class="num">${money(x.shortfall)}</td>
+            <td class="num">${money(x.reorderQty || "0")}</td><td class="num">${money(x.suggestedQty || "0")}</td>
+            <td>${x.preferredSupplierName || "—"}</td></tr>`).join("");
           setMsg("minMsg", rows.length ? `${rows.length} barang di bawah stok minimum` : "Semua barang di atas stok minimum", "ok");
         } catch (e) { setMsg("minMsg", e.message, "err"); }
+      };
+      $("minPrq").onclick = async () => {
+        try {
+          const body = {};
+          if ($("minPrqDate").value) body.date = $("minPrqDate").value;
+          if ($("minPrqNeeded").value) body.neededDate = $("minPrqNeeded").value;
+          const r = await api("/purchase-requisitions/from-minimum", { method: "POST", body: JSON.stringify(body) });
+          const req = r.requisition || r;
+          setMsg("minMsg", `PRQ ${req.number || ""} dibuat · ${(req.lines || []).length} baris`, "ok");
+        } catch (e) { setMsg("minMsg", e.message, "err"); }
+      };
+      $("sbwLoad").onclick = async () => {
+        try {
+          const q = $("sbwWh").value ? "?warehouseId=" + encodeURIComponent($("sbwWh").value) : "";
+          const r = await api("/reports/stock-by-warehouse" + q);
+          const rows = r.rows || [];
+          $("sbwBody").innerHTML = rows.map((x) => `<tr><td>${x.code}</td><td>${x.name}</td><td>${x.unit || ""}</td>
+            <td class="num">${money(x.totalQty)}</td>
+            <td>${(x.warehouses || []).map((w) => `${w.warehouseName}: ${money(w.qty)} (${money(w.value)})`).join(" · ")}</td></tr>`).join("");
+          setMsg("sbwMsg", rows.length ? `${rows.length} barang · total qty ${money(r.totalQty)}` : "Tidak ada stok", "ok");
+        } catch (e) { setMsg("sbwMsg", e.message, "err"); $("sbwBody").innerHTML = ""; }
+      };
+      $("snLoad").onclick = async () => {
+        try {
+          const q = new URLSearchParams();
+          if ($("snItem").value) q.set("itemId", $("snItem").value);
+          if ($("snWh").value) q.set("warehouseId", $("snWh").value);
+          if ($("snStatus").value) q.set("status", $("snStatus").value);
+          if ($("snQ").value.trim()) q.set("q", $("snQ").value.trim());
+          const r = await api("/reports/serial-numbers?" + q.toString());
+          const rows = r.rows || [];
+          $("snBody").innerHTML = rows.map((l) => `<tr>
+            <td>${l.itemCode || ""} · ${l.itemName || ""}</td><td>${l.warehouseName || ""}</td>
+            <td>${l.serialNo || ""}</td><td>${l.batchNo || ""}</td>
+            <td>${l.expiryDate ? String(l.expiryDate).slice(0, 10) : ""}</td>
+            <td class="num">${money(l.qty)}</td><td class="num">${money(l.unitCost)}</td><td>${l.status || ""}</td></tr>`).join("");
+          setMsg("snMsg", rows.length ? `${rows.length} nomor seri ditemukan` : "Tidak ada nomor seri", "ok");
+        } catch (e) { setMsg("snMsg", e.message, "err"); $("snBody").innerHTML = ""; }
       };
       $("layLoad").onclick = async () => {
         try {
@@ -3068,16 +3181,53 @@
         } catch (e) { setMsg("fgsMsg", e.message, "err"); }
       };
 
-      let faState = { assets: [], runs: [] };
+      let faState = { assets: [], runs: [], categories: [] };
       async function loadFixedAssetsTab() {
         try {
-          const [a, r] = await Promise.all([api("/fixed-assets"), api("/depreciation-runs")]);
+          const [a, r, c] = await Promise.all([api("/fixed-assets"), api("/depreciation-runs"), api("/asset-categories")]);
           faState.assets = a.data || [];
           faState.runs = r.data || [];
+          faState.categories = c.data || [];
+          if (!state.accounts.length) { try { await loadAccounts(); } catch (e) { /* opsional */ } }
+          for (const id of ["facAssetAcc", "facAccumAcc", "facDeprAcc", "faAdjAcc"]) { const el = $(id); if (el) { const cur = el.value; el.innerHTML = accountOptions(cur); } }
+          const catCur = $("faCat").value;
+          $("faCat").innerHTML = `<option value="">— tanpa kategori (pakai input di bawah) —</option>` + faState.categories.filter((x) => x.isActive !== false).map((x) => `<option value="${x.id}">${x.name} · ${x.assetType === "INTANGIBLE" ? "Tak berwujud" : "Berwujud"} · ${x.method} · ${x.usefulLifeMonths} bln</option>`).join("");
+          if (catCur) $("faCat").value = catCur;
+          const accLabel = (aid) => { const ac = state.accounts.find((x) => x.id === aid); return ac ? `${ac.code} ${ac.name}` : "—"; };
+          $("facBody").innerHTML = faState.categories.map((x) => `<tr>
+            <td>${x.name}</td><td>${x.assetType === "INTANGIBLE" ? "Tak berwujud" : "Berwujud"}</td><td>${x.method}</td>
+            <td class="num">${x.usefulLifeMonths}</td><td>${accLabel(x.assetAccountId)}</td><td>${accLabel(x.accumAccountId)}</td><td>${accLabel(x.deprAccountId)}</td>
+            <td>${x.isActive === false ? "Nonaktif" : "Aktif"}</td>
+            <td><button class="ghost facEdit" data-id="${x.id}">Edit</button> <button class="ghost facDel" data-id="${x.id}">Hapus</button></td></tr>`).join("");
+          $("facBody").querySelectorAll(".facEdit").forEach((b) => b.onclick = async () => {
+            const c2 = faState.categories.find((x) => x.id === b.dataset.id);
+            const name = prompt("Nama kategori", c2.name); if (name === null) return;
+            const life = prompt("Umur (bulan)", c2.usefulLifeMonths); if (life === null) return;
+            const method = prompt("Metode SL/DDB/SYD", c2.method); if (method === null) return;
+            const active = confirm(`Kategori ${c2.name} aktif? OK=aktif, Cancel=nonaktif`);
+            try {
+              await api(`/asset-categories/${c2.id}`, { method: "PATCH", body: JSON.stringify({ name, usefulLifeMonths: Number(life), method: method.trim().toUpperCase(), isActive: active }) });
+              setMsg("facMsg", `Kategori ${name} diperbarui`, "ok");
+              await loadFixedAssetsTab();
+            } catch (e) { setMsg("facMsg", e.message, "err"); }
+          });
+          $("facBody").querySelectorAll(".facDel").forEach((b) => b.onclick = async () => {
+            const c2 = faState.categories.find((x) => x.id === b.dataset.id);
+            if (!confirm(`Hapus kategori ${c2.name}?`)) return;
+            try {
+              await api(`/asset-categories/${c2.id}`, { method: "DELETE" });
+              setMsg("facMsg", `Kategori ${c2.name} dihapus`, "ok");
+              await loadFixedAssetsTab();
+            } catch (e) { setMsg("facMsg", e.message, "err"); }
+          });
           const mv = $("faMoveSel"), mvCur = mv.value;
           mv.innerHTML = faState.assets.filter((x) => x.status === "ACTIVE").map((x) => `<option value="${x.id}">${x.number} · ${x.name} (${x.location || "-"})</option>`).join("");
           if (mvCur) mv.value = mvCur;
+          const adjSel = $("faAdjSel"), adjCur = adjSel.value;
+          adjSel.innerHTML = faState.assets.map((x) => `<option value="${x.id}">${x.number} · ${x.name} (NBV ${money(x.book_value)})</option>`).join("");
+          if (adjCur) adjSel.value = adjCur;
           if (!$("faMoveDate").value) $("faMoveDate").value = todayStr();
+          if (!$("faAdjDate").value) $("faAdjDate").value = todayStr();
           $("faBody").innerHTML = faState.assets.map((x) => `<tr data-id="${x.id}">
             <td>${x.number}</td><td>${x.name}</td><td>${x.location || "-"}</td><td>${x.acquisition_date}</td>
             <td class="num">${money(x.cost)}</td><td class="num">${money(x.accumulated_depreciation)}</td><td class="num">${money(x.book_value)}</td>
@@ -3104,6 +3254,53 @@
           });
         } catch (e) { setMsg("faMsg", e.message, "err"); }
       }
+      $("facSave").onclick = async () => {
+        try {
+          const body = { name: $("facName").value, assetType: $("facType").value, method: $("facMethod").value, usefulLifeMonths: Number($("facLife").value) };
+          if ($("facAssetAcc").value) body.assetAccountId = $("facAssetAcc").value;
+          if ($("facAccumAcc").value) body.accumAccountId = $("facAccumAcc").value;
+          if ($("facDeprAcc").value) body.deprAccountId = $("facDeprAcc").value;
+          const r = await api("/asset-categories", { method: "POST", body: JSON.stringify(body) });
+          setMsg("facMsg", `Kategori ${r.name} disimpan`, "ok");
+          $("facName").value = "";
+          await loadFixedAssetsTab();
+        } catch (e) { setMsg("facMsg", e.message, "err"); }
+      };
+      async function loadAssetAdjustments() {
+        const id = $("faAdjSel").value;
+        if (!id) { $("faAdjBody").innerHTML = ""; return; }
+        try {
+          const r = await api(`/fixed-assets/${id}/adjustments`);
+          $("faAdjBody").innerHTML = (r.data || []).map((a) => `<tr><td>${String(a.date).slice(0, 10)}</td>
+            <td class="num">${money(a.amount)}</td><td>${a.journalNumber || "—"}</td><td>${a.memo || ""}</td></tr>`).join("");
+        } catch (e) { setMsg("faAdjMsg", e.message, "err"); }
+      }
+      $("faAdjHist").onclick = loadAssetAdjustments;
+      $("faAdjSel").onchange = loadAssetAdjustments;
+      $("faAdjSave").onclick = async () => {
+        try {
+          if (!$("faAdjSel").value) throw new Error("Pilih aset terlebih dahulu");
+          const body = { date: $("faAdjDate").value, amount: $("faAdjAmount").value, memo: $("faAdjMemo").value };
+          if ($("faAdjAcc").value) body.accountId = $("faAdjAcc").value;
+          const r = await api(`/fixed-assets/${$("faAdjSel").value}/adjustments`, { method: "POST", body: JSON.stringify(body) });
+          setMsg("faAdjMsg", `Penyesuaian ${money(r.amount || r.adjustment?.amount || 0)} tersimpan`, "ok");
+          $("faAdjAmount").value = ""; $("faAdjMemo").value = "";
+          await loadAssetAdjustments();
+          await loadFixedAssetsTab();
+        } catch (e) { setMsg("faAdjMsg", e.message, "err"); }
+      };
+      $("faSumLoad").onclick = async () => {
+        try {
+          const r = await api("/reports/fixed-assets-summary");
+          const bucketRow = (x) => `<tr><td>${x.label}</td><td class="num">${x.assetCount}</td><td class="num">${money(x.cost)}</td><td class="num">${money(x.accumulatedDepreciation)}</td><td class="num">${money(x.bookValue)}</td></tr>`;
+          const t = r.total || { assetCount: 0, cost: "0", accumulatedDepreciation: "0", bookValue: "0" };
+          $("faSumCatBody").innerHTML = (r.byCategory || []).map(bucketRow).join("")
+            + `<tr style="font-weight:600"><td>Total</td><td class="num">${t.assetCount}</td><td class="num">${money(t.cost)}</td><td class="num">${money(t.accumulatedDepreciation)}</td><td class="num">${money(t.bookValue)}</td></tr>`;
+          $("faSumLocBody").innerHTML = (r.byLocation || []).map(bucketRow).join("")
+            + `<tr style="font-weight:600"><td>Total</td><td class="num">${t.assetCount}</td><td class="num">${money(t.cost)}</td><td class="num">${money(t.accumulatedDepreciation)}</td><td class="num">${money(t.bookValue)}</td></tr>`;
+          setMsg("faSumMsg", `${t.assetCount} aset · ${(r.byCategory || []).length} kategori · ${(r.byLocation || []).length} lokasi`, "ok");
+        } catch (e) { setMsg("faSumMsg", e.message, "err"); }
+      };
       async function loadAssetMovements() {
         const id = $("faMoveSel").value;
         if (!id) { $("faMoveBody").innerHTML = ""; return; }
@@ -3133,7 +3330,9 @@
       $("faSave").onclick = async () => {
         try {
           const body = { name: $("faName").value, acquisitionDate: $("faDate").value, cost: $("faCost").value,
-            salvageValue: $("faSalvage").value || "0", usefulLifeMonths: Number($("faLife").value), method: $("faMethod").value, memo: $("faMemo").value, location: $("faLoc").value };
+            salvageValue: $("faSalvage").value || "0", memo: $("faMemo").value, location: $("faLoc").value };
+          if ($("faCat").value) body.categoryId = $("faCat").value;
+          else { body.usefulLifeMonths = Number($("faLife").value); body.method = $("faMethod").value; }
           const r = await api("/fixed-assets", { method: "POST", body: JSON.stringify(body) });
           setMsg("faMsg", `Aset ${r.number} disimpan`, "ok");
           $("faName").value = ""; $("faCost").value = ""; $("faMemo").value = ""; $("faLoc").value = "";
