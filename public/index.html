@@ -2139,6 +2139,38 @@
           <h3 style="font-size:14px;color:var(--mut)">Stok Menipis</h3>
           <table><thead><tr><th>Kode</th><th>Barang</th><th class="num">Stok</th><th class="num">Min</th><th class="num">Kurang</th></tr></thead><tbody id="dashLowStock"></tbody></table>
 
+          <h3 style="font-size:14px;color:var(--mut);margin-top:18px">Widget Dashboard</h3>
+          <div class="row" id="dashWidgetsBox" style="margin-bottom:8px;flex-wrap:wrap"></div>
+          <div class="row" style="margin-bottom:8px">
+            <button id="dashWidgetsSave" class="ghost">Simpan Widget</button>
+          </div>
+          <p id="dashWidgetsMsg" class="msg"></p>
+
+          <h3 style="font-size:14px;color:var(--mut)">Grafik Bulanan</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Tahun<input id="dashChartYear" type="number" min="2000" max="2100" /></label>
+            <button id="dashChartLoad" class="ghost">Muat Grafik</button>
+          </div>
+          <table><thead><tr><th>Bulan</th><th class="num">Pendapatan</th><th class="num">Beban</th><th class="num">Laba</th><th class="num">Penjualan</th><th class="num">Pembelian</th></tr></thead><tbody id="dashChartBody"></tbody></table>
+          <p id="dashChartSummary"></p>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:18px">Agenda Mendatang</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Hari ke depan<input id="dashEvDays" type="number" min="0" value="30" /></label>
+            <button id="dashEvLoad" class="ghost">Muat Agenda</button>
+          </div>
+          <table><thead><tr><th>Jenis</th><th>Tanggal</th><th>Hari</th><th>Dokumen</th><th>Pihak</th><th>Keterangan</th><th class="num">Nilai</th></tr></thead><tbody id="dashEvBody"></tbody></table>
+          <p id="dashEvMsg" class="msg"></p>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:18px">Laba per Cabang</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Dari<input id="dashBpFrom" type="date" /></label>
+            <label>Sampai<input id="dashBpTo" type="date" /></label>
+            <button id="dashBpLoad" class="ghost">Muat Laba Cabang</button>
+          </div>
+          <table><thead><tr><th>Cabang</th><th class="num">Pendapatan</th><th class="num">Beban</th><th class="num">Laba</th></tr></thead><tbody id="dashBpBody"></tbody></table>
+          <p id="dashBpSummary"></p>
+
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Syarat Pembayaran</h3>
           <div class="row" style="margin-bottom:8px">
             <label>Nama<input id="ptName" placeholder="NET 30" /></label>
@@ -2376,7 +2408,55 @@
           $("dashLowStock").innerHTML = (d.lowStockItems || []).map((x) => `<tr><td>${x.code}</td><td>${x.name}</td><td class="num">${money(x.stockQty)} ${x.unit}</td><td class="num">${money(x.minQty)}</td><td class="num">${money(x.shortfall)}</td></tr>`).join("");
           $("dashJournals").innerHTML = (d.recentJournals || []).map((j) => `<tr><td>${j.number}</td><td>${j.date}</td><td>${j.memo || ""}</td><td class="num">${money(j.total)}</td></tr>`).join("");
           setMsg("dashMsg", "Per " + d.asOf, "ok");
+          await Promise.all([loadDashWidgets(), loadDashChart(), loadDashEvents(), loadDashBranchProfit()]);
         } catch (e) { setMsg("dashMsg", e.message, "err"); }
+      }
+      async function loadDashWidgets() {
+        try {
+          const r = await api("/dashboard/widgets");
+          const active = r.widgets || [];
+          // urutkan sesuai tersimpan, lalu sisa widget yang tersedia
+          const ordered = [...active, ...(r.available || []).filter((x) => !active.includes(x))];
+          $("dashWidgetsBox").innerHTML = ordered.map((w) => `<label><input type="checkbox" data-widget="${w}" ${active.includes(w) ? "checked" : ""} /> ${w}</label>`).join("");
+          if (!$("dashChartYear").value && $("dashDate").value) $("dashChartYear").value = $("dashDate").value.slice(0, 4);
+          if (!$("dashChartYear").value) $("dashChartYear").value = new Date().toISOString().slice(0, 4);
+          if (!$("dashBpFrom").value) $("dashBpFrom").value = new Date().toISOString().slice(0, 7) + "-01";
+          if (!$("dashBpTo").value) $("dashBpTo").value = new Date().toISOString().slice(0, 10);
+        } catch (e) { setMsg("dashWidgetsMsg", e.message, "err"); }
+      }
+      function saveDashWidgets() {
+        const widgets = [...$("dashWidgetsBox").querySelectorAll("input[data-widget]:checked")].map((x) => x.dataset.widget);
+        return api("/dashboard/widgets", { widgets }, "PUT")
+          .then((r) => setMsg("dashWidgetsMsg", "Widget disimpan: " + (r.widgets || []).join(", "), "ok"))
+          .catch((e) => setMsg("dashWidgetsMsg", e.message, "err"));
+      }
+      async function loadDashChart() {
+        try {
+          const y = $("dashChartYear").value || new Date().toISOString().slice(0, 4);
+          const r = await api(`/dashboard/chart?year=${encodeURIComponent(y)}`);
+          $("dashChartBody").innerHTML = (r.months || []).map((m) => `<tr><td>${m.period}</td><td class="num">${money(m.revenue)}</td><td class="num">${money(m.expense)}</td><td class="num">${money(m.netProfit)}</td><td class="num">${money(m.salesTotal)}</td><td class="num">${money(m.purchaseTotal)}</td></tr>`).join("");
+          $("dashChartSummary").textContent = `${r.year} · Pendapatan ${money(r.totals.revenue)} · Beban ${money(r.totals.expense)} · Laba ${money(r.totals.netProfit)} · Penjualan ${money(r.totals.salesTotal)} · Pembelian ${money(r.totals.purchaseTotal)}`;
+        } catch (e) { setMsg("dashChartSummary", e.message, "err"); }
+      }
+      async function loadDashEvents() {
+        try {
+          const asOf = $("dashDate").value || new Date().toISOString().slice(0, 10);
+          const days = $("dashEvDays").value || "30";
+          const r = await api(`/dashboard/upcoming-events?asOf=${encodeURIComponent(asOf)}&days=${encodeURIComponent(days)}`);
+          const label = { AR_DUE: "Piutang", AP_DUE: "Utang", ACCRUAL: "Akrual" };
+          $("dashEvBody").innerHTML = (r.events || []).map((e) => `<tr><td>${label[e.type] || e.type}</td><td>${e.dueDate}</td><td class="num">${e.daysLeft}</td><td>${e.number}</td><td>${e.partner || ""}</td><td>${e.description || ""}</td><td class="num">${money(e.total)}</td></tr>`).join("");
+          setMsg("dashEvMsg", `${r.count} agenda s.d. ${r.to}`, "ok");
+        } catch (e) { setMsg("dashEvMsg", e.message, "err"); }
+      }
+      async function loadDashBranchProfit() {
+        try {
+          const q = new URLSearchParams();
+          if ($("dashBpFrom").value) q.set("from", $("dashBpFrom").value);
+          if ($("dashBpTo").value) q.set("to", $("dashBpTo").value);
+          const r = await api(`/dashboard/branch-profit?${q.toString()}`);
+          $("dashBpBody").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.name}</td><td class="num">${money(x.revenue)}</td><td class="num">${money(x.expense)}</td><td class="num">${money(x.profit)}</td></tr>`).join("");
+          $("dashBpSummary").textContent = `${r.from} s.d. ${r.to} · Pendapatan ${money(r.totals.revenue)} · Beban ${money(r.totals.expense)} · Laba ${money(r.totals.profit)}`;
+        } catch (e) { setMsg("dashBpSummary", e.message, "err"); }
       }
       async function loadTerms() {
         const r = await api("/payment-terms");
@@ -2424,6 +2504,10 @@
         setMsg("alMsg", `${r.total ?? (r.data || []).length} entri`, "ok");
       }
       $("dashLoad").onclick = loadDashboard;
+      $("dashWidgetsSave").onclick = saveDashWidgets;
+      $("dashChartLoad").onclick = loadDashChart;
+      $("dashEvLoad").onclick = loadDashEvents;
+      $("dashBpLoad").onclick = loadDashBranchProfit;
       $("ptSave").onclick = async () => {
         try { await api("/payment-terms", { method: "POST", body: JSON.stringify({ name: $("ptName").value, days: $("ptDays").value }) }); setMsg("ptMsg", "Syarat pembayaran ditambah", "ok"); $("ptName").value = ""; await loadTerms(); }
         catch (e) { setMsg("ptMsg", e.message, "err"); }

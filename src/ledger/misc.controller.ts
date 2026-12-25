@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, Res } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req, Res } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { toCsv } from "./report-csv.js";
 import { getDb } from "../db.js";
@@ -25,6 +25,13 @@ import {
   upsertBudget,
   voidQuotation,
 } from "./misc.service.js";
+import {
+  getDashboardBranchProfit,
+  getDashboardChart,
+  getDashboardUpcomingEvents,
+  getDashboardWidgets,
+  setDashboardWidgets,
+} from "./dashboard.service.js";
 
 async function ctxOf(req: Request) {
   const db = await getDb();
@@ -189,6 +196,50 @@ export class MiscController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "reports");
     return getDashboard(db, ctx.companyId, asOf);
+  }
+
+  @Get("dashboard/widgets")
+  async dashboardWidgets(@Req() req: Request) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "reports");
+    return getDashboardWidgets(db, ctx.companyId);
+  }
+
+  @Put("dashboard/widgets")
+  async updateDashboardWidgets(@Req() req: Request, @Body() body: { widgets?: unknown }) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "reports");
+    requireWrite(ctx);
+    return setDashboardWidgets(db, ctx, body ?? {});
+  }
+
+  @Get("dashboard/chart")
+  async dashboardChart(@Req() req: Request, @Query("year") year?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "reports");
+    return getDashboardChart(db, ctx.companyId, year);
+  }
+
+  @Get("dashboard/upcoming-events")
+  async dashboardUpcomingEvents(
+    @Req() req: Request,
+    @Query("asOf") asOf?: string,
+    @Query("days") days?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "reports");
+    return getDashboardUpcomingEvents(db, ctx.companyId, asOf, days);
+  }
+
+  @Get("dashboard/branch-profit")
+  async dashboardBranchProfit(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "reports");
+    return getDashboardBranchProfit(db, ctx.companyId, from, to);
   }
 
   @Get("audit-logs")
