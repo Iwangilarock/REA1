@@ -53,6 +53,7 @@ import {
   pphFinalReturnCsv,
   voidPphFinalWithholding,
 } from "./pph-final.service.js";
+import { spt1771Return, spt1771ReturnCsv } from "./spt1771.service.js";
 
 async function ctxOf(req: Request) {
   const db = await getDb();
@@ -511,5 +512,53 @@ export class TaxController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
     return pphFinalBupot(db, ctx.companyId, month);
+  }
+
+  @Get("reports/pph-body-return")
+  async pphBodyReturn(
+    @Req() req: Request,
+    @Query("year") year?: string,
+    @Query("fiscalCorrectionPositive") fiscalCorrectionPositive?: string,
+    @Query("fiscalCorrectionNegative") fiscalCorrectionNegative?: string,
+    @Query("compensationLoss") compensationLoss?: string,
+    @Query("pph25Paid") pph25Paid?: string,
+    @Query("facility") facility?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return spt1771Return(db, ctx.companyId, {
+      year,
+      fiscalCorrectionPositive,
+      fiscalCorrectionNegative,
+      compensationLoss,
+      pph25Paid,
+      facility,
+    });
+  }
+
+  @Get("reports/pph-body-return.csv")
+  async pphBodyReturnCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("year") year?: string,
+    @Query("fiscalCorrectionPositive") fiscalCorrectionPositive?: string,
+    @Query("fiscalCorrectionNegative") fiscalCorrectionNegative?: string,
+    @Query("compensationLoss") compensationLoss?: string,
+    @Query("pph25Paid") pph25Paid?: string,
+    @Query("facility") facility?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await spt1771ReturnCsv(db, ctx.companyId, {
+      year,
+      fiscalCorrectionPositive,
+      fiscalCorrectionNegative,
+      compensationLoss,
+      pph25Paid,
+      facility,
+    });
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
   }
 }
