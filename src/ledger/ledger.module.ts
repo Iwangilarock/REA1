@@ -7,6 +7,9 @@ import { EmployeeLoanController } from "./employee-loan.controller.js";
 import { BankLoanController } from "./bank-loan.controller.js";
 import { SalesController } from "./sales.controller.js";
 import { SalesAdvancedController } from "./sales-advanced.controller.js";
+import { SalesExtrasController } from "./sales-extras.controller.js";
+import { UnitsBrandsController } from "./units-brands.controller.js";
+import { SmartlinkController } from "./smartlink.controller.js";
 import { InventoryController } from "./inventory.controller.js";
 import { ManufacturingController } from "./manufacturing.controller.js";
 import { FixedAssetsController } from "./fixed-assets.controller.js";
@@ -39,6 +42,9 @@ import { PrintController } from "./print.controller.js";
     BankLoanController,
     SalesController,
     SalesAdvancedController,
+    SalesExtrasController,
+    UnitsBrandsController,
+    SmartlinkController,
     InventoryController,
     ManufacturingController,
     FixedAssetsController,

@@ -435,6 +435,83 @@
             <thead><tr><th>Jenis</th><th>Nomor</th><th>Tanggal</th><th>Keterangan</th><th class="num">Total</th><th>Status</th></tr></thead>
             <tbody id="salesDocsBody"></tbody>
           </table>
+          <h3 style="font-size:14px;color:var(--mut)">Tukar Faktur</h3>
+          <div class="row" style="margin-bottom:8px">
+            <input id="ifxDate" type="date" />
+            <select id="ifxSales"></select>
+            <select id="ifxPurchase"></select>
+            <input id="ifxAmount" type="number" placeholder="Jumlah (opsional)" />
+            <input id="ifxMemo" placeholder="Memo" />
+            <button id="ifxCreate">Tukar</button>
+          </div>
+          <p id="ifxMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Nomor</th><th>Tanggal</th><th>Faktur Jual</th><th>Faktur Beli</th><th class="num">Jumlah</th><th>Status</th><th></th></tr></thead>
+            <tbody id="ifxBody"></tbody>
+          </table>
+
+          <h3 style="font-size:14px;color:var(--mut)">Klaim Pelanggan</h3>
+          <div class="row" style="margin-bottom:8px">
+            <input id="cclDate" type="date" />
+            <input id="cclCustomer" placeholder="Nama pelanggan" />
+            <select id="cclInvoice"></select>
+            <input id="cclDesc" placeholder="Keterangan klaim" />
+            <input id="cclQty" type="number" placeholder="Qty" style="width:80px" />
+            <input id="cclAmount" type="number" placeholder="Jumlah" style="width:120px" />
+            <select id="cclSettlement">
+              <option value="CREDIT_NOTE">Potong Piutang</option>
+              <option value="CASH">Tunai / Kas</option>
+            </select>
+            <button id="cclCreate">Simpan Klaim</button>
+          </div>
+          <p id="cclMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Nomor</th><th>Tanggal</th><th>Pelanggan</th><th>Faktur</th><th>Keterangan</th><th class="num">Jumlah</th><th>Penyelesaian</th><th>Status</th><th></th></tr></thead>
+            <tbody id="cclBody"></tbody>
+          </table>
+
+          <h3 style="font-size:14px;color:var(--mut)">Pengepakan Barang</h3>
+          <div class="row" style="margin-bottom:8px">
+            <input id="pckDate" type="date" />
+            <input id="pckCustomer" placeholder="Nama pelanggan" />
+            <select id="pckInvoice"></select>
+            <input id="pckAddress" placeholder="Alamat kirim" />
+            <input id="pckCourier" placeholder="Kurir" />
+            <input id="pckTracking" placeholder="No. resi" />
+            <select id="pckItem"></select>
+            <input id="pckDesc" placeholder="Deskripsi barang" />
+            <input id="pckQty" type="number" placeholder="Qty" style="width:80px" />
+            <button id="pckCreate">Buat Pengepakan</button>
+          </div>
+          <p id="pckMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Nomor</th><th>Tanggal</th><th>Pelanggan</th><th>Faktur</th><th>Kurir</th><th>Resi</th><th>Status</th><th></th></tr></thead>
+            <tbody id="pckBody"></tbody>
+          </table>
+
+          <h3 style="font-size:14px;color:var(--mut)">SmartLink E-Commerce (Stok & Order Real-time)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <input id="slChannel" placeholder="Channel (Shopee/Tokopedia)" />
+            <input id="slExternalId" placeholder="External Order ID" />
+            <input id="slDate" type="date" />
+            <input id="slCustomer" placeholder="Nama pembeli" />
+            <input id="slSku" placeholder="SKU" />
+            <input id="slQty" type="number" placeholder="Qty" style="width:80px" />
+            <input id="slPrice" type="number" placeholder="Harga" style="width:110px" />
+            <label style="display:inline-flex;gap:4px;align-items:center"><input id="slDeduct" type="checkbox" checked /> Potong stok</label>
+            <label style="display:inline-flex;gap:4px;align-items:center"><input id="slCreateSo" type="checkbox" /> Buat sales order</label>
+            <button id="slSubmit">Terima Order</button>
+          </div>
+          <p id="slMsg" class="msg"></p>
+          <div class="row" style="margin-bottom:8px">
+            <button id="slRefresh" class="ghost">Muat Stok</button>
+            <button id="slSync">Sinkron Stok Marketplace</button>
+          </div>
+          <table>
+            <thead><tr><th>SKU</th><th>Nama</th><th>Satuan</th><th>Merek</th><th class="num">Stok</th><th class="num">Min</th><th class="num">Harga</th><th>Tersedia</th></tr></thead>
+            <tbody id="slBody"></tbody>
+          </table>
+
         </section>
 
         <section id="tab-persediaan" class="card hidden">
@@ -1037,9 +1114,39 @@
             <label>Tarif Pajak (%)<input id="setTaxRate" type="number" step="0.01" /></label>
             <label style="flex:1 1 40%">Footer Invoice<input id="setFooter" /></label>
             <label>Format Tanggal<select id="setDateFormat"><option value="YYYY-MM-DD">YYYY-MM-DD</option><option value="DD/MM/YYYY">DD/MM/YYYY</option></select></label>
+            <label>Satuan Default<input id="setDefaultUnit" placeholder="PCS" /></label>
+            <label>Merek Default<input id="setDefaultBrand" placeholder="" /></label>
+            <label>Termin Bayar Default (hari)<input id="setDefaultTermDays" type="number" min="0" step="1" /></label>
+            <label>Desimal Kuantitas<input id="setQtyDecimals" type="number" min="0" max="6" step="1" /></label>
+            <label>Stok Negatif Diizinkan<input id="setNegStock" type="checkbox" /></label>
             <button id="setSave">Simpan</button>
           </div>
           <p id="setMsg" class="msg"></p>
+
+          <h3 style="font-size:14px;color:var(--mut)">Satuan (Unit)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <input id="unitCode" placeholder="Kode (PCS)" />
+            <input id="unitName" placeholder="Nama (Pieces)" />
+            <input id="unitDesc" placeholder="Keterangan" />
+            <button id="unitCreate">Tambah Satuan</button>
+          </div>
+          <p id="unitMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Kode</th><th>Nama</th><th>Keterangan</th><th></th></tr></thead>
+            <tbody id="unitBody"></tbody>
+          </table>
+
+          <h3 style="font-size:14px;color:var(--mut)">Merek (Brand)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <input id="brandName" placeholder="Nama merek" />
+            <input id="brandDesc" placeholder="Keterangan" />
+            <button id="brandCreate">Tambah Merek</button>
+          </div>
+          <p id="brandMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Nama</th><th>Keterangan</th><th></th></tr></thead>
+            <tbody id="brandBody"></tbody>
+          </table>
 
           <h3 style="font-size:14px;color:var(--mut)">Syarat Pengiriman (Delivery Terms)</h3>
           <div class="row" style="margin-bottom:8px">
@@ -1650,6 +1757,10 @@
           <p id="dashMsg" class="msg"></p>
           <div id="dashBody" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px"></div>
           <table><thead><tr><th>No Jurnal</th><th>Tanggal</th><th>Memo</th><th class="num">Total</th></tr></thead><tbody id="dashJournals"></tbody></table>
+          <h3 style="font-size:14px;color:var(--mut)">Pelanggan Teratas</h3>
+          <table><thead><tr><th>Pelanggan</th><th class="num">Faktur</th><th class="num">Total</th></tr></thead><tbody id="dashTopCustomers"></tbody></table>
+          <h3 style="font-size:14px;color:var(--mut)">Stok Menipis</h3>
+          <table><thead><tr><th>Kode</th><th>Barang</th><th class="num">Stok</th><th class="num">Min</th><th class="num">Kurang</th></tr></thead><tbody id="dashLowStock"></tbody></table>
 
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Syarat Pembayaran</h3>
           <div class="row" style="margin-bottom:8px">
@@ -1866,7 +1977,11 @@
             card("Utang", `${money(d.payable.total)} · ${d.payable.count} inv`), card(`Pendapatan ${d.month.period}`, money(d.month.revenue)),
             card("Beban", money(d.month.expense)), card("Laba Bersih", money(d.month.netProfit)),
             card("Nilai Persediaan", money(d.stockValue)), card("Stok Menipis", String(d.lowStockCount)),
+            card(`Penjualan ${d.month.period}`, `${money(d.month.salesTotal)} · ${d.month.salesCount} inv`),
+            card(`Pembelian ${d.month.period}`, `${money(d.month.purchaseTotal)} · ${d.month.purchaseCount} inv`),
           ].join("") + (d.cash.accounts || []).map((a) => card("Bank: " + a.name, money(a.balance))).join("");
+          $("dashTopCustomers").innerHTML = (d.topCustomers || []).map((c) => `<tr><td>${c.customerName}</td><td class="num">${c.count}</td><td class="num">${money(c.total)}</td></tr>`).join("");
+          $("dashLowStock").innerHTML = (d.lowStockItems || []).map((x) => `<tr><td>${x.code}</td><td>${x.name}</td><td class="num">${money(x.stockQty)} ${x.unit}</td><td class="num">${money(x.minQty)}</td><td class="num">${money(x.shortfall)}</td></tr>`).join("");
           $("dashJournals").innerHTML = (d.recentJournals || []).map((j) => `<tr><td>${j.number}</td><td>${j.date}</td><td>${j.memo || ""}</td><td class="num">${money(j.total)}</td></tr>`).join("");
           setMsg("dashMsg", "Per " + d.asOf, "ok");
         } catch (e) { setMsg("dashMsg", e.message, "err"); }
@@ -2591,6 +2706,50 @@
         $("srBank").innerHTML = bankOptions("", true);
       }
 
+      async function loadSmartlinkStock() {
+        try {
+          const r = await api("/smartlink/ecommerce/stock");
+          const rows = r.items || [];
+          $("slBody").innerHTML = rows.map((x) => `<tr>
+            <td>${x.sku}</td><td>${x.name}</td><td>${x.unit}</td><td>${x.brand || ""}</td>
+            <td class="num">${money(x.stockQty)}</td><td class="num">${money(x.minQty)}</td>
+            <td class="num">${money(x.sellingPrice)}</td><td>${x.available ? "Ya" : "Tidak"}</td></tr>`).join("");
+        } catch (e) { setMsg("slMsg", e.message, "err"); }
+      }
+
+      $("slRefresh").onclick = loadSmartlinkStock;
+
+      $("slSync").onclick = async () => {
+        try {
+          const r = await api("/smartlink/ecommerce/stock/sync", {
+            method: "POST",
+            body: JSON.stringify({ channel: $("slChannel").value, memo: "Sinkron stok manual" }),
+          });
+          setMsg("slMsg", `Sinkron stok tersimpan: ${r.itemCount} item, total ${r.totalQty}`, "ok");
+          await loadSmartlinkStock();
+        } catch (e) { setMsg("slMsg", e.message, "err"); }
+      };
+
+      $("slSubmit").onclick = async () => {
+        try {
+          const res = await api("/smartlink/ecommerce/orders", {
+            method: "POST",
+            body: JSON.stringify({
+              channel: $("slChannel").value,
+              externalId: $("slExternalId").value,
+              date: $("slDate").value || undefined,
+              customerName: $("slCustomer").value,
+              items: [{ sku: $("slSku").value, qty: $("slQty").value, unitPrice: $("slPrice").value }],
+              deductStock: $("slDeduct").checked,
+              createSalesOrder: $("slCreateSo").checked,
+            }),
+          });
+          setMsg("slMsg", `Order ${res.externalId} diterima (${res.status})`, "ok");
+          $("slExternalId").value = ""; $("slSku").value = ""; $("slQty").value = ""; $("slPrice").value = "";
+          await loadSmartlinkStock();
+        } catch (e) { setMsg("slMsg", e.message, "err"); }
+      };
+
       async function loadSalesTab() {
         if (!state.accounts.length) await loadAccounts();
         try {
@@ -2608,6 +2767,11 @@
           await loadSalesInvoices();
           await loadSalesReceipts();
           renderSalesDocs();
+          await loadSalesExtras();
+          await loadInvoiceExchanges();
+          await loadCustomerClaims();
+          await loadPackings();
+          await loadSmartlinkStock();
         } catch (e) { setMsg("soMsg", e.message, "err"); }
         if ($("soLines").children.length === 0) purchaseLineRow("soLines", true);
         if ($("siLines").children.length === 0) purchaseLineRow("siLines", true);
@@ -2825,6 +2989,154 @@
           <td>${r.kind}</td><td>${r.number}</td><td>${r.date}</td><td>${r.desc || ""}</td>
           <td class="num">${money(r.total)}</td><td>${r.status}</td></tr>`).join("");
       }
+
+      const extrasState = { salesInv: [], purchaseInv: [], items: [] };
+
+      async function loadSalesExtras() {
+        try {
+          const si = await api("/sales-invoices");
+          extrasState.salesInv = si.data || [];
+          const pi = await api("/purchase-invoices");
+          extrasState.purchaseInv = pi.data || [];
+          const it = await api("/items");
+          extrasState.items = it.data || [];
+        } catch { /* opsional */ }
+        const saleOpts = extrasState.salesInv.filter((p) => p.status !== "VOID").map((p) => `<option value="${p.id}">${p.number} · ${p.customer_name || ""}</option>`).join("");
+        const purOpts = extrasState.purchaseInv.filter((p) => p.status !== "VOID").map((p) => `<option value="${p.id}">${p.number} · ${p.supplier_name || ""}</option>`).join("");
+        $("ifxSales").innerHTML = `<option value="">— faktur jual —</option>` + saleOpts;
+        $("ifxPurchase").innerHTML = `<option value="">— faktur beli —</option>` + purOpts;
+        $("cclInvoice").innerHTML = `<option value="">— tanpa faktur —</option>` + saleOpts;
+        $("pckInvoice").innerHTML = `<option value="">— tanpa faktur —</option>` + saleOpts;
+        $("pckItem").innerHTML = `<option value="">— pilih barang —</option>` + extrasState.items.map((i) => `<option value="${i.id}">${i.code} · ${i.name}</option>`).join("");
+        if (!$("ifxDate").value) $("ifxDate").value = todayStr();
+        if (!$("cclDate").value) $("cclDate").value = todayStr();
+        if (!$("pckDate").value) $("pckDate").value = todayStr();
+      }
+
+      async function loadInvoiceExchanges() {
+        const res = await api("/invoice-exchanges");
+        const rows = res.data || [];
+        $("ifxBody").innerHTML = rows.map((x) => `<tr>
+          <td>${x.number}</td><td>${x.date}</td><td>${x.salesInvoiceNumber || "-"}</td><td>${x.purchaseInvoiceNumber || "-"}</td>
+          <td class="num">${money(x.amount)}</td><td>${x.status}</td>
+          <td>${x.status === "POSTED" ? `<button class="ghost" data-ifx-void="${x.id}">Void</button>` : ""}</td></tr>`).join("");
+        $("ifxBody").querySelectorAll("[data-ifx-void]").forEach((b) => b.onclick = async () => {
+          try {
+            await api("/invoice-exchanges/" + b.dataset.ifxVoid + "/void", { method: "POST" });
+            setMsg("ifxMsg", "Tukar faktur dibatalkan", "ok");
+            await loadInvoiceExchanges(); await loadSalesTab();
+          } catch (e) { setMsg("ifxMsg", e.message, "err"); }
+        });
+      }
+
+      $("ifxCreate").onclick = async () => {
+        try {
+          const res = await api("/invoice-exchanges", {
+            method: "POST",
+            body: JSON.stringify({
+              date: $("ifxDate").value,
+              salesInvoiceId: $("ifxSales").value,
+              purchaseInvoiceId: $("ifxPurchase").value,
+              amount: $("ifxAmount").value || undefined,
+              memo: $("ifxMemo").value,
+            }),
+          });
+          setMsg("ifxMsg", `Tukar faktur ${res.number} diposting`, "ok");
+          $("ifxMemo").value = ""; $("ifxAmount").value = "";
+          await loadInvoiceExchanges();
+        } catch (e) { setMsg("ifxMsg", e.message, "err"); }
+      };
+
+      async function loadCustomerClaims() {
+        const res = await api("/customer-claims");
+        const rows = res.data || [];
+        $("cclBody").innerHTML = rows.map((c) => `<tr>
+          <td>${c.number}</td><td>${c.date}</td><td>${c.customerName}</td><td>${c.invoiceNumber || "-"}</td>
+          <td>${c.description || ""}</td><td class="num">${money(c.amount)}</td>
+          <td>${c.settlement === "CASH" ? "Tunai" : "Potong Piutang"}</td><td>${c.status}</td>
+          <td>${c.status === "POSTED" ? `<button class="ghost" data-ccl-void="${c.id}">Void</button>` : ""}</td></tr>`).join("");
+        $("cclBody").querySelectorAll("[data-ccl-void]").forEach((b) => b.onclick = async () => {
+          try {
+            await api("/customer-claims/" + b.dataset.cclVoid + "/void", { method: "POST" });
+            setMsg("cclMsg", "Klaim dibatalkan", "ok");
+            await loadCustomerClaims(); await loadSalesTab();
+          } catch (e) { setMsg("cclMsg", e.message, "err"); }
+        });
+      }
+
+      $("cclCreate").onclick = async () => {
+        try {
+          const res = await api("/customer-claims", {
+            method: "POST",
+            body: JSON.stringify({
+              date: $("cclDate").value,
+              customerName: $("cclCustomer").value,
+              salesInvoiceId: $("cclInvoice").value || undefined,
+              description: $("cclDesc").value,
+              qty: $("cclQty").value || undefined,
+              amount: $("cclAmount").value,
+              settlement: $("cclSettlement").value,
+            }),
+          });
+          setMsg("cclMsg", `Klaim ${res.number} disimpan`, "ok");
+          $("cclDesc").value = ""; $("cclQty").value = ""; $("cclAmount").value = "";
+          await loadCustomerClaims();
+        } catch (e) { setMsg("cclMsg", e.message, "err"); }
+      };
+
+      async function loadPackings() {
+        const res = await api("/packings");
+        const rows = res.data || [];
+        $("pckBody").innerHTML = rows.map((p) => `<tr>
+          <td>${p.number}</td><td>${p.date}</td><td>${p.customerName}</td><td>${p.invoiceNumber || "-"}</td>
+          <td>${p.courier || ""}</td><td>${p.trackingNo || ""}</td><td>${p.status}</td>
+          <td>
+            ${p.status === "DRAFT" ? `<button class="ghost" data-pck-post="${p.id}">Posting</button>` : ""}
+            ${p.status !== "VOID" ? `<button class="ghost" data-pck-void="${p.id}">Void</button>` : ""}
+          </td></tr>`).join("");
+        $("pckBody").querySelectorAll("[data-pck-post]").forEach((b) => b.onclick = async () => {
+          try {
+            await api("/packings/" + b.dataset.pckPost + "/post", { method: "POST" });
+            setMsg("pckMsg", "Pengepakan diposting", "ok");
+            await loadPackings();
+          } catch (e) { setMsg("pckMsg", e.message, "err"); }
+        });
+        $("pckBody").querySelectorAll("[data-pck-void]").forEach((b) => b.onclick = async () => {
+          try {
+            await api("/packings/" + b.dataset.pckVoid + "/void", { method: "POST" });
+            setMsg("pckMsg", "Pengepakan dibatalkan", "ok");
+            await loadPackings();
+          } catch (e) { setMsg("pckMsg", e.message, "err"); }
+        });
+      }
+
+      $("pckCreate").onclick = async () => {
+        try {
+          const items = [];
+          if ($("pckQty").value) {
+            items.push({
+              itemId: $("pckItem").value || undefined,
+              description: $("pckDesc").value,
+              qty: $("pckQty").value,
+            });
+          }
+          const res = await api("/packings", {
+            method: "POST",
+            body: JSON.stringify({
+              date: $("pckDate").value,
+              customerName: $("pckCustomer").value,
+              salesInvoiceId: $("pckInvoice").value || undefined,
+              address: $("pckAddress").value,
+              courier: $("pckCourier").value,
+              trackingNo: $("pckTracking").value,
+              items,
+            }),
+          });
+          setMsg("pckMsg", `Pengepakan ${res.number} dibuat`, "ok");
+          $("pckDesc").value = ""; $("pckQty").value = "";
+          await loadPackings();
+        } catch (e) { setMsg("pckMsg", e.message, "err"); }
+      };
 
       const invState = { items: [], warehouses: [], suppliers: [] };
 
@@ -3957,6 +4269,60 @@
         } catch (e) { setMsg("ptMsg", e.message, "err"); }
       };
 
+      async function loadUnits() {
+        try {
+          const r = await api("/units");
+          const rows = r.data || [];
+          $("unitBody").innerHTML = rows.map((u) => `<tr>
+            <td>${u.code}</td><td>${u.name}</td><td>${u.description || ""}</td>
+            <td><button class="ghost" data-unit-del="${u.id}">Hapus</button></td></tr>`).join("");
+          $("unitBody").querySelectorAll("[data-unit-del]").forEach((b) => b.onclick = async () => {
+            try {
+              await api("/units/" + b.dataset.unitDel, { method: "DELETE" });
+              setMsg("unitMsg", "Satuan dihapus", "ok");
+              await loadUnits();
+            } catch (e) { setMsg("unitMsg", e.message, "err"); }
+          });
+        } catch (e) { setMsg("unitMsg", e.message, "err"); }
+      }
+
+      $("unitCreate").onclick = async () => {
+        try {
+          await api("/units", { method: "POST", body: JSON.stringify({
+            code: $("unitCode").value, name: $("unitName").value, description: $("unitDesc").value }) });
+          setMsg("unitMsg", "Satuan ditambahkan", "ok");
+          $("unitCode").value = ""; $("unitName").value = ""; $("unitDesc").value = "";
+          await loadUnits();
+        } catch (e) { setMsg("unitMsg", e.message, "err"); }
+      };
+
+      async function loadBrands() {
+        try {
+          const r = await api("/brands");
+          const rows = r.data || [];
+          $("brandBody").innerHTML = rows.map((b) => `<tr>
+            <td>${b.name}</td><td>${b.description || ""}</td>
+            <td><button class="ghost" data-brand-del="${b.id}">Hapus</button></td></tr>`).join("");
+          $("brandBody").querySelectorAll("[data-brand-del]").forEach((b) => b.onclick = async () => {
+            try {
+              await api("/brands/" + b.dataset.brandDel, { method: "DELETE" });
+              setMsg("brandMsg", "Merek dihapus", "ok");
+              await loadBrands();
+            } catch (e) { setMsg("brandMsg", e.message, "err"); }
+          });
+        } catch (e) { setMsg("brandMsg", e.message, "err"); }
+      }
+
+      $("brandCreate").onclick = async () => {
+        try {
+          await api("/brands", { method: "POST", body: JSON.stringify({
+            name: $("brandName").value, description: $("brandDesc").value }) });
+          setMsg("brandMsg", "Merek ditambahkan", "ok");
+          $("brandName").value = ""; $("brandDesc").value = "";
+          await loadBrands();
+        } catch (e) { setMsg("brandMsg", e.message, "err"); }
+      };
+
       async function loadSettingsTab() {
         if (!$("setFyMonth").options.length) {
           const names = ["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
@@ -3974,9 +4340,16 @@
           $("setTaxRate").value = String(Number(s.taxRate));
           $("setFooter").value = s.invoiceFooter || "";
           $("setDateFormat").value = s.dateFormat || "YYYY-MM-DD";
+          $("setDefaultUnit").value = s.defaultUnit || "PCS";
+          $("setDefaultBrand").value = s.defaultBrand || "";
+          $("setDefaultTermDays").value = String(s.defaultPaymentTermDays ?? 30);
+          $("setQtyDecimals").value = String(s.quantityDecimals ?? 4);
+          $("setNegStock").checked = s.negativeStockAllowed !== false;
         } catch (e) { setMsg("setMsg", e.message, "err"); }
         await loadDeliveryTerms();
         await loadPrintTemplates();
+        await loadUnits();
+        await loadBrands();
       }
       $("setSave").onclick = async () => {
         try {
@@ -3984,7 +4357,11 @@
             address: $("setAddr").value, phone: $("setPhone").value, email: $("setEmail").value, npwp: $("setNpwp").value,
             fiscalYearStartMonth: Number($("setFyMonth").value), taxEnabled: $("setTaxOn").checked,
             taxRate: String($("setTaxRate").value || "0"), invoiceFooter: $("setFooter").value,
-            dateFormat: $("setDateFormat").value }) });
+            dateFormat: $("setDateFormat").value,
+            defaultUnit: $("setDefaultUnit").value, defaultBrand: $("setDefaultBrand").value,
+            defaultPaymentTermDays: $("setDefaultTermDays").value,
+            quantityDecimals: $("setQtyDecimals").value,
+            negativeStockAllowed: $("setNegStock").checked }) });
           setMsg("setMsg", "Pengaturan disimpan", "ok");
           await loadSettingsTab();
         } catch (e) { setMsg("setMsg", e.message, "err"); }

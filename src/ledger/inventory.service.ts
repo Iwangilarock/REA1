@@ -265,11 +265,15 @@ export async function createItem(
     body.minQty === undefined || body.minQty === null || body.minQty === ""
       ? 0n
       : nonNeg(body.minQty, "minQty");
-  const unit = body.unit?.trim() || "PCS";
+  const pref = await db.query<{ default_unit?: string; default_brand?: string }>(
+    `SELECT default_unit, default_brand FROM company_settings WHERE company_id = $1`,
+    [ctx.companyId],
+  );
+  const unit = body.unit?.trim() || pref.rows[0]?.default_unit || "PCS";
   const costMethod = body.costMethod?.trim() || "AVG";
   if (costMethod !== "AVG" && costMethod !== "FIFO") throw new LedgerError("costMethod must be AVG or FIFO", 400);
   const categoryId = await resolveItemCategory(db, ctx.companyId, body.categoryId);
-  const brand = typeof body.brand === "string" ? body.brand : "";
+  const brand = typeof body.brand === "string" ? body.brand : (pref.rows[0]?.default_brand ?? "");
   const trackSerial = body.trackSerial === true;
   const trackBatch = body.trackBatch === true;
   const reorderQty =

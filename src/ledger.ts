@@ -369,6 +369,7 @@ export const DEFAULT_COA: { code: string; name: string; type: AccountType }[] = 
   { code: "3200", name: "Laba Ditahan", type: "EQUITY" },
   { code: "4100", name: "Pendapatan Penjualan", type: "REVENUE" },
   { code: "4200", name: "Pendapatan Lain", type: "REVENUE" },
+  { code: "4210", name: "Retur & Potongan Penjualan", type: "REVENUE" },
   { code: "5100", name: "Harga Pokok Penjualan", type: "EXPENSE" },
   { code: "5210", name: "Beban Tenaga Kerja", type: "EXPENSE" },
   { code: "5220", name: "Beban Overhead Pabrik", type: "EXPENSE" },

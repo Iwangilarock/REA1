@@ -13,6 +13,11 @@ interface SettingsRow {
   tax_rate: string;
   invoice_footer: string;
   date_format: string;
+  default_unit: string;
+  default_brand: string;
+  default_payment_term_days: number;
+  negative_stock_allowed: boolean;
+  quantity_decimals: number;
   updated_at: string | Date;
 }
 
@@ -26,6 +31,11 @@ export interface SettingsInput {
   taxRate?: string | number;
   invoiceFooter?: string;
   dateFormat?: string;
+  defaultUnit?: string;
+  defaultBrand?: string;
+  defaultPaymentTermDays?: number | string;
+  negativeStockAllowed?: boolean;
+  quantityDecimals?: number | string;
 }
 
 async function ensureRow(db: Queryable, companyId: string): Promise<SettingsRow> {
@@ -35,7 +45,8 @@ async function ensureRow(db: Queryable, companyId: string): Promise<SettingsRow>
   );
   const r = await db.query<SettingsRow>(
     `SELECT company_id, address, phone, email, npwp, fiscal_year_start_month, tax_enabled,
-            tax_rate, invoice_footer, date_format, updated_at
+            tax_rate, invoice_footer, date_format, default_unit, default_brand,
+            default_payment_term_days, negative_stock_allowed, quantity_decimals, updated_at
        FROM company_settings WHERE company_id = $1`,
     [companyId],
   );
@@ -55,6 +66,11 @@ async function toJson(db: Queryable, companyId: string, row: SettingsRow) {
     taxRate: fmt(dec(String(row.tax_rate))),
     invoiceFooter: row.invoice_footer,
     dateFormat: row.date_format ?? "YYYY-MM-DD",
+    defaultUnit: row.default_unit ?? "PCS",
+    defaultBrand: row.default_brand ?? "",
+    defaultPaymentTermDays: Number(row.default_payment_term_days ?? 30),
+    negativeStockAllowed: Boolean(row.negative_stock_allowed),
+    quantityDecimals: Number(row.quantity_decimals ?? 4),
   };
 }
 
@@ -105,13 +121,36 @@ export async function updateSettings(
     throw new LedgerError("Invalid date format", 400);
   }
 
+  const defaultUnit = b.defaultUnit === undefined ? cur.default_unit : String(b.defaultUnit ?? "").trim();
+  if (!defaultUnit) throw new LedgerError("defaultUnit required", 400);
+  const defaultBrand = b.defaultBrand === undefined ? cur.default_brand : String(b.defaultBrand ?? "").trim();
+
+  let defaultPaymentTermDays = Number(cur.default_payment_term_days ?? 30);
+  if (b.defaultPaymentTermDays !== undefined && b.defaultPaymentTermDays !== null && (b.defaultPaymentTermDays as unknown) !== "") {
+    const n = Number(b.defaultPaymentTermDays);
+    if (!Number.isInteger(n) || n < 0 || n > 3650) throw new LedgerError("Invalid default payment term days", 400);
+    defaultPaymentTermDays = n;
+  }
+
+  let quantityDecimals = Number(cur.quantity_decimals ?? 4);
+  if (b.quantityDecimals !== undefined && b.quantityDecimals !== null && (b.quantityDecimals as unknown) !== "") {
+    const n = Number(b.quantityDecimals);
+    if (!Number.isInteger(n) || n < 0 || n > 6) throw new LedgerError("Invalid quantity decimals", 400);
+    quantityDecimals = n;
+  }
+  const negativeStockAllowed =
+    b.negativeStockAllowed === undefined ? Boolean(cur.negative_stock_allowed) : Boolean(b.negativeStockAllowed);
+
   await db.query(
     `UPDATE company_settings
         SET address = $1, phone = $2, email = $3, npwp = $4,
             fiscal_year_start_month = $5, tax_enabled = $6, tax_rate = $7,
-            invoice_footer = $8, date_format = $9, updated_at = now()
-      WHERE company_id = $10`,
-    [address, phone, email, npwp, fiscalYearStartMonth, taxEnabled, fmt(taxRate), invoiceFooter, dateFormat, ctx.companyId],
+            invoice_footer = $8, date_format = $9, updated_at = now(),
+            default_unit = $10, default_brand = $11, default_payment_term_days = $12,
+            negative_stock_allowed = $13, quantity_decimals = $14
+      WHERE company_id = $15`,
+    [address, phone, email, npwp, fiscalYearStartMonth, taxEnabled, fmt(taxRate), invoiceFooter, dateFormat,
+     defaultUnit, defaultBrand, defaultPaymentTermDays, negativeStockAllowed, quantityDecimals, ctx.companyId],
   );
   await audit(db, {
     companyId: ctx.companyId,
@@ -119,7 +158,7 @@ export async function updateSettings(
     action: "UPDATE",
     entity: "company_settings",
     entityId: ctx.companyId,
-    detail: { fiscalYearStartMonth, taxEnabled, taxRate: fmt(taxRate), dateFormat },
+    detail: { fiscalYearStartMonth, taxEnabled, taxRate: fmt(taxRate), dateFormat, defaultUnit, defaultBrand, defaultPaymentTermDays, negativeStockAllowed, quantityDecimals },
   });
   return getSettings(db, ctx.companyId);
 }

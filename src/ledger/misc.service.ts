@@ -535,6 +535,28 @@ export async function getDashboard(db: Queryable, companyId: string, asOfRaw?: s
 
   const low = await stockMinimumReport(db, companyId);
 
+  const salesMonth = await db.query<{ total: string; n: number }>(
+    `SELECT COALESCE(SUM(total),0) AS total, count(*)::int AS n
+       FROM sales_invoices
+      WHERE company_id = $1 AND status <> 'VOID' AND date >= $2 AND date <= $3`,
+    [companyId, from, to],
+  );
+  const purchaseMonth = await db.query<{ total: string; n: number }>(
+    `SELECT COALESCE(SUM(total),0) AS total, count(*)::int AS n
+       FROM purchase_invoices
+      WHERE company_id = $1 AND status <> 'VOID' AND date >= $2 AND date <= $3`,
+    [companyId, from, to],
+  );
+  const topCustomers = await db.query<{ customer_name: string; total: string; n: number }>(
+    `SELECT customer_name, COALESCE(SUM(total),0) AS total, count(*)::int AS n
+       FROM sales_invoices
+      WHERE company_id = $1 AND status <> 'VOID' AND date <= $2
+      GROUP BY customer_name
+      ORDER BY total DESC, customer_name
+      LIMIT 5`,
+    [companyId, asOf],
+  );
+
   const recent = await db.query<{ id: string; number: string; date: string | Date; memo: string; total: string }>(
     `SELECT j.id, j.number, j.date, j.memo,
             COALESCE((SELECT SUM(jl.debit) FROM journal_lines jl WHERE jl.journal_id = j.id), 0) AS total
@@ -555,9 +577,22 @@ export async function getDashboard(db: Queryable, companyId: string, asOfRaw?: s
       revenue: fmt(revenue),
       expense: fmt(expense),
       netProfit: fmt(revenue - expense),
+      salesTotal: fmt(dec(salesMonth.rows[0]?.total ?? "0")),
+      salesCount: salesMonth.rows[0]?.n ?? 0,
+      purchaseTotal: fmt(dec(purchaseMonth.rows[0]?.total ?? "0")),
+      purchaseCount: purchaseMonth.rows[0]?.n ?? 0,
     },
     stockValue: fmt(stockValue),
     lowStockCount: low.rows.length,
+    lowStockItems: low.rows.slice(0, 5).map((x) => ({
+      itemId: x.itemId, code: x.code, name: x.name, unit: x.unit,
+      minQty: x.minQty, stockQty: x.stockQty, shortfall: x.shortfall,
+    })),
+    topCustomers: topCustomers.rows.map((x) => ({
+      customerName: x.customer_name,
+      total: fmt(dec(x.total)),
+      count: x.n,
+    })),
     recentJournals: recent.rows.map((j) => ({
       id: j.id,
       number: j.number,
