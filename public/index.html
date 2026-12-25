@@ -1804,6 +1804,20 @@
             <label>Bank Pelunasan<select id="acBank"></select></label>
             <label>Tanggal Bayar<input id="acPayDate" type="date" /></label>
           </div>
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Akrual Berulang (Auto-Jurnal)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Akun Beban<select id="acsExp"></select></label>
+            <label>Jumlah<input id="acsAmount" type="number" step="0.01" /></label>
+            <label>Hari (1-31)<input id="acsDay" type="number" min="1" max="31" value="1" style="width:80px" /></label>
+            <label>Mulai (YYYY-MM)<input id="acsStart" placeholder="2026-01" style="width:110px" /></label>
+            <label>Akhir (opsional)<input id="acsEnd" placeholder="2026-12" style="width:110px" /></label>
+            <label>Memo<input id="acsMemo" /></label>
+            <button id="acsSave">Simpan Template</button>
+            <button id="acsRun" class="ghost">Jalankan Jatuh Tempo</button>
+            <label>Sampai (YYYY-MM)<input id="acsThrough" placeholder="2026-12" style="width:110px" /></label>
+          </div>
+          <p id="acsMsg" class="msg"></p>
+          <table><thead><tr><th>No</th><th>Akun Beban</th><th>Akun Utang</th><th class="num">Jumlah</th><th class="num">Tgl</th><th>Periode</th><th>Terakhir</th><th>Status</th><th>Aksi</th></tr></thead><tbody id="acsBody"></tbody></table>
         </section>
 
         <section id="tab-recurring" class="card hidden">
@@ -5817,18 +5831,19 @@
       if (state.token) showApp(null);
 
       // ---------------------------------------------- Master & Akrual (F19)
-      const masterState = { cats: [], contacts: [], accruals: [], accounts: [], banks: [] };
+      const masterState = { cats: [], contacts: [], accruals: [], accounts: [], banks: [], schedules: [] };
       const KIND_LABEL = { CUSTOMER: "Pelanggan", SUPPLIER: "Pemasok", ITEM: "Barang", SALES: "Penjualan" };
       async function loadMasterTab() {
         try {
-          const [cats, cts, accs, banks, acrs] = await Promise.all([
-            api("/categories"), api("/contacts"), api("/accounts"), api("/bank-accounts"), api("/accruals"),
+          const [cats, cts, accs, banks, acrs, scheds] = await Promise.all([
+            api("/categories"), api("/contacts"), api("/accounts"), api("/bank-accounts"), api("/accruals"), api("/accrual-schedules"),
           ]);
           masterState.cats = cats.data || [];
           masterState.contacts = cts.data || [];
           masterState.accounts = (accs.data || accs.accounts || accs || []).filter((a) => a && a.id);
           masterState.banks = (banks.data || banks.bankAccounts || banks || []).filter((b) => b && b.id);
           masterState.accruals = acrs.data || [];
+          masterState.schedules = scheds.data || [];
           renderMaster();
         } catch (e) { setMsg("catMsg", e.message, "err"); }
       }
@@ -5868,6 +5883,31 @@
         $("acExp").innerHTML = expOpts || `<option value="">— tidak ada akun beban —</option>`;
         if (curExp) $("acExp").value = curExp;
         $("acBank").innerHTML = masterState.banks.map((b) => `<option value="${b.id}">${b.name}</option>`).join("") || `<option value="">— tidak ada bank —</option>`;
+        const curAcs = $("acsExp").value;
+        $("acsExp").innerHTML = expOpts || `<option value="">— tidak ada akun beban —</option>`;
+        if (curAcs) $("acsExp").value = curAcs;
+        if (!$("acsStart").value) $("acsStart").value = todayStr().slice(0, 7);
+        $("acsBody").innerHTML = masterState.schedules.map((sc) => `<tr>
+          <td>${sc.number}</td><td>${sc.expenseAccountCode} · ${sc.expenseAccountName}</td><td>${sc.payableAccountCode} · ${sc.payableAccountName}</td>
+          <td class="num">${money(sc.amount)}</td><td class="num">${sc.dayOfMonth}</td><td>${sc.startPeriod} s/d ${sc.endPeriod || "-"}</td>
+          <td>${sc.lastGeneratedPeriod || "-"}</td><td>${sc.isActive ? "Aktif" : "Nonaktif"}</td>
+          <td><button class="ghost acsToggle" data-id="${sc.id}">${sc.isActive ? "Nonaktifkan" : "Aktifkan"}</button> <button class="ghost acsDel" data-id="${sc.id}">Hapus</button></td></tr>`).join("");
+        $("acsBody").querySelectorAll(".acsToggle").forEach((b) => b.onclick = async () => {
+          const sc = masterState.schedules.find((x) => x.id === b.dataset.id);
+          try {
+            await api(`/accrual-schedules/${sc.id}`, { method: "PUT", body: JSON.stringify({ isActive: !sc.isActive }) });
+            setMsg("acsMsg", `${sc.number} ${sc.isActive ? "dinonaktifkan" : "diaktifkan"}`, "ok");
+            await loadMasterTab();
+          } catch (e) { setMsg("acsMsg", e.message, "err"); }
+        });
+        $("acsBody").querySelectorAll(".acsDel").forEach((b) => b.onclick = async () => {
+          if (!confirm("Hapus template akrual berulang ini?")) return;
+          try {
+            await api(`/accrual-schedules/${b.dataset.id}`, { method: "DELETE" });
+            setMsg("acsMsg", "Template dihapus", "ok");
+            await loadMasterTab();
+          } catch (e) { setMsg("acsMsg", e.message, "err"); }
+        });
         if (!$("acDate").value) $("acDate").value = todayStr();
         if (!$("acPayDate").value) $("acPayDate").value = todayStr();
         $("acBody").innerHTML = masterState.accruals.map((a) => `<tr>
@@ -5906,6 +5946,28 @@
           for (const id of ["ctCode", "ctName", "ctEmail", "ctPhone"]) $(id).value = "";
           await loadMasterTab();
         } catch (e) { setMsg("ctMsg", e.message, "err"); }
+      };
+      $("acsSave").onclick = async () => {
+        try {
+          const body = {
+            expenseAccountId: $("acsExp").value, amount: $("acsAmount").value,
+            dayOfMonth: $("acsDay").value || 1, startPeriod: $("acsStart").value, memo: $("acsMemo").value,
+          };
+          if ($("acsEnd").value) body.endPeriod = $("acsEnd").value;
+          const r = await api("/accrual-schedules", { method: "POST", body: JSON.stringify(body) });
+          setMsg("acsMsg", `Template ${r.number} dibuat`, "ok");
+          $("acsAmount").value = ""; $("acsMemo").value = "";
+          await loadMasterTab();
+        } catch (e) { setMsg("acsMsg", e.message, "err"); }
+      };
+      $("acsRun").onclick = async () => {
+        try {
+          const body = {};
+          if ($("acsThrough").value) body.through = $("acsThrough").value;
+          const r = await api("/accruals/run-due", { method: "POST", body: JSON.stringify(body) });
+          setMsg("acsMsg", `Akrual berulang dibuat: ${r.generated} (s/d ${r.through})`, "ok");
+          await loadMasterTab();
+        } catch (e) { setMsg("acsMsg", e.message, "err"); }
       };
       $("acSave").onclick = async () => {
         try {

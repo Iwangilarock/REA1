@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
@@ -16,6 +16,13 @@ import {
   updateContact,
   voidAccrual,
 } from "./master-data.service.js";
+import {
+  createAccrualSchedule,
+  deleteAccrualSchedule,
+  listAccrualSchedules,
+  runAccrualSchedules,
+  updateAccrualSchedule,
+} from "./accrual-schedule.service.js";
 
 async function ctxOf(req: Request) {
   const db = await getDb();
@@ -153,6 +160,69 @@ export class MasterDataController {
     await requireModulePermission(db, ctx, "masters");
     requireWrite(ctx);
     return voidAccrual(db, ctx, id);
+  }
+
+  @Get("accrual-schedules")
+  async listAccrualSchedules(@Req() req: Request) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "masters");
+    return listAccrualSchedules(db, ctx.companyId);
+  }
+
+  @Post("accrual-schedules")
+  async createAccrualSchedule(
+    @Req() req: Request,
+    @Body()
+    body: {
+      expenseAccountId?: string;
+      payableAccountId?: string;
+      amount?: string | number;
+      memo?: string;
+      dayOfMonth?: number | string;
+      startPeriod?: string;
+      endPeriod?: string | null;
+    },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "masters");
+    requireWrite(ctx);
+    return createAccrualSchedule(db, ctx, body ?? {});
+  }
+
+  @Put("accrual-schedules/:id")
+  async updateAccrualSchedule(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body()
+    body: {
+      isActive?: boolean;
+      amount?: string | number;
+      dayOfMonth?: number | string;
+      endPeriod?: string | null;
+      memo?: string;
+    },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "masters");
+    requireWrite(ctx);
+    return updateAccrualSchedule(db, ctx, id, body ?? {});
+  }
+
+  @Delete("accrual-schedules/:id")
+  async deleteAccrualSchedule(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "masters");
+    requireWrite(ctx);
+    return deleteAccrualSchedule(db, ctx, id);
+  }
+
+  @Post("accruals/run-due")
+  @HttpCode(200)
+  async runAccrualSchedules(@Req() req: Request, @Body() body: { through?: string }) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "masters");
+    requireWrite(ctx);
+    return runAccrualSchedules(db, ctx, body ?? {});
   }
 
   @Get("reports/expense-accruals")
