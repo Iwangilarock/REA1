@@ -38,7 +38,7 @@ export class SalesController {
   @Post("sales-orders")
   async createSo(
     @Req() req: Request,
-    @Body() body: { date: string; customerName?: string; contactId?: string; memo?: string; lines: SalesLineInput[] },
+    @Body() body: { date: string; customerName?: string; contactId?: string; memo?: string; deliveryTermId?: string; fob?: string; lines: SalesLineInput[] },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "sales");
@@ -70,7 +70,7 @@ export class SalesController {
   async updateSo(
     @Req() req: Request,
     @Param("id") id: string,
-    @Body() body: { date?: string; customerName?: string; contactId?: string; memo?: string; lines?: SalesLineInput[] },
+    @Body() body: { date?: string; customerName?: string; contactId?: string; memo?: string; deliveryTermId?: string; fob?: string; lines?: SalesLineInput[] },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "sales");
@@ -142,6 +142,8 @@ export class SalesController {
       memo?: string;
       paymentTermId?: string;
       dueDate?: string;
+      deliveryTermId?: string;
+      fob?: string;
       lines: SalesLineInput[];
     },
   ) {

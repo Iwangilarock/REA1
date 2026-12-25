@@ -1,0 +1,122 @@
+import type { Queryable } from "../db.js";
+import { randomUUID } from "node:crypto";
+import { audit, LedgerError } from "../ledger.js";
+
+// Incoterms 2020 codes; empty = not set.
+export const FOB_TERMS = ["", "EXW", "FCA", "FAS", "FOB", "CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP"];
+
+export function normalizeFob(value: unknown, fallback = ""): string {
+  if (value === undefined || value === null) return fallback;
+  const code = String(value).trim().toUpperCase();
+  if (!FOB_TERMS.includes(code)) throw new LedgerError("Invalid FOB term", 400);
+  return code;
+}
+
+export async function resolveDeliveryTerm(
+  db: Queryable,
+  companyId: string,
+  id: string | null | undefined,
+): Promise<{ id: string; name: string } | null> {
+  if (!id) return null;
+  const r = await db.query<{ id: string; name: string }>(
+    `SELECT id, name FROM delivery_terms WHERE id = $1 AND company_id = $2`,
+    [id, companyId],
+  );
+  if (!r.rows.length) throw new LedgerError("Delivery term not found", 404);
+  return r.rows[0];
+}
+
+interface DeliveryTermRow {
+  id: string;
+  company_id: string;
+  code: string;
+  name: string;
+  description: string;
+  is_active: boolean;
+  created_at: string | Date;
+}
+
+function deliveryTermJson(r: DeliveryTermRow) {
+  return {
+    id: r.id,
+    code: r.code,
+    name: r.name,
+    description: r.description,
+    isActive: Boolean(r.is_active),
+    createdAt: r.created_at,
+  };
+}
+
+export async function listDeliveryTerms(db: Queryable, companyId: string) {
+  const r = await db.query<DeliveryTermRow>(
+    `SELECT id, company_id, code, name, description, is_active, created_at
+       FROM delivery_terms WHERE company_id = $1 ORDER BY code`,
+    [companyId],
+  );
+  return { data: r.rows.map(deliveryTermJson) };
+}
+
+export async function createDeliveryTerm(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  body: { code?: string; name?: string; description?: string },
+) {
+  const code = String(body?.code ?? "").trim().toUpperCase();
+  const name = String(body?.name ?? "").trim();
+  if (!code || !name) throw new LedgerError("code and name required", 400);
+  const dup = await db.query(`SELECT 1 FROM delivery_terms WHERE company_id = $1 AND code = $2`, [ctx.companyId, code]);
+  if (dup.rows.length) throw new LedgerError("Delivery term code already exists", 400);
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO delivery_terms (id, company_id, code, name, description) VALUES ($1,$2,$3,$4,$5)`,
+    [id, ctx.companyId, code, name, String(body?.description ?? "")],
+  );
+  await audit(db, {
+    companyId: ctx.companyId, userId: ctx.userId, action: "CREATE", entity: "delivery_term", entityId: id,
+    detail: { code, name },
+  });
+  const r = await db.query<DeliveryTermRow>(
+    `SELECT id, company_id, code, name, description, is_active, created_at FROM delivery_terms WHERE id = $1`,
+    [id],
+  );
+  return deliveryTermJson(r.rows[0]);
+}
+
+export async function updateDeliveryTerm(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+  body: { code?: string; name?: string; description?: string; isActive?: boolean },
+) {
+  const cur = await db.query<DeliveryTermRow>(
+    `SELECT id, company_id, code, name, description, is_active, created_at
+       FROM delivery_terms WHERE id = $1 AND company_id = $2`,
+    [id, ctx.companyId],
+  );
+  const row = cur.rows[0];
+  if (!row) throw new LedgerError("Delivery term not found", 404);
+  const b = body ?? {};
+  let code = row.code;
+  if (b.code !== undefined) {
+    code = String(b.code ?? "").trim().toUpperCase();
+    if (!code) throw new LedgerError("code and name required", 400);
+    const dup = await db.query(
+      `SELECT 1 FROM delivery_terms WHERE company_id = $1 AND code = $2 AND id <> $3`,
+      [ctx.companyId, code, id],
+    );
+    if (dup.rows.length) throw new LedgerError("Delivery term code already exists", 400);
+  }
+  const name = b.name === undefined ? row.name : String(b.name ?? "").trim();
+  if (!name) throw new LedgerError("code and name required", 400);
+  const description = b.description === undefined ? row.description : String(b.description ?? "");
+  const isActive = b.isActive === undefined ? Boolean(row.is_active) : Boolean(b.isActive);
+  await db.query(
+    `UPDATE delivery_terms SET code = $1, name = $2, description = $3, is_active = $4 WHERE id = $5 AND company_id = $6`,
+    [code, name, description, isActive, id, ctx.companyId],
+  );
+  await audit(db, {
+    companyId: ctx.companyId, userId: ctx.userId, action: "UPDATE", entity: "delivery_term", entityId: id,
+    detail: { code, name, isActive },
+  });
+  return deliveryTermJson({ ...row, code, name, description, is_active: isActive });
+}
