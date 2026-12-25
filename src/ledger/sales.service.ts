@@ -16,6 +16,7 @@ import {
 import { resolveDueDate } from "./terms.js";
 import { resolveContact } from "./master-data.service.js";
 import { normalizeFob, resolveDeliveryTerm } from "./shipping.service.js";
+import { resolveSalesperson } from "./sales-advanced.service.js";
 
 const SCALE = 10000n;
 
@@ -66,20 +67,36 @@ export interface SalesLineInput {
   qty: string | number;
   unitPrice: string | number;
   itemId?: string;
+  discount?: string | number;
 }
 
 function normalizeLines(lines: SalesLineInput[] | undefined): {
-  description: string; qty: bigint; unitPrice: bigint; amount: bigint; itemId: string | null;
+  description: string; qty: bigint; unitPrice: bigint; amount: bigint; discount: bigint; itemId: string | null;
 }[] {
   if (!Array.isArray(lines) || lines.length === 0) throw new LedgerError("lines required", 400);
   return lines.map((l, i) => {
     if (!l) throw new LedgerError(`line ${i + 1} invalid`, 400);
     const qty = positive(l.qty, "qty");
     const unitPrice = positive(l.unitPrice, "unitPrice");
-    const amount = mulAmount(qty, unitPrice);
+    const gross = mulAmount(qty, unitPrice);
+    let discount = 0n;
+    if (l.discount !== undefined && l.discount !== null && l.discount !== "") {
+      discount = dec(l.discount);
+      if (discount < 0n) throw new LedgerError("discount cannot be negative", 400);
+      if (discount > gross) throw new LedgerError("discount cannot exceed line amount", 400);
+    }
+    const amount = gross - discount;
     const itemId = typeof l.itemId === "string" && l.itemId ? l.itemId : null;
-    return { description: String(l.description ?? ""), qty, unitPrice, amount, itemId };
+    return { description: String(l.description ?? ""), qty, unitPrice, amount, discount, itemId };
   });
+}
+
+function normalizeHeaderDiscount(v: unknown, linesTotal: bigint): bigint {
+  if (v === undefined || v === null || v === "") return 0n;
+  const d = dec(v as string | number);
+  if (d < 0n) throw new LedgerError("discountAmount cannot be negative", 400);
+  if (d > linesTotal) throw new LedgerError("discountAmount cannot exceed lines total", 400);
+  return d;
 }
 
 // ------------------------------------------------------------------ SO
@@ -88,11 +105,14 @@ async function getSoRow(db: Queryable, companyId: string, id: string) {
   const r = await db.query<{
     id: string; number: string; date: string; customer_name: string; contact_id: string | null; status: string; memo: string; total: string; created_at: string;
     delivery_term_id: string | null; fob: string; delivery_term_name: string | null;
+    discount_amount: string; salesperson_id: string | null; salesperson_name: string | null;
   }>(
     `SELECT so.id, so.number, so.date, so.customer_name, so.contact_id, so.status, so.memo, so.total, so.created_at,
-            so.delivery_term_id, so.fob, dt.name AS delivery_term_name
+            so.delivery_term_id, so.fob, dt.name AS delivery_term_name,
+            so.discount_amount, so.salesperson_id, sp.name AS salesperson_name
        FROM sales_orders so
        LEFT JOIN delivery_terms dt ON dt.id = so.delivery_term_id
+       LEFT JOIN salespersons sp ON sp.id = so.salesperson_id
       WHERE so.id = $1 AND so.company_id = $2`,
     [id, companyId],
   );
@@ -103,9 +123,10 @@ async function getSoRow(db: Queryable, companyId: string, id: string) {
 
 async function getSoLines(db: Queryable, companyId: string, soId: string) {
   const r = await db.query<{
-    id: string; so_id: string; description: string; qty: string; unit_price: string; amount: string; item_id: string | null;
+    id: string; so_id: string; description: string; qty: string; unit_price: string; amount: string;
+    discount: string; item_id: string | null;
   }>(
-    `SELECT id, so_id, description, qty, unit_price, amount, item_id
+    `SELECT id, so_id, description, qty, unit_price, amount, discount, item_id
        FROM sales_order_lines WHERE so_id = $1 AND company_id = $2 ORDER BY id`,
     [soId, companyId],
   );
@@ -118,6 +139,7 @@ export async function createSalesOrder(
   body: {
     date: string; customerName?: string; contactId?: string; memo?: string;
     deliveryTermId?: string; fob?: string; lines: SalesLineInput[];
+    discountAmount?: string | number; salespersonId?: string;
   },
 ) {
   const contact = body?.contactId
@@ -128,22 +150,26 @@ export async function createSalesOrder(
   if (!body?.date || !customerName) throw new LedgerError("date and customerName required", 400);
   const deliveryTerm = await resolveDeliveryTerm(db, ctx.companyId, body.deliveryTermId);
   const fob = normalizeFob(body.fob);
+  const salesperson = await resolveSalesperson(db, ctx.companyId, body.salespersonId);
   const lines = normalizeLines(body.lines);
   for (const l of lines) l.itemId = await resolveItemId(db, ctx.companyId, l.itemId);
-  const total = lines.reduce((acc, l) => acc + l.amount, 0n);
+  const linesTotal = lines.reduce((acc, l) => acc + l.amount, 0n);
+  const discountAmount = normalizeHeaderDiscount(body.discountAmount, linesTotal);
+  const total = linesTotal - discountAmount;
   const number = await nextNumber(db, ctx.companyId, "SO", "sales_orders");
   const id = randomUUID();
   await db.query(
-    `INSERT INTO sales_orders (id, company_id, number, date, customer_name, contact_id, status, memo, total, delivery_term_id, fob)
-     VALUES ($1,$2,$3,$4,$5,$6,'DRAFT',$7,$8,$9,$10)`,
+    `INSERT INTO sales_orders (id, company_id, number, date, customer_name, contact_id, status, memo, total,
+            delivery_term_id, fob, discount_amount, salesperson_id)
+     VALUES ($1,$2,$3,$4,$5,$6,'DRAFT',$7,$8,$9,$10,$11,$12)`,
     [id, ctx.companyId, number, body.date, customerName, contactId, body.memo ?? "", fmt(total),
-      deliveryTerm?.id ?? null, fob],
+      deliveryTerm?.id ?? null, fob, fmt(discountAmount), salesperson?.id ?? null],
   );
   for (const l of lines) {
     await db.query(
-      `INSERT INTO sales_order_lines (id, company_id, so_id, description, qty, unit_price, amount, item_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-      [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount), l.itemId],
+      `INSERT INTO sales_order_lines (id, company_id, so_id, description, qty, unit_price, amount, discount, item_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount), fmt(l.discount), l.itemId],
     );
   }
   await audit(db, {
@@ -163,6 +189,9 @@ export async function createSalesOrder(
     date: body.date,
     memo: body.memo ?? "",
     total: fmt(total),
+    discountAmount: fmt(discountAmount),
+    salespersonId: salesperson?.id ?? null,
+    salespersonName: salesperson?.name ?? null,
     deliveryTermId: deliveryTerm?.id ?? null,
     deliveryTermName: deliveryTerm?.name ?? null,
     fob,
@@ -172,9 +201,11 @@ export async function createSalesOrder(
 export async function listSalesOrders(db: Queryable, companyId: string) {
   const r = await db.query(
     `SELECT so.id, so.number, so.date, so.customer_name, so.contact_id, so.status, so.memo, so.total, so.created_at,
-            so.delivery_term_id, so.fob, dt.name AS delivery_term_name
+            so.delivery_term_id, so.fob, dt.name AS delivery_term_name,
+            so.discount_amount, so.salesperson_id, sp.name AS salesperson_name
        FROM sales_orders so
        LEFT JOIN delivery_terms dt ON dt.id = so.delivery_term_id
+       LEFT JOIN salespersons sp ON sp.id = so.salesperson_id
       WHERE so.company_id = $1
       ORDER BY so.date DESC, so.number DESC`,
     [companyId],
@@ -230,6 +261,7 @@ export async function updateSalesOrder(
   body: {
     date?: string; customerName?: string; contactId?: string; memo?: string;
     deliveryTermId?: string; fob?: string; lines?: SalesLineInput[];
+    discountAmount?: string | number; salespersonId?: string;
   },
 ) {
   const so = await getSoRow(db, ctx.companyId, id);
@@ -246,25 +278,34 @@ export async function updateSalesOrder(
       ? so.delivery_term_id
       : (await resolveDeliveryTerm(db, ctx.companyId, body.deliveryTermId))?.id ?? null;
   const fob = normalizeFob(body.fob, so.fob);
-  let total = dec(so.total);
+  const salespersonId =
+    body.salespersonId === undefined
+      ? so.salesperson_id
+      : (await resolveSalesperson(db, ctx.companyId, body.salespersonId))?.id ?? null;
+  let linesTotal = dec(so.total) + dec(so.discount_amount);
   if (body.lines !== undefined) {
     const lines = normalizeLines(body.lines);
     for (const l of lines) l.itemId = await resolveItemId(db, ctx.companyId, l.itemId);
-    total = lines.reduce((acc, l) => acc + l.amount, 0n);
+    linesTotal = lines.reduce((acc, l) => acc + l.amount, 0n);
     await db.query(`DELETE FROM sales_order_lines WHERE so_id = $1 AND company_id = $2`, [id, ctx.companyId]);
     for (const l of lines) {
       await db.query(
-        `INSERT INTO sales_order_lines (id, company_id, so_id, description, qty, unit_price, amount, item_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount), l.itemId],
+        `INSERT INTO sales_order_lines (id, company_id, so_id, description, qty, unit_price, amount, discount, item_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount), fmt(l.discount), l.itemId],
       );
     }
   }
+  const discountAmount =
+    body.discountAmount === undefined
+      ? normalizeHeaderDiscount(so.discount_amount, linesTotal)
+      : normalizeHeaderDiscount(body.discountAmount, linesTotal);
+  const total = linesTotal - discountAmount;
   await db.query(
     `UPDATE sales_orders SET date = $1, customer_name = $2, memo = $3, total = $4, contact_id = $5,
-            delivery_term_id = $6, fob = $7
-      WHERE id = $8 AND company_id = $9`,
-    [date, customerName, memo, fmt(total), contactId, deliveryTermId, fob, id, ctx.companyId],
+            delivery_term_id = $6, fob = $7, discount_amount = $8, salesperson_id = $9
+      WHERE id = $10 AND company_id = $11`,
+    [date, customerName, memo, fmt(total), contactId, deliveryTermId, fob, fmt(discountAmount), salespersonId, id, ctx.companyId],
   );
   await audit(db, {
     companyId: ctx.companyId,
@@ -625,12 +666,15 @@ async function getInvoiceRow(db: Queryable, companyId: string, id: string) {
     status: string; tax_amount: string; total: string; journal_id: string; memo: string; created_at: string;
     due_date: string | null; payment_term_id: string | null; project_id: string | null;
     delivery_term_id: string | null; fob: string; delivery_term_name: string | null;
+    discount_amount: string; salesperson_id: string | null; salesperson_name: string | null;
   }>(
     `SELECT si.id, si.number, si.date, si.customer_name, si.contact_id, si.so_id, si.status, si.tax_amount, si.total,
             si.journal_id, si.memo, si.created_at, si.due_date, si.payment_term_id, si.project_id,
-            si.delivery_term_id, si.fob, dt.name AS delivery_term_name
+            si.delivery_term_id, si.fob, dt.name AS delivery_term_name,
+            si.discount_amount, si.salesperson_id, sp.name AS salesperson_name
        FROM sales_invoices si
        LEFT JOIN delivery_terms dt ON dt.id = si.delivery_term_id
+       LEFT JOIN salespersons sp ON sp.id = si.salesperson_id
       WHERE si.id = $1 AND si.company_id = $2`,
     [id, companyId],
   );
@@ -654,6 +698,8 @@ export async function createSalesInvoice(
     dueDate?: string;
     deliveryTermId?: string;
     fob?: string;
+    discountAmount?: string | number;
+    salespersonId?: string;
     lines: SalesLineInput[];
   },
 ) {
@@ -666,8 +712,12 @@ export async function createSalesInvoice(
   const due = await resolveDueDate(db, ctx.companyId, body.date, body.paymentTermId, body.dueDate);
   const deliveryTerm = await resolveDeliveryTerm(db, ctx.companyId, body.deliveryTermId);
   const fob = normalizeFob(body.fob);
+  const salesperson = await resolveSalesperson(db, ctx.companyId, body.salespersonId);
   const lines = normalizeLines(body.lines);
-  const total = lines.reduce((acc, l) => acc + l.amount, 0n);
+  for (const l of lines) l.itemId = await resolveItemId(db, ctx.companyId, l.itemId);
+  const linesTotal = lines.reduce((acc, l) => acc + l.amount, 0n);
+  const discountAmount = normalizeHeaderDiscount(body.discountAmount, linesTotal);
+  const total = linesTotal - discountAmount;
   let tax = 0n;
   if (body.taxAmount !== undefined && body.taxAmount !== null && body.taxAmount !== "") {
     tax = dec(body.taxAmount);
@@ -728,20 +778,21 @@ export async function createSalesInvoice(
   await db.query(
     `INSERT INTO sales_invoices
        (id, company_id, number, date, customer_name, contact_id, so_id, status, tax_amount, total, journal_id, memo,
-        due_date, payment_term_id, project_id, delivery_term_id, fob)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,'POSTED',$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+        due_date, payment_term_id, project_id, delivery_term_id, fob, discount_amount, salesperson_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,'POSTED',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
     [
       id, ctx.companyId, number, body.date, customerName, contactId,
       body.soId ?? null, fmt(tax), fmt(total), journal.id, body.memo ?? "",
       due.dueDate, due.paymentTermId, projectId, deliveryTerm?.id ?? null, fob,
+      fmt(discountAmount), salesperson?.id ?? null,
     ],
   );
   for (const l of lines) {
     await db.query(
       `INSERT INTO sales_invoice_lines
-         (id, company_id, invoice_id, description, qty, unit_price, amount)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-      [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount)],
+         (id, company_id, invoice_id, description, qty, unit_price, amount, discount, item_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount), fmt(l.discount), l.itemId],
     );
   }
   await audit(db, {
@@ -766,6 +817,9 @@ export async function createSalesInvoice(
     deliveryTermId: deliveryTerm?.id ?? null,
     deliveryTermName: deliveryTerm?.name ?? null,
     fob,
+    discountAmount: fmt(discountAmount),
+    salespersonId: salesperson?.id ?? null,
+    salespersonName: salesperson?.name ?? null,
     taxAmount: fmt(tax),
     total: fmt(total),
     totalReceivable: fmt(total + tax),
@@ -779,12 +833,15 @@ export async function listSalesInvoices(db: Queryable, companyId: string) {
     id: string; number: string; date: string; customer_name: string; contact_id: string | null; so_id: string | null;
     status: string; tax_amount: string; total: string; journal_id: string; memo: string; created_at: string;
     delivery_term_id: string | null; fob: string; delivery_term_name: string | null;
+    discount_amount: string; salesperson_id: string | null; salesperson_name: string | null;
   }>(
     `SELECT si.id, si.number, si.date, si.customer_name, si.contact_id, si.so_id, si.status, si.tax_amount, si.total,
             si.journal_id, si.memo, si.created_at, si.due_date, si.payment_term_id, si.project_id,
-            si.delivery_term_id, si.fob, dt.name AS delivery_term_name
+            si.delivery_term_id, si.fob, dt.name AS delivery_term_name,
+            si.discount_amount, si.salesperson_id, sp.name AS salesperson_name
        FROM sales_invoices si
        LEFT JOIN delivery_terms dt ON dt.id = si.delivery_term_id
+       LEFT JOIN salespersons sp ON sp.id = si.salesperson_id
       WHERE si.company_id = $1
       ORDER BY si.date DESC, si.number DESC`,
     [companyId],
@@ -809,7 +866,7 @@ export async function listSalesInvoices(db: Queryable, companyId: string) {
 export async function getSalesInvoice(db: Queryable, companyId: string, id: string) {
   const inv = await getInvoiceRow(db, companyId, id);
   const lines = await db.query(
-    `SELECT id, description, qty, unit_price, amount
+    `SELECT id, description, qty, unit_price, amount, discount, item_id
        FROM sales_invoice_lines WHERE invoice_id = $1 AND company_id = $2 ORDER BY id`,
     [id, companyId],
   );

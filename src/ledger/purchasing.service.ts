@@ -568,6 +568,8 @@ export async function createPurchaseInvoice(
     memo?: string;
     paymentTermId?: string;
     dueDate?: string;
+    extraCosts?: { name?: string; amount: string | number }[];
+    roundingAmount?: string | number;
     lines: PurchaseLineInput[];
   },
 ) {
@@ -579,7 +581,21 @@ export async function createPurchaseInvoice(
   if (!body?.date || !supplierName) throw new LedgerError("date and supplierName required", 400);
   const due = await resolveDueDate(db, ctx.companyId, body.date, body.paymentTermId, body.dueDate);
   const lines = normalizeLines(body.lines);
-  const total = lines.reduce((acc, l) => acc + l.amount, 0n);
+  for (const l of lines) l.itemId = await resolveItemId(db, ctx.companyId, l.itemId);
+  const linesTotal = lines.reduce((acc, l) => acc + l.amount, 0n);
+  const extraCosts = (Array.isArray(body.extraCosts) ? body.extraCosts : []).map((c, i) => {
+    if (!c) throw new LedgerError(`extra cost ${i + 1} invalid`, 400);
+    const amount = dec((c.amount ?? 0) as string | number);
+    if (amount < 0n) throw new LedgerError("Extra cost amount cannot be negative", 400);
+    return { name: String(c.name ?? "").trim() || `Biaya tambahan ${i + 1}`, amount };
+  });
+  const extraTotal = extraCosts.reduce((acc, c) => acc + c.amount, 0n);
+  let rounding = 0n;
+  if (body.roundingAmount !== undefined && body.roundingAmount !== null && body.roundingAmount !== "") {
+    rounding = dec(body.roundingAmount);
+  }
+  const total = linesTotal + extraTotal + rounding;
+  if (total <= 0n) throw new LedgerError("Invoice total must be greater than 0", 400);
   let tax = 0n;
   if (body.taxAmount !== undefined && body.taxAmount !== null && body.taxAmount !== "") {
     tax = dec(body.taxAmount);
@@ -591,6 +607,7 @@ export async function createPurchaseInvoice(
   const inventoryAccount = await accountIdByCode(db, ctx.companyId, "1300");
   const vatAccount = await accountIdByCode(db, ctx.companyId, "1150");
   const apAccount = await accountIdByCode(db, ctx.companyId, "2100");
+  const roundingAccount = await accountIdByCode(db, ctx.companyId, "6900");
 
   let debitAccount = inventoryAccount;
   if (body.poId) {
@@ -600,15 +617,22 @@ export async function createPurchaseInvoice(
     if (receivedValue <= 0n) {
       throw new LedgerError("No goods received for this purchase order", 400);
     }
-    if (total > receivedValue) {
+    if (linesTotal > receivedValue) {
       throw new LedgerError("Invoice total exceeds received goods value", 400);
     }
     debitAccount = accruedAccount;
   }
 
   const journalLines: { accountId: string; debit?: string; credit?: string }[] = [
-    { accountId: debitAccount, debit: fmt(total) },
+    { accountId: debitAccount, debit: fmt(linesTotal) },
   ];
+  if (extraTotal > 0n) {
+    // landed cost: biaya tambahan dikapitalisasi ke persediaan (masuk HPP saat barang terjual)
+    if (debitAccount === inventoryAccount) journalLines[0].debit = fmt(linesTotal + extraTotal);
+    else journalLines.push({ accountId: inventoryAccount, debit: fmt(extraTotal) });
+  }
+  if (rounding > 0n) journalLines.push({ accountId: roundingAccount, debit: fmt(rounding) });
+  if (rounding < 0n) journalLines.push({ accountId: roundingAccount, credit: fmt(-rounding) });
   if (tax > 0n) journalLines.push({ accountId: vatAccount, debit: fmt(tax) });
   journalLines.push({ accountId: apAccount, credit: fmt(total + tax) });
 
@@ -626,20 +650,22 @@ export async function createPurchaseInvoice(
   await db.query(
     `INSERT INTO purchase_invoices
        (id, company_id, number, date, supplier_name, contact_id, po_id, status, tax_amount, total, journal_id, memo,
-        due_date, payment_term_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,'POSTED',$8,$9,$10,$11,$12,$13)`,
+        due_date, payment_term_id, extra_costs, extra_cost_total, rounding_amount)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,'POSTED',$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
     [
       id, ctx.companyId, number, body.date, supplierName, contactId,
       body.poId ?? null, fmt(tax), fmt(total), journal.id, body.memo ?? "",
       due.dueDate, due.paymentTermId,
+      JSON.stringify(extraCosts.map((c) => ({ name: c.name, amount: fmt(c.amount) }))),
+      fmt(extraTotal), fmt(rounding),
     ],
   );
   for (const l of lines) {
     await db.query(
       `INSERT INTO purchase_invoice_lines
-         (id, company_id, invoice_id, description, qty, unit_price, amount)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-      [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount)],
+         (id, company_id, invoice_id, description, qty, unit_price, amount, item_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount), l.itemId],
     );
   }
   await audit(db, {
@@ -660,6 +686,9 @@ export async function createPurchaseInvoice(
     status: "POSTED",
     dueDate: due.dueDate,
     paymentTermId: due.paymentTermId,
+    extraCosts: extraCosts.map((c) => ({ name: c.name, amount: fmt(c.amount) })),
+    extraCostTotal: fmt(extraTotal),
+    roundingAmount: fmt(rounding),
     taxAmount: fmt(tax),
     total: fmt(total),
     totalPayable: fmt(total + tax),
@@ -674,7 +703,7 @@ export async function listPurchaseInvoices(db: Queryable, companyId: string) {
     status: string; tax_amount: string; total: string; journal_id: string; memo: string; created_at: string;
   }>(
     `SELECT id, number, date, supplier_name, contact_id, po_id, status, tax_amount, total, journal_id, memo, created_at,
-            due_date, payment_term_id
+            due_date, payment_term_id, extra_costs, extra_cost_total, rounding_amount
        FROM purchase_invoices WHERE company_id = $1
       ORDER BY date DESC, number DESC`,
     [companyId],
