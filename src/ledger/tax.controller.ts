@@ -1,4 +1,4 @@
-import { Controller, Get, HttpCode, Param, Post, Put, Query, Req, Res, Body } from "@nestjs/common";
+import { Controller, Delete, Get, HttpCode, Param, Post, Put, Query, Req, Res, Body } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
@@ -9,6 +9,7 @@ import {
   createSerial,
   createTax,
   createTaxInvoice,
+  deleteTax,
   listSerials,
   listTaxInvoices,
   listTaxes,
@@ -31,6 +32,8 @@ import {
   listPph23Withholdings,
   pph211721a1,
   pph211721a1Csv,
+  pph21Form1721,
+  pph21Form1721Csv,
   pph21Spt,
   pph21SptCsv,
   pph21Summary,
@@ -78,6 +81,14 @@ export class TaxController {
     await requireModulePermission(db, ctx, "tax");
     requireWrite(ctx);
     return updateTax(db, ctx, id, body);
+  }
+
+  @Delete("taxes/:id")
+  async remove(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    return deleteTax(db, ctx, id);
   }
 
   @Get("tax-invoice-serials")
@@ -375,6 +386,23 @@ export class TaxController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "payroll");
     const table = await pph211721a1Csv(db, ctx.companyId, year);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/pph21-1721")
+  async pph21Form1721Report(@Req() req: Request, @Query("year") year?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
+    return pph21Form1721(db, ctx.companyId, year);
+  }
+
+  @Get("reports/pph21-1721.csv")
+  async pph21Form1721ReportCsv(@Req() req: Request, @Res() res: Response, @Query("year") year?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
+    const table = await pph21Form1721Csv(db, ctx.companyId, year);
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));

@@ -83,12 +83,12 @@ afterAll(async () => {
 });
 
 describe("F10 taxes", () => {
-  it("GET /taxes auto-seeds four taxes", async () => {
+  it("GET /taxes auto-seeds default taxes (F46 expands to nine kinds)", async () => {
     const s = await setup();
     const r = await api(s, "/taxes");
     expect(r.status).toBe(200);
     const data = r.body.data as any[];
-    expect(data.length).toBe(4);
+    expect(data.length).toBe(9);
     const out = data.find((t) => t.code === "PPN-OUT")!;
     const inp = data.find((t) => t.code === "PPN-IN")!;
     expect(Number(out.rate)).toBe(11);
@@ -96,6 +96,9 @@ describe("F10 taxes", () => {
     expect(inp.account_code).toBe("1150");
     expect(data.find((t) => t.code === "PPH21")!.account_code).toBe("2200");
     expect(data.find((t) => t.code === "PPH23")!.account_code).toBe("2200");
+    for (const kind of ["PPH_FINAL", "PPH_15", "PPH_22", "PPH_24", "PPH_4_2"]) {
+      expect(data.find((t) => t.kind === kind)!.account_code).toBe("2200");
+    }
   });
 
   it("POST /taxes custom and duplicate", async () => {

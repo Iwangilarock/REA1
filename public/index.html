@@ -1600,12 +1600,17 @@
               <option value="PPN_IN">PPN Masukan</option>
               <option value="PPH21">PPh 21</option>
               <option value="PPH23">PPh 23</option>
+              <option value="PPH_FINAL">PPh Final</option>
+              <option value="PPH_15">PPh 15</option>
+              <option value="PPH_22">PPh 22</option>
+              <option value="PPH_24">PPh 24</option>
+              <option value="PPH_4_2">PPh 4 ayat 2</option>
             </select></label>
             <label>Tarif (%)<input id="taxRate" type="number" step="0.01" /></label>
             <button id="taxSave">Tambah Pajak</button>
           </div>
           <p id="taxMsg" class="msg"></p>
-          <table><thead><tr><th>Kode</th><th>Nama</th><th>Jenis</th><th class="num">Tarif %</th><th>Akun</th><th>Status</th></tr></thead><tbody id="taxBody"></tbody></table>
+          <table><thead><tr><th>Kode</th><th>Nama</th><th>Jenis</th><th class="num">Tarif %</th><th>Akun</th><th>Status</th><th></th></tr></thead><tbody id="taxBody"></tbody></table>
 
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Serial Faktur Pajak (NSFP)</h3>
           <div class="row" style="margin-bottom:8px">
@@ -1748,6 +1753,16 @@
           </div>
           <p id="p21A1Summary"></p>
           <table><thead><tr><th>Karyawan</th><th>NPWP</th><th>PTKP</th><th class="num">Bulan</th><th class="num">Bruto</th><th class="num">Biaya Jabatan</th><th class="num">Iuran Pensiun</th><th class="num">PKP</th><th class="num">PPh Disetor</th><th class="num">PPh Terutang</th><th class="num">Selisih</th></tr></thead><tbody id="p21A1Body"></tbody></table>
+
+          <h4 style="font-size:13px;color:var(--mut);margin-top:14px">Form 1721 Tahunan (SPT PPh 21)</h4>
+          <div class="row" style="margin-bottom:8px">
+            <button id="p21F1721Load" class="ghost">Tampilkan Form 1721</button>
+            <button id="p21F1721Csv" class="ghost">CSV Form 1721</button>
+          </div>
+          <p id="p21F1721Summary"></p>
+          <table><thead><tr><th>Masa</th><th class="num">Pegawai</th><th class="num">Bruto</th><th class="num">PPh 21 Dipotong</th></tr></thead><tbody id="p21F1721Body"></tbody></table>
+          <p id="p21F1721RowsSummary" style="margin-top:8px"></p>
+          <table><thead><tr><th>NPWP</th><th>Nama</th><th>PTKP</th><th class="num">Bulan</th><th class="num">Bruto</th><th class="num">PPh Dipotong</th><th class="num">PPh Terutang</th><th class="num">Selisih</th></tr></thead><tbody id="p21F1721Rows"></tbody></table>
 
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Pelaporan Pajak Resmi (SPT Masa)</h3>
           <div class="row" style="margin-bottom:8px">
@@ -5499,7 +5514,16 @@
         try {
           const t = await api("/taxes");
           $("taxBody").innerHTML = (t.data || []).map((x) => `<tr><td>${x.code}</td><td>${x.name}</td><td>${x.kind}</td>
-            <td class="num">${money(x.rate)}</td><td>${x.account_code || ""}</td><td>${x.is_active ? "Aktif" : "Nonaktif"}</td></tr>`).join("");
+            <td class="num">${money(x.rate)}</td><td>${x.account_code || ""}</td><td>${x.is_active ? "Aktif" : "Nonaktif"}</td>
+            <td><button class="ghost taxDel" data-id="${x.id}">Hapus</button></td></tr>`).join("");
+          $("taxBody").querySelectorAll(".taxDel").forEach((b) => b.onclick = async () => {
+            if (!confirm("Hapus pajak ini?")) return;
+            try {
+              await api(`/taxes/${b.dataset.id}`, { method: "DELETE" });
+              setMsg("taxMsg", "Pajak dihapus", "ok");
+              await loadTaxTab();
+            } catch (e) { setMsg("taxMsg", e.message, "err"); }
+          });
         } catch (e) { setMsg("taxMsg", e.message, "err"); }
         try {
           const s = await api("/tax-invoice-serials");
@@ -6076,6 +6100,17 @@
         } catch (e) { setMsg("p23RepMsg", e.message, "err"); }
       };
       $("p21A1Csv").onclick = () => downloadAuthed(`/reports/pph21-1721-a1.csv?year=${encodeURIComponent($("p21Year").value)}`, "p23RepMsg");
+      $("p21F1721Load").onclick = async () => {
+        try {
+          const r = await api(`/reports/pph21-1721?year=${encodeURIComponent($("p21Year").value)}`);
+          $("p21F1721Summary").innerHTML = `Form ${r.form} ${r.year} · ${r.company.name || ""} ${r.company.npwp ? `(${r.company.npwp})` : ""} · Bruto <b>${money(r.total.gross)}</b> · Dipotong <b>${money(r.total.withheld)}</b> · Terutang <b>${money(r.total.tax_annual)}</b> · Selisih <b>${money(r.total.difference)}</b>`;
+          $("p21F1721Body").innerHTML = (r.months || []).map((x) => `<tr><td>${x.period}</td><td class="num">${x.employees}</td><td class="num">${money(x.gross)}</td><td class="num">${money(x.pph21)}</td></tr>`).join("");
+          $("p21F1721RowsSummary").innerHTML = `Lampiran 1721-I: <b>${r.total.employees}</b> karyawan`;
+          $("p21F1721Rows").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.npwp || ""}</td><td>${x.employee_name}</td><td>${x.ptkp_status || ""}</td><td class="num">${x.months}</td><td class="num">${money(x.gross)}</td><td class="num">${money(x.tax_withheld)}</td><td class="num">${money(x.tax_annual)}</td><td class="num">${money(x.tax_difference)}</td></tr>`).join("");
+          setMsg("p23RepMsg", `Form 1721 ${r.year}: ${r.total.employees} karyawan`, "ok");
+        } catch (e) { setMsg("p23RepMsg", e.message, "err"); }
+      };
+      $("p21F1721Csv").onclick = () => downloadAuthed(`/reports/pph21-1721.csv?year=${encodeURIComponent($("p21Year").value)}`, "p23RepMsg");
 
       // ---------------------------------------------- Berulang, Penomoran & Tutup Buku (F21)
       let numFormats = [];

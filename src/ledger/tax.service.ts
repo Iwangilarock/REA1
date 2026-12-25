@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal } from "../ledger.js";
 
-const KINDS = ["PPN_OUT", "PPN_IN", "PPH21", "PPH23"] as const;
+const KINDS = ["PPN_OUT", "PPN_IN", "PPH21", "PPH23", "PPH_FINAL", "PPH_15", "PPH_22", "PPH_24", "PPH_4_2"] as const;
 type TaxKind = (typeof KINDS)[number];
 
 const DEFAULT_TAX: { code: string; name: string; kind: TaxKind; rate: string; account: string }[] = [
@@ -10,6 +10,11 @@ const DEFAULT_TAX: { code: string; name: string; kind: TaxKind; rate: string; ac
   { code: "PPN-IN", name: "PPN Masukan", kind: "PPN_IN", rate: "11", account: "1150" },
   { code: "PPH21", name: "PPh 21", kind: "PPH21", rate: "0", account: "2200" },
   { code: "PPH23", name: "PPh 23", kind: "PPH23", rate: "2", account: "2200" },
+  { code: "PPH-FINAL", name: "PPh Final", kind: "PPH_FINAL", rate: "0", account: "2200" },
+  { code: "PPH15", name: "PPh 15", kind: "PPH_15", rate: "0", account: "2200" },
+  { code: "PPH22", name: "PPh 22", kind: "PPH_22", rate: "0", account: "2200" },
+  { code: "PPH24", name: "PPh 24", kind: "PPH_24", rate: "0", account: "2200" },
+  { code: "PPH4-2", name: "PPh 4 ayat 2", kind: "PPH_4_2", rate: "0", account: "2200" },
 ];
 
 const DEFAULT_ACCOUNT: Record<TaxKind, string> = {
@@ -17,6 +22,11 @@ const DEFAULT_ACCOUNT: Record<TaxKind, string> = {
   PPN_IN: "1150",
   PPH21: "2200",
   PPH23: "2200",
+  PPH_FINAL: "2200",
+  PPH_15: "2200",
+  PPH_22: "2200",
+  PPH_24: "2200",
+  PPH_4_2: "2200",
 };
 
 async function accountByCode(db: Queryable, companyId: string, code: string): Promise<{ id: string; code: string }> {
@@ -130,6 +140,28 @@ export async function updateTax(
     id: string; code: string; name: string; kind: string; rate: string; account_id: string; is_active: boolean;
   }>(`SELECT id, code, name, kind, rate, account_id, is_active FROM taxes WHERE id = $1`, [id]);
   return rowToJson(db, ctx.companyId, r.rows[0]);
+}
+
+export async function deleteTax(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+) {
+  const cur = await db.query<{ code: string }>(`SELECT code FROM taxes WHERE id = $1 AND company_id = $2`, [
+    id,
+    ctx.companyId,
+  ]);
+  if (!cur.rows.length) throw new LedgerError("Tax not found", 404);
+  await db.query(`DELETE FROM taxes WHERE id = $1 AND company_id = $2`, [id, ctx.companyId]);
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "DELETE",
+    entity: "tax",
+    entityId: id,
+    detail: { code: cur.rows[0].code },
+  });
+  return { deleted: true, id };
 }
 
 // ------------------------------------------------------------ serials

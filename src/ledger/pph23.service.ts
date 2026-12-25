@@ -567,6 +567,96 @@ export async function pph211721a1Csv(db: Queryable, companyId: string, year?: st
   };
 }
 
+// F46: Form 1721 Tahunan (SPT Tahunan PPh 21) — rekap bulanan + lampiran 1721-I.
+export async function pph21Form1721(db: Queryable, companyId: string, year?: string) {
+  const y = year && year !== "" ? year : currentYear();
+  if (!/^\d{4}$/.test(y)) throw new LedgerError("year must be YYYY", 400);
+  const company = await db.query<{ npwp: string; name: string; address: string }>(
+    `SELECT COALESCE(cs.npwp, '') AS npwp, COALESCE(c.name, '') AS name, COALESCE(cs.address, '') AS address
+       FROM companies c LEFT JOIN company_settings cs ON cs.company_id = c.id
+      WHERE c.id = $1`,
+    [companyId],
+  );
+  const a1 = await pph211721a1(db, companyId, y);
+  const r = await db.query<{ period: string; employees: number; gross: string; pph21: string }>(
+    `SELECT period, count(DISTINCT employee_id)::int AS employees,
+            COALESCE(SUM(gross),0) AS gross, COALESCE(SUM(pph21),0) AS pph21
+       FROM payrolls
+      WHERE company_id = $1 AND period LIKE $2 AND COALESCE(status, 'POSTED') <> 'VOID'
+      GROUP BY period ORDER BY period`,
+    [companyId, `${y}-%`],
+  );
+  const byMonth = new Map(r.rows.map((row) => [row.period, row]));
+  let totalGross = 0n;
+  let totalWithheld = 0n;
+  const months = Array.from({ length: 12 }, (_, i) => {
+    const period = `${y}-${String(i + 1).padStart(2, "0")}`;
+    const row = byMonth.get(period);
+    const gross = dec(row?.gross ?? "0");
+    const pph21 = dec(row?.pph21 ?? "0");
+    totalGross += gross;
+    totalWithheld += pph21;
+    return { period, employees: row?.employees ?? 0, gross: fmt(gross), pph21: fmt(pph21) };
+  });
+  const taxAnnual = dec(a1.total.tax_annual);
+  return {
+    form: "1721",
+    year: y,
+    company: {
+      name: company.rows[0]?.name ?? "",
+      npwp: company.rows[0]?.npwp ?? "",
+      address: company.rows[0]?.address ?? "",
+    },
+    months,
+    rows: a1.rows,
+    total: {
+      gross: fmt(totalGross),
+      withheld: fmt(totalWithheld),
+      tax_annual: fmt(taxAnnual),
+      difference: fmt(taxAnnual - totalWithheld),
+      employees: a1.rows.length,
+    },
+  };
+}
+
+export async function pph21Form1721Csv(db: Queryable, companyId: string, year?: string) {
+  const rep = await pph21Form1721(db, companyId, year);
+  const rows: (string | number)[][] = rep.rows.map((row) => [
+    rep.year,
+    rep.company.npwp,
+    rep.company.name,
+    row.npwp,
+    row.employee_name,
+    row.ptkp_status,
+    row.months,
+    row.gross,
+    row.tax_withheld,
+    row.tax_annual,
+    row.tax_difference,
+  ]);
+  rows.push([
+    rep.year,
+    rep.company.npwp,
+    rep.company.name,
+    "TOTAL",
+    `${rep.total.employees} karyawan`,
+    "",
+    "",
+    rep.total.gross,
+    rep.total.withheld,
+    rep.total.tax_annual,
+    rep.total.difference,
+  ]);
+  return {
+    filename: `1721-${rep.year}.csv`,
+    header: [
+      "Tahun", "NPWP Pemberi Kerja", "Nama Pemberi Kerja", "NPWP", "Nama", "PTKP", "Masa Kerja (Bulan)",
+      "Bruto", "PPh 21 Dipotong", "PPh 21 Terutang", "Selisih",
+    ],
+    rows,
+  };
+}
+
 // F27: SPT Masa PPh 21 (rekap per karyawan per bulan).
 export async function pph21Spt(db: Queryable, companyId: string, month?: string) {
   const m = month && month !== "" ? month : new Date().toISOString().slice(0, 7);
