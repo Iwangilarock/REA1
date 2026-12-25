@@ -167,7 +167,9 @@ export async function salesInvoiceRemaining(db: Queryable, companyId: string, in
   const row = inv.rows[0];
   if (!row) throw new LedgerError("Sales invoice not found", 404);
   const paid = await db.query<{ amount: string }>(
-    `SELECT COALESCE(SUM(amount),0) AS amount FROM sales_receipts
+    `SELECT COALESCE(SUM(CASE WHEN currency_code = 'IDR' AND base_amount = 0 AND base_withholding = 0
+                               THEN amount ELSE base_amount + base_withholding END),0) AS amount
+       FROM sales_receipts
       WHERE company_id = $1 AND invoice_id = $2 AND status = 'POSTED'`,
     [companyId, invoiceId],
   );
@@ -202,12 +204,16 @@ interface DpRow {
   bank_account_id: string | null; journal_id: string | null; status: string;
   memo: string; created_at: string; bank_name: string | null; applied: string; refunded: string;
   kind: string;
+  so_id?: string | null; po_id?: string | null; order_number?: string | null;
 }
 
 function dpListQuery(kind: "SALES" | "PURCHASE") {
   const table = kind === "SALES" ? "sales_down_payments" : "purchase_down_payments";
   const party = kind === "SALES" ? "customer_name" : "supplier_name";
+  const orderCol = kind === "SALES" ? "so_id" : "po_id";
+  const orderTable = kind === "SALES" ? "sales_orders" : "purchase_orders";
   return `SELECT t.id, t.number, t.date, t.${party} AS party_name, t.amount, t.bank_account_id, t.kind,
+                 t.${orderCol} AS ${orderCol}, o.number AS order_number,
                  ba.name AS bank_name, t.journal_id, t.status, t.memo, t.created_at,
                  COALESCE((SELECT SUM(a.amount) FROM down_payment_applications a
                             WHERE a.company_id = t.company_id AND a.kind = '${kind}'
@@ -216,7 +222,8 @@ function dpListQuery(kind: "SALES" | "PURCHASE") {
                             WHERE rf.company_id = t.company_id AND rf.kind = '${kind}'
                               AND rf.down_payment_id = t.id AND rf.status = 'POSTED'), 0) AS refunded
             FROM ${table} t
-            LEFT JOIN bank_accounts ba ON ba.id = t.bank_account_id`;
+            LEFT JOIN bank_accounts ba ON ba.id = t.bank_account_id
+            LEFT JOIN ${orderTable} o ON o.id = t.${orderCol}`;
 }
 
 function mapDpRow(row: DpRow, kind: "SALES" | "PURCHASE") {
@@ -224,10 +231,12 @@ function mapDpRow(row: DpRow, kind: "SALES" | "PURCHASE") {
   const applied = dec(row.applied);
   const refunded = dec(row.refunded ?? "0");
   const partyKey = kind === "SALES" ? "customer_name" : "supplier_name";
-  const { party_name, applied: _applied, refunded: _refunded, ...rest } = row;
+  const { party_name, applied: _applied, refunded: _refunded, so_id, po_id, order_number, ...rest } = row;
   return {
     ...rest,
     [partyKey]: party_name,
+    orderId: (kind === "SALES" ? so_id : po_id) ?? null,
+    orderNumber: order_number ?? null,
     applied_amount: fmt(applied),
     refunded_amount: fmt(refunded),
     remaining: fmt(amount - applied - refunded),
@@ -250,6 +259,8 @@ interface DpBody {
   memo?: string;
   opening?: boolean;
   items?: DpItemInput[];
+  soId?: string;
+  poId?: string;
 }
 
 async function createDownPayment(
@@ -260,6 +271,16 @@ async function createDownPayment(
 ) {
   const partyName = kind === "SALES" ? body?.customerName : body?.supplierName;
   if (!body?.date || !partyName) throw new LedgerError("date and name required", 400);
+
+  const orderCol = kind === "SALES" ? "so_id" : "po_id";
+  const orderTable = kind === "SALES" ? "sales_orders" : "purchase_orders";
+  const orderId = kind === "SALES" ? (body.soId ? String(body.soId) : null) : (body.poId ? String(body.poId) : null);
+  if (orderId) {
+    const ord = await db.query(`SELECT 1 FROM ${orderTable} WHERE id = $1 AND company_id = $2`, [orderId, ctx.companyId]);
+    if (!ord.rows.length) {
+      throw new LedgerError(kind === "SALES" ? "Sales order not found" : "Purchase order not found", 404);
+    }
+  }
 
   const dpAccount = await accountIdByCode(db, ctx.companyId, kind === "SALES" ? "2130" : "1250");
   const table = kind === "SALES" ? "sales_down_payments" : "purchase_down_payments";
@@ -344,9 +365,9 @@ async function createDownPayment(
 
   const id = randomUUID();
   await db.query(
-    `INSERT INTO ${table} (id, company_id, number, date, ${partyCol}, amount, bank_account_id, journal_id, status, memo, kind)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'POSTED',$9,$10)`,
-    [id, ctx.companyId, number, body.date, partyName, fmt(amount), bank.id, journal.id, body.memo ?? "", dpKind],
+    `INSERT INTO ${table} (id, company_id, number, date, ${partyCol}, amount, bank_account_id, journal_id, status, memo, kind, ${orderCol})
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'POSTED',$9,$10,$11)`,
+    [id, ctx.companyId, number, body.date, partyName, fmt(amount), bank.id, journal.id, body.memo ?? "", dpKind, orderId],
   );
   for (const g of goods) {
     await db.query(
@@ -370,6 +391,7 @@ async function createDownPayment(
     ...(kind === "SALES" ? { customerName: partyName } : { supplierName: partyName }),
     amount: fmt(amount),
     kind: dpKind,
+    orderId,
     bankAccountId: bank.id,
     memo: body.memo ?? "",
     status: "POSTED",
@@ -402,6 +424,25 @@ export async function listSalesDownPayments(db: Queryable, companyId: string) {
 export async function listPurchaseDownPayments(db: Queryable, companyId: string) {
   const r = await db.query<DpRow>(`${dpListQuery("PURCHASE")} WHERE t.company_id = $1 ORDER BY t.date DESC, t.number DESC`, [companyId]);
   return { data: r.rows.map((row) => mapDpRow(row, "PURCHASE")) };
+}
+
+export async function listDownPaymentsByOrder(
+  db: Queryable,
+  companyId: string,
+  kind: "SALES" | "PURCHASE",
+  orderId: string,
+) {
+  const orderCol = kind === "SALES" ? "so_id" : "po_id";
+  const orderTable = kind === "SALES" ? "sales_orders" : "purchase_orders";
+  const ord = await db.query(`SELECT 1 FROM ${orderTable} WHERE id = $1 AND company_id = $2`, [orderId, companyId]);
+  if (!ord.rows.length) {
+    throw new LedgerError(kind === "SALES" ? "Sales order not found" : "Purchase order not found", 404);
+  }
+  const r = await db.query<DpRow>(
+    `${dpListQuery(kind)} WHERE t.company_id = $1 AND t.${orderCol} = $2 ORDER BY t.date DESC, t.number DESC`,
+    [companyId, orderId],
+  );
+  return { data: r.rows.map((row) => mapDpRow(row, kind)) };
 }
 
 async function getDpDetail(db: Queryable, companyId: string, kind: "SALES" | "PURCHASE", id: string) {

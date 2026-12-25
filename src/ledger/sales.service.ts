@@ -629,7 +629,8 @@ export async function voidDelivery(
 
 async function receivedAmountForInvoice(db: Queryable, companyId: string, invoiceId: string): Promise<bigint> {
   const r = await db.query<{ amount: string }>(
-    `SELECT COALESCE(SUM(amount),0) AS amount
+    `SELECT COALESCE(SUM(CASE WHEN currency_code = 'IDR' AND base_amount = 0 AND base_withholding = 0
+                               THEN amount ELSE base_amount + base_withholding END),0) AS amount
        FROM sales_receipts
       WHERE company_id = $1 AND invoice_id = $2 AND status = 'POSTED'`,
     [companyId, invoiceId],
@@ -667,14 +668,19 @@ async function getInvoiceRow(db: Queryable, companyId: string, id: string) {
     due_date: string | null; payment_term_id: string | null; project_id: string | null;
     delivery_term_id: string | null; fob: string; delivery_term_name: string | null;
     discount_amount: string; salesperson_id: string | null; salesperson_name: string | null;
+    gift_voucher_amount: string; sales_category_id: string | null;
+    sales_category_code: string | null; sales_category_name: string | null;
   }>(
     `SELECT si.id, si.number, si.date, si.customer_name, si.contact_id, si.so_id, si.status, si.tax_amount, si.total,
             si.journal_id, si.memo, si.created_at, si.due_date, si.payment_term_id, si.project_id,
             si.delivery_term_id, si.fob, dt.name AS delivery_term_name,
-            si.discount_amount, si.salesperson_id, sp.name AS salesperson_name
+            si.discount_amount, si.salesperson_id, sp.name AS salesperson_name,
+            si.gift_voucher_amount, si.sales_category_id,
+            sc.code AS sales_category_code, sc.name AS sales_category_name
        FROM sales_invoices si
        LEFT JOIN delivery_terms dt ON dt.id = si.delivery_term_id
        LEFT JOIN salespersons sp ON sp.id = si.salesperson_id
+       LEFT JOIN sales_categories sc ON sc.id = si.sales_category_id
       WHERE si.id = $1 AND si.company_id = $2`,
     [id, companyId],
   );
@@ -700,6 +706,9 @@ export async function createSalesInvoice(
     fob?: string;
     discountAmount?: string | number;
     salespersonId?: string;
+    salesCategoryId?: string;
+    giftVoucherCodes?: string[];
+    giftVoucherCode?: string;
     lines: SalesLineInput[];
   },
 ) {
@@ -717,7 +726,45 @@ export async function createSalesInvoice(
   for (const l of lines) l.itemId = await resolveItemId(db, ctx.companyId, l.itemId);
   const linesTotal = lines.reduce((acc, l) => acc + l.amount, 0n);
   const discountAmount = normalizeHeaderDiscount(body.discountAmount, linesTotal);
-  const total = linesTotal - discountAmount;
+
+  let salesCategoryId: string | null = null;
+  if (body.salesCategoryId) {
+    const cat = await db.query(
+      `SELECT 1 FROM sales_categories WHERE id = $1 AND company_id = $2`,
+      [body.salesCategoryId, ctx.companyId],
+    );
+    if (!cat.rows.length) throw new LedgerError("Sales category not found", 404);
+    salesCategoryId = body.salesCategoryId;
+  }
+
+  const voucherCodes = [...new Set([
+    ...(Array.isArray(body.giftVoucherCodes) ? body.giftVoucherCodes : []),
+    ...(body.giftVoucherCode ? [body.giftVoucherCode] : []),
+  ].map((c) => String(c).trim()).filter(Boolean))];
+  let voucherTotal = 0n;
+  const vouchers: { id: string; code: string; amount: bigint }[] = [];
+  for (const code of voucherCodes) {
+    const vr = await db.query<{
+      id: string; code: string; amount: string; expiry_date: string | Date | null; status: string;
+    }>(
+      `SELECT id, code, amount, expiry_date, status FROM gift_vouchers
+        WHERE company_id = $1 AND code = $2`,
+      [ctx.companyId, code],
+    );
+    const v = vr.rows[0];
+    if (!v) throw new LedgerError(`Gift voucher not found: ${code}`, 404);
+    if (v.status !== "ACTIVE") throw new LedgerError(`Gift voucher ${code} is not active`, 400);
+    const exp = v.expiry_date
+      ? (v.expiry_date instanceof Date ? v.expiry_date.toISOString().slice(0, 10) : String(v.expiry_date).slice(0, 10))
+      : null;
+    if (exp && exp < body.date) throw new LedgerError(`Gift voucher ${code} is expired`, 400);
+    const amt = dec(v.amount);
+    voucherTotal += amt;
+    vouchers.push({ id: v.id, code, amount: amt });
+  }
+  const grossTotal = linesTotal - discountAmount;
+  const total = grossTotal - voucherTotal;
+  if (total < 0n) throw new LedgerError("Gift voucher amount exceeds invoice total", 400);
   let tax = 0n;
   if (body.taxAmount !== undefined && body.taxAmount !== null && body.taxAmount !== "") {
     tax = dec(body.taxAmount);
@@ -759,8 +806,12 @@ export async function createSalesInvoice(
 
   const baseLines: { accountId: string; debit?: string; credit?: string }[] = [
     { accountId: arAccount, debit: fmt(total + tax) },
-    { accountId: creditAccount, credit: fmt(total) },
+    { accountId: creditAccount, credit: fmt(grossTotal) },
   ];
+  if (voucherTotal > 0n) {
+    const voucherAccount = await accountIdByCode(db, ctx.companyId, "4210");
+    baseLines.push({ accountId: voucherAccount, debit: fmt(voucherTotal) });
+  }
   if (tax > 0n) baseLines.push({ accountId: vatAccount, credit: fmt(tax) });
   const journalLines = projectId ? baseLines.map((l) => ({ ...l, projectId })) : baseLines;
 
@@ -778,15 +829,24 @@ export async function createSalesInvoice(
   await db.query(
     `INSERT INTO sales_invoices
        (id, company_id, number, date, customer_name, contact_id, so_id, status, tax_amount, total, journal_id, memo,
-        due_date, payment_term_id, project_id, delivery_term_id, fob, discount_amount, salesperson_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,'POSTED',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+        due_date, payment_term_id, project_id, delivery_term_id, fob, discount_amount, salesperson_id,
+        sales_category_id, gift_voucher_amount)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,'POSTED',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
     [
       id, ctx.companyId, number, body.date, customerName, contactId,
       body.soId ?? null, fmt(tax), fmt(total), journal.id, body.memo ?? "",
       due.dueDate, due.paymentTermId, projectId, deliveryTerm?.id ?? null, fob,
       fmt(discountAmount), salesperson?.id ?? null,
+      salesCategoryId, fmt(voucherTotal),
     ],
   );
+  for (const v of vouchers) {
+    await db.query(
+      `UPDATE gift_vouchers SET status = 'USED', invoice_id = $1
+        WHERE id = $2 AND company_id = $3 AND status = 'ACTIVE'`,
+      [id, v.id, ctx.companyId],
+    );
+  }
   for (const l of lines) {
     await db.query(
       `INSERT INTO sales_invoice_lines
@@ -820,6 +880,9 @@ export async function createSalesInvoice(
     discountAmount: fmt(discountAmount),
     salespersonId: salesperson?.id ?? null,
     salespersonName: salesperson?.name ?? null,
+    salesCategoryId,
+    giftVoucherAmount: fmt(voucherTotal),
+    giftVoucherCodes: vouchers.map((v) => v.code),
     taxAmount: fmt(tax),
     total: fmt(total),
     totalReceivable: fmt(total + tax),
@@ -834,14 +897,19 @@ export async function listSalesInvoices(db: Queryable, companyId: string) {
     status: string; tax_amount: string; total: string; journal_id: string; memo: string; created_at: string;
     delivery_term_id: string | null; fob: string; delivery_term_name: string | null;
     discount_amount: string; salesperson_id: string | null; salesperson_name: string | null;
+    gift_voucher_amount: string; sales_category_id: string | null;
+    sales_category_code: string | null; sales_category_name: string | null;
   }>(
     `SELECT si.id, si.number, si.date, si.customer_name, si.contact_id, si.so_id, si.status, si.tax_amount, si.total,
             si.journal_id, si.memo, si.created_at, si.due_date, si.payment_term_id, si.project_id,
             si.delivery_term_id, si.fob, dt.name AS delivery_term_name,
-            si.discount_amount, si.salesperson_id, sp.name AS salesperson_name
+            si.discount_amount, si.salesperson_id, sp.name AS salesperson_name,
+            si.gift_voucher_amount, si.sales_category_id,
+            sc.code AS sales_category_code, sc.name AS sales_category_name
        FROM sales_invoices si
        LEFT JOIN delivery_terms dt ON dt.id = si.delivery_term_id
        LEFT JOIN salespersons sp ON sp.id = si.salesperson_id
+       LEFT JOIN sales_categories sc ON sc.id = si.sales_category_id
       WHERE si.company_id = $1
       ORDER BY si.date DESC, si.number DESC`,
     [companyId],
@@ -921,7 +989,11 @@ export async function voidSalesInvoice(
 export async function createSalesReceipt(
   db: Queryable,
   ctx: { companyId: string; userId: string },
-  body: { invoiceId: string; bankAccountId: string; date: string; amount: string | number; memo?: string },
+  body: {
+    invoiceId: string; bankAccountId: string; date: string; amount: string | number; memo?: string;
+    currencyCode?: string; exchangeRate?: string | number;
+    withholdingAmount?: string | number; withholdingNumber?: string;
+  },
 ) {
   if (!body?.invoiceId || !body?.bankAccountId || !body?.date) {
     throw new LedgerError("invoiceId, bankAccountId and date required", 400);
@@ -931,9 +1003,30 @@ export async function createSalesReceipt(
 
   const receivable = dec(inv.total) + dec(inv.tax_amount);
   const paid = await receivedAmountForInvoice(db, ctx.companyId, body.invoiceId);
-  const remaining = receivable - paid;
+  const deducted = await returnsAndAppliedForInvoice(db, ctx.companyId, body.invoiceId);
+  const remaining = receivable - paid - deducted;
+  if (remaining <= 0n) throw new LedgerError("Invoice has no remaining balance", 400);
   const amount = positive(body.amount, "amount");
-  if (amount > remaining) throw new LedgerError("Receipt amount exceeds remaining invoice balance", 400);
+  const currencyCode = String(body.currencyCode ?? "IDR").trim().toUpperCase() || "IDR";
+  let rate = dec("1");
+  if (body.exchangeRate !== undefined && body.exchangeRate !== null && body.exchangeRate !== "") {
+    rate = positive(body.exchangeRate, "exchangeRate");
+  }
+  if (currencyCode !== "IDR" && (body.exchangeRate === undefined || body.exchangeRate === null || body.exchangeRate === "")) {
+    throw new LedgerError("exchangeRate required for foreign currency", 400);
+  }
+  const cur = await db.query(`SELECT 1 FROM currencies WHERE code = $1`, [currencyCode]);
+  if (!cur.rows.length) throw new LedgerError(`Currency not found: ${currencyCode}`, 400);
+  const baseAmount = mulAmount(amount, rate);
+  const withholding = body.withholdingAmount !== undefined && body.withholdingAmount !== null && body.withholdingAmount !== ""
+    ? dec(body.withholdingAmount) : 0n;
+  if (withholding < 0n) throw new LedgerError("withholdingAmount cannot be negative", 400);
+  const withholdingNumber = String(body.withholdingNumber ?? "").trim();
+  if (withholding > 0n && !withholdingNumber) throw new LedgerError("withholdingNumber required", 400);
+  const baseWithholding = mulAmount(withholding, rate);
+  const applied = baseAmount + baseWithholding;
+  const excess = applied > remaining ? applied - remaining : 0n;
+  const arSettled = applied - excess;
 
   const bank = await db.query<{ id: string; account_id: string }>(
     `SELECT id, account_id FROM bank_accounts WHERE id = $1 AND company_id = $2`,
@@ -944,30 +1037,43 @@ export async function createSalesReceipt(
 
   const arAccount = await accountIdByCode(db, ctx.companyId, "1200");
   const number = await nextNumber(db, ctx.companyId, "SPY", "sales_receipts");
+  const lines: { accountId: string; debit?: string; credit?: string }[] = [
+    { accountId: bankRow.account_id, debit: fmt(baseAmount) },
+  ];
+  if (baseWithholding > 0n) {
+    const whtAccount = await accountIdByCode(db, ctx.companyId, "1160");
+    lines.push({ accountId: whtAccount, debit: fmt(baseWithholding) });
+  }
+  if (arSettled > 0n) lines.push({ accountId: arAccount, credit: fmt(arSettled) });
+  if (excess > 0n) {
+    const dpAccount = await accountIdByCode(db, ctx.companyId, "2130");
+    lines.push({ accountId: dpAccount, credit: fmt(excess) });
+  }
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
     date: body.date,
     memo: body.memo ?? `Penerimaan pembayaran faktur ${number}`,
     source: "SPY",
     userId: ctx.userId,
-    lines: [
-      { accountId: bankRow.account_id, debit: fmt(amount) },
-      { accountId: arAccount, credit: fmt(amount) },
-    ],
+    lines,
   });
 
   const id = randomUUID();
   await db.query(
     `INSERT INTO sales_receipts
-       (id, company_id, number, date, invoice_id, bank_account_id, amount, journal_id, status, memo)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'POSTED',$9)`,
+       (id, company_id, number, date, invoice_id, bank_account_id, amount, journal_id, status, memo,
+        overpayment, withholding_amount, withholding_number, currency_code, exchange_rate,
+        base_amount, base_withholding)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'POSTED',$9,$10,$11,$12,$13,$14,$15,$16)`,
     [
       id, ctx.companyId, number, body.date, body.invoiceId,
       bankRow.id, fmt(amount), journal.id, body.memo ?? "",
+      fmt(excess), fmt(withholding), withholdingNumber, currencyCode, fmt(rate),
+      fmt(baseAmount), fmt(baseWithholding),
     ],
   );
 
-  const newPaid = paid + amount;
+  const newPaid = paid + deducted + arSettled;
   let invoiceStatus = inv.status;
   if (newPaid >= receivable) {
     await db.query(
@@ -983,7 +1089,10 @@ export async function createSalesReceipt(
     action: "POST",
     entity: "sales_receipt",
     entityId: id,
-    detail: { number, journal: journal.number, amount: fmt(amount), invoiceStatus },
+    detail: {
+      number, journal: journal.number, amount: fmt(amount), baseAmount: fmt(baseAmount),
+      withholdingAmount: fmt(withholding), overpayment: fmt(excess), invoiceStatus,
+    },
   });
   return {
     id,
@@ -992,6 +1101,12 @@ export async function createSalesReceipt(
     bankAccountId: bankRow.id,
     date: body.date,
     amount: fmt(amount),
+    currencyCode,
+    exchangeRate: fmt(rate),
+    baseAmount: fmt(baseAmount),
+    withholdingAmount: fmt(withholding),
+    withholdingNumber,
+    overpayment: fmt(excess),
     status: "POSTED",
     invoiceStatus,
     journalId: journal.id,
@@ -1003,7 +1118,9 @@ export async function listSalesReceipts(db: Queryable, companyId: string) {
   const r = await db.query(
     `SELECT sr.id, sr.number, sr.date, sr.invoice_id, si.number AS invoice_number,
             sr.bank_account_id, ba.name AS bank_account_name,
-            sr.amount, sr.journal_id, sr.status, sr.memo, sr.created_at
+            sr.amount, sr.journal_id, sr.status, sr.memo, sr.created_at,
+            sr.overpayment, sr.withholding_amount, sr.withholding_number,
+            sr.currency_code, sr.exchange_rate, sr.base_amount, sr.base_withholding
        FROM sales_receipts sr
        LEFT JOIN sales_invoices si ON si.id = sr.invoice_id
        LEFT JOIN bank_accounts ba ON ba.id = sr.bank_account_id
@@ -1018,7 +1135,9 @@ export async function getSalesReceipt(db: Queryable, companyId: string, id: stri
   const r = await db.query(
     `SELECT sr.id, sr.number, sr.date, sr.invoice_id, si.number AS invoice_number,
             sr.bank_account_id, ba.name AS bank_account_name,
-            sr.amount, sr.journal_id, sr.status, sr.memo, sr.created_at
+            sr.amount, sr.journal_id, sr.status, sr.memo, sr.created_at,
+            sr.overpayment, sr.withholding_amount, sr.withholding_number,
+            sr.currency_code, sr.exchange_rate, sr.base_amount, sr.base_withholding
        FROM sales_receipts sr
        LEFT JOIN sales_invoices si ON si.id = sr.invoice_id
        LEFT JOIN bank_accounts ba ON ba.id = sr.bank_account_id
@@ -1057,7 +1176,8 @@ export async function voidSalesReceipt(
   if (inv.status !== "VOID") {
     const receivable = dec(inv.total) + dec(inv.tax_amount);
     const paid = await receivedAmountForInvoice(db, ctx.companyId, pay.invoice_id);
-    const next = paid >= receivable ? "PAID" : "POSTED";
+    const deducted = await returnsAndAppliedForInvoice(db, ctx.companyId, pay.invoice_id);
+    const next = paid + deducted >= receivable ? "PAID" : "POSTED";
     if (next !== inv.status) {
       await db.query(
         `UPDATE sales_invoices SET status = $1 WHERE id = $2 AND company_id = $3`,

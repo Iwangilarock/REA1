@@ -14,6 +14,7 @@ import {
   getPurchaseReturn,
   getSalesDownPayment,
   getSalesReturn,
+  listDownPaymentsByOrder,
   listPurchaseDownPayments,
   listPurchaseReturns,
   listSalesDownPayments,
@@ -65,7 +66,7 @@ export class DownPaymentsController {
   async createSalesDp(
     @Req() req: Request,
     @Body()
-    body: { date: string; customerName: string; amount?: string | number; bankAccountId?: string; memo?: string; opening?: boolean; items?: { itemId?: string; description?: string; qty: string | number; unitPrice: string | number }[] },
+    body: { date: string; customerName: string; amount?: string | number; bankAccountId?: string; memo?: string; opening?: boolean; soId?: string; items?: { itemId?: string; description?: string; qty: string | number; unitPrice: string | number }[] },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "sales");
@@ -78,6 +79,13 @@ export class DownPaymentsController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "sales");
     return getSalesDownPayment(db, ctx.companyId, id);
+  }
+
+  @Get("sales-down-payments/by-so/:soId")
+  async listSalesDpsBySo(@Req() req: Request, @Param("soId") soId: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
+    return listDownPaymentsByOrder(db, ctx.companyId, "SALES", soId);
   }
 
   @Post("sales-down-payments/:id/void")
@@ -123,7 +131,7 @@ export class DownPaymentsController {
   async createPurchaseDp(
     @Req() req: Request,
     @Body()
-    body: { date: string; supplierName: string; amount?: string | number; bankAccountId?: string; memo?: string; opening?: boolean; items?: { itemId?: string; description?: string; qty: string | number; unitPrice: string | number }[] },
+    body: { date: string; supplierName: string; amount?: string | number; bankAccountId?: string; memo?: string; opening?: boolean; poId?: string; items?: { itemId?: string; description?: string; qty: string | number; unitPrice: string | number }[] },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "purchasing");
@@ -136,6 +144,13 @@ export class DownPaymentsController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "purchasing");
     return getPurchaseDownPayment(db, ctx.companyId, id);
+  }
+
+  @Get("purchase-down-payments/by-po/:poId")
+  async listPurchaseDpsByPo(@Req() req: Request, @Param("poId") poId: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "purchasing");
+    return listDownPaymentsByOrder(db, ctx.companyId, "PURCHASE", poId);
   }
 
   @Post("purchase-down-payments/:id/void")

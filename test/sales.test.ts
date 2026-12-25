@@ -407,18 +407,21 @@ describe("sales invoice rules", () => {
 });
 
 describe("sales receipt rules", () => {
-  it("receipt exceeding remaining invoice balance returns 400", async () => {
+  it("receipt exceeding remaining invoice balance records overpayment", async () => {
     const s = await setup();
     const so = await makeSo(s);
     await makeDelivery(s, so.id, "10");
     const si = await makeInvoice(s, { soId: so.id, taxAmount: "110" });
-    const over = await makeReceipt(s, si.body.id, "1111");
-    expect(over.status).toBe(400);
 
     const partial = await makeReceipt(s, si.body.id, "500");
     expect(partial.status).toBe(201);
     const overRemaining = await makeReceipt(s, si.body.id, "611");
-    expect(overRemaining.status).toBe(400);
+    expect(overRemaining.status).toBe(201);
+    expect(overRemaining.body.overpayment).toBe("1.0000");
+    expect(overRemaining.body.invoiceStatus).toBe("PAID");
+
+    const afterPaid = await makeReceipt(s, si.body.id, "1");
+    expect(afterPaid.status).toBe(400);
   });
 
   it("receipt with zero or negative amount returns 400", async () => {

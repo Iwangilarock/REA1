@@ -144,6 +144,11 @@ export class SalesController {
       dueDate?: string;
       deliveryTermId?: string;
       fob?: string;
+      discountAmount?: string | number;
+      salespersonId?: string;
+      salesCategoryId?: string;
+      giftVoucherCodes?: string[];
+      giftVoucherCode?: string;
       lines: SalesLineInput[];
     },
   ) {
@@ -185,7 +190,11 @@ export class SalesController {
   async createSr(
     @Req() req: Request,
     @Body()
-    body: { invoiceId: string; bankAccountId: string; date: string; amount: string | number; memo?: string },
+    body: {
+      invoiceId: string; bankAccountId: string; date: string; amount: string | number; memo?: string;
+      currencyCode?: string; exchangeRate?: string | number;
+      withholdingAmount?: string | number; withholdingNumber?: string;
+    },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "sales");
