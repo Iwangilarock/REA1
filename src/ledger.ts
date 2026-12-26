@@ -358,6 +358,8 @@ export const DEFAULT_COA: { code: string; name: string; type: AccountType }[] = 
   { code: "1510", name: "Akumulasi Penyusutan", type: "ASSET" },
   { code: "1520", name: "Aset Tak Berwujud", type: "ASSET" },
   { code: "1530", name: "Akumulasi Amortisasi", type: "ASSET" },
+  { code: "1540", name: "Sewa Dibayar Dimuka", type: "ASSET" },
+  { code: "1550", name: "Renovasi Bangunan", type: "ASSET" },
   { code: "2100", name: "Utang Usaha", type: "LIABILITY" },
   { code: "2110", name: "PPN Keluaran", type: "LIABILITY" },
   { code: "2120", name: "Utang Bank", type: "LIABILITY" },

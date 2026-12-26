@@ -19,6 +19,7 @@ import { SalesRemainingController } from "./sales-remaining.controller.js";
 import { InventoryController } from "./inventory.controller.js";
 import { ManufacturingController } from "./manufacturing.controller.js";
 import { FixedAssetsController } from "./fixed-assets.controller.js";
+import { PrepaidExpensesController } from "./prepaid-expenses.controller.js";
 import { FxController } from "./fx.controller.js";
 import { MarketplaceController } from "./marketplace.controller.js";
 import { SettingsController } from "./settings.controller.js";
@@ -54,6 +55,7 @@ import { PrintController } from "./print.controller.js";
     InventoryController,
     ManufacturingController,
     FixedAssetsController,
+    PrepaidExpensesController,
     FxController,
     MarketplaceController,
     SettingsController,

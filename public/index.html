@@ -1212,6 +1212,50 @@
             <thead><tr><th>No</th><th>Tanggal</th><th>Status</th><th>Memo</th><th></th></tr></thead>
             <tbody id="depBody"></tbody>
           </table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:16px">Sewa Dibayar Dimuka &amp; Renovasi/Pembangunan</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Jenis<select id="preKind"><option value="RENT">Sewa Dibayar Dimuka</option><option value="RENOVATION">Renovasi/Pembangunan</option></select></label>
+            <label>Nama<input id="preName" placeholder="Sewa kantor 2026" /></label>
+            <label>Tanggal Mulai<input id="preStart" type="date" /></label>
+            <label>Bulan<input id="preMonths" type="number" min="1" max="600" value="12" /></label>
+            <label>Total<input id="preTotal" type="number" step="0.01" /></label>
+            <label>Bank<select id="preBank"></select></label>
+            <label>Memo<input id="preMemo" /></label>
+            <button id="preCreate">Simpan</button>
+          </div>
+          <p id="preMsg" class="msg"></p>
+          <div class="row" style="margin-bottom:8px">
+            <label>Masa Amortisasi<input id="prePeriod" type="month" /></label>
+            <button id="preAmortize">Run Amortisasi</button>
+            <button id="preReport">Lihat Laporan</button>
+            <button id="preCsv">Export CSV</button>
+            <button id="preLoad" class="ghost">Muat Ulang</button>
+          </div>
+          <p id="preAmortMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>No</th><th>Jenis</th><th>Nama</th><th>Mulai</th><th>Bulan</th><th>Total</th><th>Teramortisasi</th><th>Sisa</th><th>Status</th><th></th></tr></thead>
+            <tbody id="preBody"></tbody>
+          </table>
+          <div id="preScheduleWrap" class="hidden">
+            <h4 style="font-size:13px;color:var(--mut)">Jadwal Amortisasi</h4>
+            <table>
+              <thead><tr><th>#</th><th>Masa</th><th>Tanggal</th><th>Jumlah</th><th>Status</th><th>Jurnal</th><th></th></tr></thead>
+              <tbody id="preScheduleBody"></tbody>
+            </table>
+          </div>
+          <div id="preReportWrap" class="hidden">
+            <h4 style="font-size:13px;color:var(--mut)">Laporan Biaya Dibayar Dimuka</h4>
+            <table>
+              <thead><tr><th>No</th><th>Nama</th><th>Jenis</th><th>Saldo Awal</th><th>Penambahan</th><th>Amortisasi</th><th>Saldo Akhir</th></tr></thead>
+              <tbody id="preReportBody"></tbody>
+            </table>
+          </div>
+          <h4 style="font-size:13px;color:var(--mut);margin-top:12px">Amortisasi Masa Ini</h4>
+          <table>
+            <thead><tr><th>Masa</th><th>No</th><th>Nama</th><th>#</th><th>Tanggal</th><th>Jumlah</th><th>Status</th><th>Jurnal</th><th></th></tr></thead>
+            <tbody id="preAmortBody"></tbody>
+          </table>
         </section>
 
         <section id="tab-valas" class="card hidden">
@@ -2569,7 +2613,7 @@
         if (b.dataset.tab === "penjualan") loadSalesTab();
         if (b.dataset.tab === "persediaan") loadInventoryTab();
         if (b.dataset.tab === "manufaktur") loadManufacturingTab();
-        if (b.dataset.tab === "aset") loadFixedAssetsTab();
+        if (b.dataset.tab === "aset") { loadFixedAssetsTab(); loadPrepaidTab(); }
         if (b.dataset.tab === "valas") loadFxTab();
         if (b.dataset.tab === "laporan") loadReportsTab();
         if (b.dataset.tab === "pengaturan") loadSettingsTab();
@@ -5314,6 +5358,117 @@
           await loadFixedAssetsTab();
         } catch (e) { setMsg("depMsg", e.message, "err"); }
       };
+
+      let preScheduleId = null;
+      async function loadPrepaidTab() {
+        try {
+          const period = $("prePeriod").value || "";
+          if (!cashState.banks.length) { try { cashState.banks = (await api("/bank-accounts")).data || []; } catch (e) { /* opsional */ } }
+          $("preBank").innerHTML = bankOptions($("preBank").value, true);
+          const [list, amorts] = await Promise.all([
+            api("/prepaid-expenses"),
+            api("/prepaid-amortizations" + (period ? `?period=${encodeURIComponent(period)}` : "")),
+          ]);
+          const rows = list.data || [];
+          $("preBody").innerHTML = rows.map((x) => `<tr data-id="${x.id}">
+            <td>${x.number}</td><td>${x.kindLabel}</td><td>${x.name}</td><td>${x.startDate}</td>
+            <td class="num">${x.months}</td><td class="num">${money(x.total)}</td>
+            <td class="num">${money(x.amortizedAmount)}</td><td class="num">${money(x.remainingAmount)}</td>
+            <td>${x.status}</td>
+            <td><button class="ghost preDetail" data-id="${x.id}">Jadwal</button>${x.status === "ACTIVE" ? ` <button class="ghost preVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
+          $("preBody").querySelectorAll(".preDetail").forEach((b) => b.onclick = async () => {
+            try {
+              const d = await api(`/prepaid-expenses/${b.dataset.id}`);
+              renderPrepaidSchedule(d);
+            } catch (e) { setMsg("preMsg", e.message, "err"); }
+          });
+          $("preBody").querySelectorAll(".preVoid").forEach((b) => b.onclick = async () => {
+            try {
+              const r = await api(`/prepaid-expenses/${b.dataset.id}/void`, { method: "POST", body: "{}" });
+              setMsg("preMsg", `${r.number} dibatalkan · reversal ${r.voidJournalNumber || ""}`, "ok");
+              await loadPrepaidTab();
+              await loadFixedAssetsTab();
+            } catch (e) { setMsg("preMsg", e.message, "err"); }
+          });
+          const am = amorts.data || [];
+          $("preAmortBody").innerHTML = am.length
+            ? am.map((a) => `<tr data-id="${a.id}">
+              <td>${a.period}</td><td>${a.prepaidNumber}</td><td>${a.prepaidName}</td><td class="num">${a.seq}</td>
+              <td>${a.date}</td><td class="num">${money(a.amount)}</td><td>${a.status}</td><td>${a.journalNumber || ""}</td>
+              <td>${a.status === "POSTED" ? `<button class="ghost preAmortVoid" data-id="${a.id}">Void</button>` : ""}</td></tr>`).join("")
+            : `<tr><td colspan="9" style="color:var(--mut)">Belum ada amortisasi untuk masa ini.</td></tr>`;
+          $("preAmortBody").querySelectorAll(".preAmortVoid").forEach((b) => b.onclick = async () => {
+            try {
+              const r = await api(`/prepaid-amortizations/${b.dataset.id}/void`, { method: "POST", body: "{}" });
+              setMsg("preAmortMsg", `Amortisasi ${r.prepaidNumber} ${r.period} dibatalkan · reversal ${r.voidJournalNumber || ""}`, "ok");
+              await loadPrepaidTab();
+              await loadFixedAssetsTab();
+            } catch (e) { setMsg("preAmortMsg", e.message, "err"); }
+          });
+          if (preScheduleId) {
+            try { renderPrepaidSchedule(await api(`/prepaid-expenses/${preScheduleId}`)); } catch (e) { /* diabaikan */ }
+          }
+        } catch (e) { setMsg("preMsg", e.message, "err"); }
+      }
+      function renderPrepaidSchedule(d) {
+        preScheduleId = d.id;
+        $("preScheduleWrap").classList.remove("hidden");
+        $("preScheduleBody").innerHTML = (d.schedule || []).map((x) => `<tr data-id="${x.amortizationId || ""}">
+          <td class="num">${x.seq}</td><td>${x.period}</td><td>${x.date}</td><td class="num">${money(x.amount)}</td>
+          <td>${x.status}</td><td>${x.journalNumber || ""}</td>
+          <td>${x.status === "POSTED" ? `<button class="ghost preSchedVoid" data-id="${x.amortizationId}">Void</button>` : ""}</td></tr>`).join("");
+        $("preScheduleBody").querySelectorAll(".preSchedVoid").forEach((b) => b.onclick = async () => {
+          try {
+            const r = await api(`/prepaid-amortizations/${b.dataset.id}/void`, { method: "POST", body: "{}" });
+            setMsg("preAmortMsg", `Amortisasi ${r.prepaidNumber} ${r.period} dibatalkan · reversal ${r.voidJournalNumber || ""}`, "ok");
+            await loadPrepaidTab();
+            await loadFixedAssetsTab();
+          } catch (e) { setMsg("preAmortMsg", e.message, "err"); }
+        });
+      }
+      $("preCreate").onclick = async () => {
+        try {
+          const r = await api("/prepaid-expenses", {
+            method: "POST",
+            body: JSON.stringify({
+              kind: $("preKind").value,
+              name: $("preName").value,
+              startDate: $("preStart").value,
+              months: $("preMonths").value,
+              total: $("preTotal").value,
+              bankAccountId: $("preBank").value,
+              memo: $("preMemo").value,
+            }),
+          });
+          setMsg("preMsg", `${r.number} dibayar dimuka ${money(r.total)} · ${r.months} bulan · ${money(r.monthlyAmount)}/bln`, "ok");
+          $("preName").value = ""; $("preTotal").value = ""; $("preMemo").value = "";
+          await loadPrepaidTab();
+          await loadFixedAssetsTab();
+        } catch (e) { setMsg("preMsg", e.message, "err"); }
+      };
+      $("preAmortize").onclick = async () => {
+        try {
+          const period = $("prePeriod").value;
+          const r = await api("/prepaid-expenses/amortize", { method: "POST", body: JSON.stringify({ period }) });
+          setMsg("preAmortMsg", `Amortisasi ${r.period}: ${r.count} jurnal, total ${money(r.total)}`, "ok");
+          await loadPrepaidTab();
+          await loadFixedAssetsTab();
+        } catch (e) { setMsg("preAmortMsg", e.message, "err"); }
+      };
+      $("preReport").onclick = async () => {
+        try {
+          const period = $("prePeriod").value;
+          const rep = await api(`/reports/prepaid-expenses?period=${encodeURIComponent(period)}`);
+          $("preReportWrap").classList.remove("hidden");
+          $("preReportBody").innerHTML = (rep.rows || []).map((x) => `<tr>
+            <td>${x.number}</td><td>${x.name}</td><td>${x.kindLabel}</td>
+            <td class="num">${money(x.opening)}</td><td class="num">${money(x.addition)}</td>
+            <td class="num">${money(x.amortization)}</td><td class="num">${money(x.closing)}</td></tr>`).join("")
+            + `<tr><td colspan="3"><b>Jumlah (${rep.period})</b></td><td class="num"><b>${money(rep.totals.opening)}</b></td><td class="num"><b>${money(rep.totals.addition)}</b></td><td class="num"><b>${money(rep.totals.amortization)}</b></td><td class="num"><b>${money(rep.totals.closing)}</b></td></tr>`;
+        } catch (e) { setMsg("preAmortMsg", e.message, "err"); }
+      };
+      $("preCsv").onclick = () => downloadAuthed(`/reports/prepaid-expenses.csv?period=${encodeURIComponent($("prePeriod").value)}`, "preAmortMsg");
+      $("preLoad").onclick = () => loadPrepaidTab();
 
       let fxState = { accounts: [], banks: [] };
       async function loadFxTab() {
