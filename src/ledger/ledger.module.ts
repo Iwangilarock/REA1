@@ -11,6 +11,7 @@ import { SalesExtrasController } from "./sales-extras.controller.js";
 import { UnitsBrandsController } from "./units-brands.controller.js";
 import { SmartlinkController } from "./smartlink.controller.js";
 import { SmartlinkLiveController } from "./smartlink-live.controller.js";
+import { DjpController } from "./djp.controller.js";
 import { PurchasingExtrasController } from "./purchasing-extras.controller.js";
 import { InventoryExtrasController } from "./inventory-extras.controller.js";
 import { CheckinTradeController } from "./checkin-trade.controller.js";
@@ -51,7 +52,7 @@ import { PrintController } from "./print.controller.js";
     SalesAdvancedController,
     SalesExtrasController,
     UnitsBrandsController,
-    SmartlinkController, SalesRemainingController, SmartlinkLiveController, PurchasingExtrasController, InventoryExtrasController, CheckinTradeController, EcommerceOauthController,
+    SmartlinkController, SalesRemainingController, SmartlinkLiveController, DjpController, PurchasingExtrasController, InventoryExtrasController, CheckinTradeController, EcommerceOauthController,
     InventoryController,
     ManufacturingController,
     FixedAssetsController,

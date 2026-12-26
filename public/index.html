@@ -1787,6 +1787,17 @@
           </div>
           <p id="efMsg" class="msg"></p>
 
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Upload Otomatis e-Faktur / e-Bupot ke DJP</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Jenis<select id="djpType"><option value="EFAKTUR">e-Faktur (PPN)</option><option value="EBUPOT">e-Bupot (Coretax)</option></select></label>
+            <label>Arah / Jenis<select id="djpKind"></select></label>
+            <label>Bulan (YYYY-MM)<input id="djpMonth" placeholder="2026-01" /></label>
+            <button id="djpSend">Upload ke DJP</button>
+            <button id="djpDry" class="ghost">Siapkan Saja</button>
+          </div>
+          <p id="djpMsg" class="msg"></p>
+          <table><thead><tr><th>Waktu</th><th>Jenis</th><th>Kode</th><th>Periode</th><th>Status</th><th>Referensi DJP</th><th>Pesan</th><th class="num">Percobaan</th><th></th></tr></thead><tbody id="djpBody"></tbody></table>
+
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">SPT Masa PPN</h3>
           <div class="row" style="margin-bottom:8px">
             <label>Bulan (YYYY-MM)<input id="vatMonth" placeholder="2026-01" /></label>
@@ -6279,6 +6290,7 @@
         if (!$("prDate").value) $("prDate").value = today;
         if (!$("vatMonth").value) $("vatMonth").value = today.slice(0, 7);
         if (!$("efMonth").value) $("efMonth").value = today.slice(0, 7);
+        if (!$("djpMonth").value) $("djpMonth").value = today.slice(0, 7);
         if (!$("f27Month").value) $("f27Month").value = today.slice(0, 7);
         if (!$("prPeriod").value) $("prPeriod").value = today.slice(0, 7);
         if (!$("serYear").value) $("serYear").value = today.slice(0, 4);
@@ -6417,6 +6429,7 @@
         } catch (e) { setMsg("prMsg", e.message, "err"); }
         await loadEmployeeLoans();
         await loadTaxPayments();
+        await loadDjpUploads();
       }
 
       async function loadTaxPayments() {
@@ -7213,6 +7226,49 @@
         if ($("efMonth").value) q.set("month", $("efMonth").value);
         downloadAuthed(`/reports/efaktur.xml${q.toString() ? `?${q}` : ""}`, "efMsg");
       };
+      const djpKindOpts = (docType) => docType === "EBUPOT"
+        ? [["BP21", "BP21 (PPh 21 final)"], ["BP26", "BP26 (PPh 26 final)"], ["BPPU", "BPPU (PPh 23/26)"], ["BPNR", "BPNR (non-residen)"]]
+        : [["ALL", "Semua"], ["OUT", "Keluaran"], ["IN", "Masukan"]];
+      function fillDjpKinds() {
+        const cur = $("djpKind").value;
+        $("djpKind").innerHTML = djpKindOpts($("djpType").value).map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
+        if (cur && [...$("djpKind").options].some((o) => o.value === cur)) $("djpKind").value = cur;
+      }
+      $("djpType").onchange = fillDjpKinds;
+      fillDjpKinds();
+      async function loadDjpUploads() {
+        try {
+          const r = await api("/djp/uploads");
+          const rows = r.data || [];
+          $("djpBody").innerHTML = rows.map((x) => `<tr>
+            <td>${String(x.createdAt || "").slice(0, 19).replace("T", " ")}</td>
+            <td>${x.docType}</td><td>${x.kind}</td><td>${x.period}</td>
+            <td>${x.status}</td><td>${x.djpReference || ""}</td>
+            <td>${x.djpMessage || x.lastError || ""}</td><td class="num">${x.attempts}</td>
+            <td>${["FAILED", "REJECTED", "DRAFT"].includes(x.status) ? `<button class="ghost djpRetry" data-id="${x.id}">${x.status === "DRAFT" ? "Kirim" : "Ulangi"}</button>` : ""}</td></tr>`).join("");
+          $("djpBody").querySelectorAll(".djpRetry").forEach((b) => b.onclick = async () => {
+            try {
+              const res = await api(`/djp/uploads/${b.dataset.id}/retry`, { method: "POST", body: "{}" });
+              setMsg("djpMsg", `Upload ${res.status}${res.djpReference ? " · ref " + res.djpReference : ""}${res.lastError ? " · " + res.lastError : ""}`, res.status === "ACCEPTED" ? "ok" : "err");
+              await loadDjpUploads();
+            } catch (e) { setMsg("djpMsg", e.message, "err"); }
+          });
+        } catch (e) { setMsg("djpMsg", e.message, "err"); }
+      }
+      async function submitDjp(dryRun) {
+        try {
+          const body = { docType: $("djpType").value, kind: $("djpKind").value, month: $("djpMonth").value || new Date().toISOString().slice(0, 7), dryRun };
+          const r = await api("/djp/upload", { method: "POST", body: JSON.stringify(body) });
+          const msg = dryRun
+            ? `Payload ${r.docType} ${r.kind} ${r.period} siap (${r.filename})`
+            : r.duplicate ? `Sudah pernah diterima DJP · ref ${r.djpReference || "-"}`
+            : `Upload ${r.status}${r.djpReference ? " · ref " + r.djpReference : ""}${r.lastError ? " · " + r.lastError : ""}`;
+          setMsg("djpMsg", msg, dryRun || r.duplicate || r.status === "ACCEPTED" ? "ok" : "err");
+          await loadDjpUploads();
+        } catch (e) { setMsg("djpMsg", e.message, "err"); }
+      }
+      $("djpSend").onclick = () => submitDjp(false);
+      $("djpDry").onclick = () => submitDjp(true);
       const f27MonthQuery = () => $("f27Month").value ? `?month=${encodeURIComponent($("f27Month").value)}` : "";
       $("f27Pph21Load").onclick = async () => {
         try {
