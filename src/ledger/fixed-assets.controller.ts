@@ -1,8 +1,14 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Req } from "@nestjs/common";
-import type { Request } from "express";
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, Res } from "@nestjs/common";
+import type { Request, Response } from "express";
 import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
+import { toCsv } from "./report-csv.js";
+import {
+  fiscalDepreciationReport,
+  fiscalDepreciationReportCsv,
+  TAX_ASSET_GROUPS,
+} from "./fixed-assets-tax.service.js";
 import {
   createAssetAdjustment,
   createAssetCategory,
@@ -191,6 +197,30 @@ export class FixedAssetsController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "fixed-assets");
     return fixedAssetsSummaryReport(db, ctx.companyId);
+  }
+
+  @Get("asset-tax-groups")
+  async listAssetTaxGroups(@Req() req: Request) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "fixed-assets");
+    return { data: TAX_ASSET_GROUPS };
+  }
+
+  @Get("reports/fiscal-depreciation")
+  async fiscalDepreciationReport(@Req() req: Request, @Query("year") year?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "fixed-assets");
+    return fiscalDepreciationReport(db, ctx.companyId, year);
+  }
+
+  @Get("reports/fiscal-depreciation.csv")
+  async fiscalDepreciationCsv(@Req() req: Request, @Res() res: Response, @Query("year") year?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "fixed-assets");
+    const table = await fiscalDepreciationReportCsv(db, ctx.companyId, year);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
   }
 
   @Post("depreciation-runs")
