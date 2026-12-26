@@ -27,7 +27,13 @@ import {
   listPayrolls,
   listSalaryComponents,
   payPayroll,
+  payrollProportion,
+  payrollProportionCsv,
+  payrollSlip,
+  payrollSlipCsv,
   payrollSummary,
+  payrollYearly,
+  payrollYearlyCsv,
   updateEmployee,
   updateSalaryComponent,
   voidPayroll,
@@ -672,6 +678,60 @@ export class TaxController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "payroll");
     return payrollSummary(db, ctx.companyId, period);
+  }
+
+  // F72: Rincian Gaji per Tahun.
+  @Get("reports/payroll-yearly")
+  async yearly(@Req() req: Request, @Query("year") year?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
+    return payrollYearly(db, ctx.companyId, year);
+  }
+
+  @Get("reports/payroll-yearly.csv")
+  async yearlyCsv(@Req() req: Request, @Res() res: Response, @Query("year") year?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
+    const table = await payrollYearlyCsv(db, ctx.companyId, year);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  // F72: Porsi Gaji Karyawan per periode.
+  @Get("reports/payroll-proportion")
+  async proportion(@Req() req: Request, @Query("period") period?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
+    return payrollProportion(db, ctx.companyId, period);
+  }
+
+  @Get("reports/payroll-proportion.csv")
+  async proportionCsv(@Req() req: Request, @Res() res: Response, @Query("period") period?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
+    const table = await payrollProportionCsv(db, ctx.companyId, period);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  // F72: Slip gaji satu payroll.
+  @Get("payrolls/:id/slip")
+  async slip(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
+    return payrollSlip(db, ctx.companyId, id);
+  }
+
+  @Get("payrolls/:id/slip.csv")
+  async slipCsv(@Req() req: Request, @Res() res: Response, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
+    const table = await payrollSlipCsv(db, ctx.companyId, id);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
   }
 
   @Get("pph23-withholdings")

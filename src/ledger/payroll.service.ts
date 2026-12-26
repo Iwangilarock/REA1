@@ -966,3 +966,231 @@ export async function payrollSummary(db: Queryable, companyId: string, period?: 
     rows,
   };
 }
+
+function requireYear(value?: string): string {
+  if (!value || !/^\d{4}$/.test(value)) throw new LedgerError("year required (YYYY)", 400);
+  return value;
+}
+
+function requirePeriod(value?: string): string {
+  if (!value || !/^\d{4}-\d{2}$/.test(value)) throw new LedgerError("period required (YYYY-MM)", 400);
+  return value;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// F72: Rincian Gaji per Tahun — baris per payroll + rekap per karyawan.
+export async function payrollYearly(db: Queryable, companyId: string, year?: string) {
+  const y = requireYear(year);
+  const r = await db.query<{
+    id: string; number: string; date: string; period: string; employee_id: string;
+    employee_name: string | null; position: string | null; gross: string; pph21: string;
+    pension_contribution: string; bpjs_health: string; net: string;
+  }>(
+    `SELECT p.id, p.number, p.date, p.period, p.employee_id, e.name AS employee_name, e.position,
+            p.gross, p.pph21, p.pension_contribution, p.bpjs_health, p.net
+       FROM payrolls p
+       LEFT JOIN employees e ON e.id = p.employee_id
+      WHERE p.company_id = $1 AND p.period LIKE $2 AND p.status = 'POSTED'
+      ORDER BY e.name, p.period, p.date, p.number`,
+    [companyId, `${y}-%`],
+  );
+  let totalGross = 0n;
+  let totalPph = 0n;
+  let totalPension = 0n;
+  let totalBpjs = 0n;
+  let totalNet = 0n;
+  const byEmp = new Map<string, {
+    employee_id: string; employee_name: string | null; position: string | null;
+    periods: Set<string>; gross: bigint; pph21: bigint; pension: bigint; bpjs: bigint; net: bigint;
+  }>();
+  const rows = r.rows.map((row) => {
+    const g = dec(row.gross);
+    const t = dec(row.pph21);
+    const pn = dec(row.pension_contribution);
+    const bp = dec(row.bpjs_health);
+    const n = dec(row.net);
+    totalGross += g;
+    totalPph += t;
+    totalPension += pn;
+    totalBpjs += bp;
+    totalNet += n;
+    const acc = byEmp.get(row.employee_id) ?? {
+      employee_id: row.employee_id, employee_name: row.employee_name, position: row.position,
+      periods: new Set<string>(), gross: 0n, pph21: 0n, pension: 0n, bpjs: 0n, net: 0n,
+    };
+    acc.periods.add(row.period);
+    acc.gross += g;
+    acc.pph21 += t;
+    acc.pension += pn;
+    acc.bpjs += bp;
+    acc.net += n;
+    byEmp.set(row.employee_id, acc);
+    return {
+      id: row.id,
+      number: row.number,
+      date: dateOnly(row.date),
+      period: row.period,
+      employee_id: row.employee_id,
+      employee_name: row.employee_name,
+      position: row.position,
+      gross: fmt(g),
+      pph21: fmt(t),
+      pension_contribution: fmt(pn),
+      bpjs_health: fmt(bp),
+      net: fmt(n),
+    };
+  });
+  return {
+    year: y,
+    total_gross: fmt(totalGross),
+    total_pph21: fmt(totalPph),
+    total_pension: fmt(totalPension),
+    total_bpjs: fmt(totalBpjs),
+    total_net: fmt(totalNet),
+    employees: Array.from(byEmp.values()).map((e) => ({
+      employee_id: e.employee_id,
+      employee_name: e.employee_name,
+      position: e.position,
+      months: e.periods.size,
+      gross: fmt(e.gross),
+      pph21: fmt(e.pph21),
+      pension_contribution: fmt(e.pension),
+      bpjs_health: fmt(e.bpjs),
+      net: fmt(e.net),
+    })),
+    rows,
+  };
+}
+
+// F72: Porsi Gaji Karyawan — komposisi bruto tiap karyawan dalam satu periode.
+export async function payrollProportion(db: Queryable, companyId: string, period?: string) {
+  const p = requirePeriod(period);
+  const r = await db.query<{ employee_id: string; employee_name: string | null; gross: string }>(
+    `SELECT p.employee_id, e.name AS employee_name, COALESCE(SUM(p.gross), 0) AS gross
+       FROM payrolls p
+       LEFT JOIN employees e ON e.id = p.employee_id
+      WHERE p.company_id = $1 AND p.period = $2 AND p.status = 'POSTED'
+      GROUP BY p.employee_id, e.name
+      ORDER BY gross DESC, e.name`,
+    [companyId, p],
+  );
+  const parsed = r.rows.map((row) => ({ row, gross: dec(row.gross) }));
+  let totalGross = 0n;
+  for (const x of parsed) totalGross += x.gross;
+  return {
+    period: p,
+    total_gross: fmt(totalGross),
+    rows: parsed.map(({ row, gross }) => ({
+      employee_id: row.employee_id,
+      employee_name: row.employee_name,
+      gross: fmt(gross),
+      // porsi dalam persen skala 4 desimal, mis. 60.0000 = 60%
+      proportion: fmt(totalGross > 0n ? (gross * 1000000n + totalGross / 2n) / totalGross : 0n),
+    })),
+  };
+}
+
+// F72: Slip gaji — data payroll + identitas karyawan + komponen.
+export async function payrollSlip(db: Queryable, companyId: string, id: string) {
+  if (!UUID_RE.test(id)) throw new LedgerError("Payroll not found", 404);
+  const r = await db.query<{
+    id: string; number: string; date: string; period: string; kind: string; calculation: string;
+    gross: string; pph21: string; pension_contribution: string; bpjs_health: string; net: string;
+    status: string; payment_method: string; paid_date: string | null; pph21_due_date: string | null;
+    pph21_info: unknown; employee_id: string | null; employee_name: string | null; npwp: string | null;
+    position: string | null; ptkp_status: string | null; bank_name: string | null;
+    bank_account_number: string | null; bank_account_name: string | null; payment_bank_name: string | null;
+  }>(
+    `SELECT p.id, p.number, p.date, p.period, p.kind, p.calculation,
+            p.gross, p.pph21, p.pension_contribution, p.bpjs_health, p.net,
+            p.status, p.payment_method, p.paid_date, p.pph21_due_date, p.pph21_info,
+            e.id AS employee_id, e.name AS employee_name, e.npwp, e.position, e.ptkp_status,
+            e.bank_name, e.bank_account_number, e.bank_account_name,
+            b.name AS payment_bank_name
+       FROM payrolls p
+       LEFT JOIN employees e ON e.id = p.employee_id
+       LEFT JOIN bank_accounts b ON b.id = p.bank_account_id
+      WHERE p.id = $1 AND p.company_id = $2`,
+    [id, companyId],
+  );
+  const row = r.rows[0];
+  if (!row) throw new LedgerError("Payroll not found", 404);
+  const comps = await db.query<{ code: string; name: string; type: string; amount: string }>(
+    `SELECT code, name, type, amount FROM payroll_components
+      WHERE company_id = $1 AND payroll_id = $2
+      ORDER BY created_at, name`,
+    [companyId, id],
+  );
+  return {
+    id: row.id,
+    number: row.number,
+    date: dateOnly(row.date),
+    period: row.period,
+    kind: row.kind,
+    calculation: row.calculation,
+    status: row.status,
+    payment_method: row.payment_method,
+    paid_date: row.paid_date ? dateOnly(row.paid_date) : null,
+    pph21_due_date: row.pph21_due_date ? dateOnly(row.pph21_due_date) : null,
+    pph21_info: typeof row.pph21_info === "string" ? JSON.parse(row.pph21_info) : row.pph21_info,
+    employee: {
+      id: row.employee_id,
+      name: row.employee_name,
+      npwp: row.npwp,
+      position: row.position,
+      ptkp_status: row.ptkp_status,
+      bank_name: row.bank_name,
+      bank_account_number: row.bank_account_number,
+      bank_account_name: row.bank_account_name,
+    },
+    payment_bank_name: row.payment_bank_name,
+    gross: fmt(dec(row.gross)),
+    pph21: fmt(dec(row.pph21)),
+    pension_contribution: fmt(dec(row.pension_contribution)),
+    bpjs_health: fmt(dec(row.bpjs_health)),
+    net: fmt(dec(row.net)),
+    components: comps.rows.map((c) => ({
+      code: c.code,
+      name: c.name,
+      type: c.type,
+      amount: fmt(dec(c.amount)),
+    })),
+  };
+}
+
+export async function payrollYearlyCsv(db: Queryable, companyId: string, year?: string) {
+  const rep = await payrollYearly(db, companyId, year);
+  return {
+    filename: `payroll-yearly-${rep.year}.csv`,
+    header: ["Tahun", "Periode", "No Payroll", "Tanggal", "Karyawan", "Jabatan", "Bruto", "PPh 21", "Iuran Pensiun", "BPJS Kesehatan", "Neto"],
+    rows: rep.rows.map((row) => [
+      rep.year, row.period, row.number, row.date, row.employee_name ?? "", row.position ?? "",
+      row.gross, row.pph21, row.pension_contribution, row.bpjs_health, row.net,
+    ]),
+  };
+}
+
+export async function payrollProportionCsv(db: Queryable, companyId: string, period?: string) {
+  const rep = await payrollProportion(db, companyId, period);
+  return {
+    filename: `payroll-proportion-${rep.period}.csv`,
+    header: ["Periode", "Karyawan", "Bruto", "Porsi (%)"],
+    rows: rep.rows.map((row) => [rep.period, row.employee_name ?? "", row.gross, row.proportion]),
+  };
+}
+
+export async function payrollSlipCsv(db: Queryable, companyId: string, id: string) {
+  const slip = await payrollSlip(db, companyId, id);
+  const rows: string[][] = slip.components.map((c) => [c.type, c.code, c.name, c.amount]);
+  rows.push(["TOTAL", "", "Bruto", slip.gross]);
+  rows.push(["TOTAL", "", "PPh 21", slip.pph21]);
+  rows.push(["TOTAL", "", "Iuran Pensiun", slip.pension_contribution]);
+  rows.push(["TOTAL", "", "BPJS Kesehatan", slip.bpjs_health]);
+  rows.push(["TOTAL", "", "Neto", slip.net]);
+  return {
+    filename: `slip-gaji-${slip.number}.csv`,
+    header: ["Jenis", "Kode", "Komponen", "Nilai"],
+    rows,
+  };
+}

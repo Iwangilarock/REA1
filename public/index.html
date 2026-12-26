@@ -1914,6 +1914,19 @@
           </div>
           <p id="prsMsg" class="msg"></p>
           <p id="prsSummary"></p>
+          <h4 style="font-size:13px;color:var(--mut);margin-top:14px">Laporan Gaji</h4>
+          <div class="row" style="margin-bottom:8px">
+            <label>Tahun<input id="prYear" type="number" placeholder="2026" /></label>
+            <button id="prYearLoad">Rincian Gaji per Tahun</button>
+            <button id="prYearCsv" class="ghost">CSV</button>
+            <label>Periode (YYYY-MM)<input id="prPropPeriod" placeholder="2026-01" /></label>
+            <button id="prPropLoad">Porsi Gaji Karyawan</button>
+            <button id="prPropCsv" class="ghost">CSV</button>
+          </div>
+          <p id="prRepMsg" class="msg"></p>
+          <p id="prRepSummary"></p>
+          <div id="prSlip" style="margin-bottom:8px"></div>
+          <table><thead id="prRepHead"></thead><tbody id="prRepBody"></tbody></table>
           <table><thead><tr><th>No</th><th>Tanggal</th><th>Periode</th><th>Karyawan</th><th>Jenis</th><th>Metode</th><th class="num">Bruto</th><th class="num">PPh 21</th><th class="num">Iuran Pensiun</th><th class="num">BPJS</th><th class="num">Net</th><th>Bank</th><th>Jatuh Tempo PPh</th><th>Dibayar</th><th>Status</th><th>Komponen</th><th></th></tr></thead><tbody id="prBody"></tbody></table>
 
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Pinjaman Karyawan</h3>
@@ -6570,7 +6583,7 @@
             <td class="num">${money(x.gross)}</td><td class="num">${money(x.pph21)}</td><td class="num">${money(x.pension_contribution)}</td><td class="num">${money(x.bpjs_health)}</td><td class="num">${money(x.net)}</td><td>${x.bank_name || (x.payment_method === "PAYABLE" ? "Utang Gaji" : "")}</td>
             <td>${x.pph21_due_date || ""}</td><td>${x.paid_date || (x.payment_method === "PAYABLE" && x.status === "POSTED" ? "Belum" : "")}</td><td>${x.status}</td>
             <td>${(x.components || []).map((c) => `${c.code} ${money(c.amount)}`).join("<br>")}</td>
-            <td>${x.status === "POSTED" && x.payment_method === "PAYABLE" && !x.payment_journal_id ? `<button class="ghost prPay" data-id="${x.id}">Bayar</button>` : ""}${x.status === "POSTED" ? `<button class="ghost prVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
+            <td><button class="ghost prSlip" data-id="${x.id}">Slip</button>${x.status === "POSTED" && x.payment_method === "PAYABLE" && !x.payment_journal_id ? `<button class="ghost prPay" data-id="${x.id}">Bayar</button>` : ""}${x.status === "POSTED" ? `<button class="ghost prVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
           $("prBody").querySelectorAll(".prPay").forEach((b) => b.onclick = async () => {
             const d = prompt("Tanggal pembayaran (YYYY-MM-DD)", new Date().toISOString().slice(0, 10));
             if (!d) return;
@@ -6582,6 +6595,24 @@
           $("prBody").querySelectorAll(".prVoid").forEach((b) => b.onclick = async () => {
             try { await api(`/payrolls/${b.dataset.id}/void`, { method: "POST", body: "{}" }); setMsg("prMsg", "Payroll dibatalkan", "ok"); await loadTaxTab(); }
             catch (e2) { setMsg("prMsg", e2.message, "err"); }
+          });
+          $("prBody").querySelectorAll(".prSlip").forEach((b) => b.onclick = async () => {
+            try {
+              const sl = await api(`/payrolls/${b.dataset.id}/slip`);
+              const emp = sl.employee || {};
+              $("prSlip").innerHTML = `Slip <b>${sl.number}</b> · ${sl.period} · ${emp.name || ""}${emp.position ? ` (${emp.position})` : ""} · NPWP ${emp.npwp || "-"} · PTKP ${emp.ptkp_status || "-"} · Status ${sl.status}<br>
+                Bank ${emp.bank_name || "-"} ${emp.bank_account_number || ""}${emp.bank_account_name ? ` a/n ${emp.bank_account_name}` : ""}
+                <button class="ghost" id="prSlipCsv" data-id="${sl.id}">CSV Slip</button>`;
+              $("prSlipCsv").onclick = () => downloadAuthed(`/payrolls/${sl.id}/slip.csv`, "prRepMsg");
+              $("prRepHead").innerHTML = "<tr><th>Jenis</th><th>Kode</th><th>Komponen</th><th class=\"num\">Nilai</th></tr>";
+              $("prRepBody").innerHTML = (sl.components || []).map((c) => `<tr><td>${c.type}</td><td>${c.code}</td><td>${c.name}</td><td class="num">${money(c.amount)}</td></tr>`).join("")
+                + `<tr><td>TOTAL</td><td></td><td>Bruto</td><td class="num">${money(sl.gross)}</td></tr>`
+                + `<tr><td>TOTAL</td><td></td><td>PPh 21</td><td class="num">${money(sl.pph21)}</td></tr>`
+                + `<tr><td>TOTAL</td><td></td><td>Iuran Pensiun</td><td class="num">${money(sl.pension_contribution)}</td></tr>`
+                + `<tr><td>TOTAL</td><td></td><td>BPJS Kesehatan</td><td class="num">${money(sl.bpjs_health)}</td></tr>`
+                + `<tr><td>TOTAL</td><td></td><td>Neto</td><td class="num">${money(sl.net)}</td></tr>`;
+              setMsg("prRepMsg", `Slip ${sl.number}`, "ok");
+            } catch (e2) { setMsg("prRepMsg", e2.message, "err"); }
           });
         } catch (e) { setMsg("prMsg", e.message, "err"); }
         await loadEmployeeLoans();
@@ -6797,6 +6828,28 @@
           setMsg("prsMsg", `${(r.rows || []).length} payroll pada ${r.period}`, "ok");
         } catch (e) { setMsg("prsMsg", e.message, "err"); }
       };
+      $("prYearLoad").onclick = async () => {
+        try {
+          const y = $("prYear").value || String(new Date().getFullYear());
+          const r = await api(`/reports/payroll-yearly?year=${encodeURIComponent(y)}`);
+          $("prRepSummary").innerHTML = `Tahun ${r.year} · Bruto <b>${money(r.total_gross)}</b> · PPh 21 <b>${money(r.total_pph21)}</b> · Iuran Pensiun <b>${money(r.total_pension)}</b> · BPJS <b>${money(r.total_bpjs)}</b> · Neto <b>${money(r.total_net)}</b>`;
+          $("prRepHead").innerHTML = "<tr><th>Periode</th><th>No</th><th>Tanggal</th><th>Karyawan</th><th>Jabatan</th><th class=\"num\">Bruto</th><th class=\"num\">PPh 21</th><th class=\"num\">Iuran Pensiun</th><th class=\"num\">BPJS</th><th class=\"num\">Neto</th></tr>";
+          $("prRepBody").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.period}</td><td>${x.number}</td><td>${x.date}</td><td>${x.employee_name || ""}</td><td>${x.position || ""}</td><td class="num">${money(x.gross)}</td><td class="num">${money(x.pph21)}</td><td class="num">${money(x.pension_contribution)}</td><td class="num">${money(x.bpjs_health)}</td><td class="num">${money(x.net)}</td></tr>`).join("");
+          setMsg("prRepMsg", `${(r.rows || []).length} payroll pada tahun ${r.year}`, "ok");
+        } catch (e) { setMsg("prRepMsg", e.message, "err"); }
+      };
+      $("prYearCsv").onclick = () => downloadAuthed(`/reports/payroll-yearly.csv?year=${encodeURIComponent($("prYear").value || String(new Date().getFullYear()))}`, "prRepMsg");
+      $("prPropLoad").onclick = async () => {
+        try {
+          const p = $("prPropPeriod").value || $("prsPeriod").value || $("prPeriod").value;
+          const r = await api(`/reports/payroll-proportion?period=${encodeURIComponent(p)}`);
+          $("prRepSummary").innerHTML = `Porsi Gaji periode ${r.period} · Bruto <b>${money(r.total_gross)}</b>`;
+          $("prRepHead").innerHTML = "<tr><th>Karyawan</th><th class=\"num\">Bruto</th><th class=\"num\">Porsi (%)</th></tr>";
+          $("prRepBody").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.employee_name || ""}</td><td class="num">${money(x.gross)}</td><td class="num">${x.proportion}%</td></tr>`).join("");
+          setMsg("prRepMsg", `${(r.rows || []).length} karyawan pada ${r.period}`, "ok");
+        } catch (e) { setMsg("prRepMsg", e.message, "err"); }
+      };
+      $("prPropCsv").onclick = () => downloadAuthed(`/reports/payroll-proportion.csv?period=${encodeURIComponent($("prPropPeriod").value || $("prsPeriod").value || $("prPeriod").value)}`, "prRepMsg");
 
       const optInvoices = (sel, list, partyKey) => `<option value="">— pilih faktur —</option>` + list.filter((x) => x.status !== "VOID").map((x) => `<option value="${x.id}">${x.number} · ${x[partyKey]} · sisa ${money(x.remaining)}</option>`).join("");
       async function loadDpTab() {
