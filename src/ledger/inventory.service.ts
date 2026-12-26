@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal, reverseJournal } from "../ledger.js";
 import { readCsvRows, readXlsxRows } from "./xlsx.js";
+import { getModulePreferenceValues } from "./module-preferences.service.js";
 
 const SCALE = 10000n;
 
@@ -265,15 +266,12 @@ export async function createItem(
     body.minQty === undefined || body.minQty === null || body.minQty === ""
       ? 0n
       : nonNeg(body.minQty, "minQty");
-  const pref = await db.query<{ default_unit?: string; default_brand?: string }>(
-    `SELECT default_unit, default_brand FROM company_settings WHERE company_id = $1`,
-    [ctx.companyId],
-  );
-  const unit = body.unit?.trim() || pref.rows[0]?.default_unit || "PCS";
-  const costMethod = body.costMethod?.trim() || "AVG";
+  const pref = await getModulePreferenceValues(db, ctx.companyId, "inventory");
+  const unit = body.unit?.trim() || String(pref.defaultUnit || "PCS");
+  const costMethod = body.costMethod?.trim() || String(pref.costMethod || "AVG");
   if (costMethod !== "AVG" && costMethod !== "FIFO") throw new LedgerError("costMethod must be AVG or FIFO", 400);
   const categoryId = await resolveItemCategory(db, ctx.companyId, body.categoryId);
-  const brand = typeof body.brand === "string" ? body.brand : (pref.rows[0]?.default_brand ?? "");
+  const brand = typeof body.brand === "string" ? body.brand : String(pref.defaultBrand ?? "");
   const trackSerial = body.trackSerial === true;
   const trackBatch = body.trackBatch === true;
   const reorderQty =

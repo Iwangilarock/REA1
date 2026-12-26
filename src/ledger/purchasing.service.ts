@@ -13,6 +13,7 @@ import {
 } from "./inventory.service.js";
 import { resolveDueDate } from "./terms.js";
 import { resolveContact } from "./master-data.service.js";
+import { getModulePreferenceValues } from "./module-preferences.service.js";
 
 const SCALE = 10000n;
 
@@ -32,13 +33,10 @@ async function purchasePrefs(
   db: Queryable,
   companyId: string,
 ): Promise<{ purchaseAccount: string; purchaseMemo: string }> {
-  const r = await db.query<{ default_purchase_account: string; purchase_invoice_memo: string }>(
-    `SELECT default_purchase_account, purchase_invoice_memo FROM company_settings WHERE company_id = $1`,
-    [companyId],
-  );
+  const p = await getModulePreferenceValues(db, companyId, "purchase");
   return {
-    purchaseAccount: r.rows[0]?.default_purchase_account || "1300",
-    purchaseMemo: r.rows[0]?.purchase_invoice_memo ?? "",
+    purchaseAccount: String(p.defaultPurchaseAccount || "1300"),
+    purchaseMemo: String(p.purchaseInvoiceMemo ?? ""),
   };
 }
 

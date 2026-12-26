@@ -1545,6 +1545,14 @@
           </div>
           <p id="setMsg" class="msg"></p>
 
+          <h3 style="font-size:14px;color:var(--mut)">Preferensi Modul (17 Artikel)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Modul<select id="mpModule"></select></label>
+            <button id="mpSave">Simpan Preferensi Modul</button>
+          </div>
+          <div id="mpFields" class="row" style="margin-bottom:8px"></div>
+          <p id="mpMsg" class="msg"></p>
+
           <h3 style="font-size:14px;color:var(--mut)">SMTP Email Faktur Pajak</h3>
           <div class="row" style="margin-bottom:8px">
             <label>SMTP Host<input id="setSmtpHost" placeholder="smtp.gmail.com" /></label>
@@ -6194,7 +6202,48 @@
         await loadPrintTemplates();
         await loadUnits();
         await loadBrands();
+        await loadModulePrefs();
       }
+      let mpCache = null;
+      function mpControl(f, v) {
+        const id = "mp_" + f.key;
+        if (f.kind === "bool") return `<label>${f.label}<input id="${id}" type="checkbox" ${v ? "checked" : ""} /></label>`;
+        if (f.kind === "enum") return `<label>${f.label}<select id="${id}">` +
+          (f.options || []).map((o) => `<option value="${o}" ${String(o) === String(v) ? "selected" : ""}>${o === "" ? "—" : o}</option>`).join("") + `</select></label>`;
+        if (f.kind === "int") return `<label>${f.label}<input id="${id}" type="number" step="1" value="${v}" /></label>`;
+        return `<label>${f.label}<input id="${id}" value="${String(v ?? "").replace(/"/g, "&quot;")}" /></label>`;
+      }
+      async function loadModulePrefs() {
+        try {
+          const r = await api("/module-preferences");
+          mpCache = r.data || [];
+          $("mpModule").innerHTML = mpCache.map((m) => `<option value="${m.module}">${m.label}</option>`).join("");
+          renderModulePrefs();
+        } catch (e) { setMsg("mpMsg", e.message, "err"); }
+      }
+      function renderModulePrefs() {
+        const m = (mpCache || []).find((x) => x.module === $("mpModule").value);
+        if (!m) { $("mpFields").innerHTML = ""; return; }
+        $("mpFields").innerHTML = m.fields.map((f) => mpControl(f, m.values[f.key])).join("");
+      }
+      $("mpModule").onchange = renderModulePrefs;
+      $("mpSave").onclick = async () => {
+        const m = (mpCache || []).find((x) => x.module === $("mpModule").value);
+        if (!m) return;
+        try {
+          const body = {};
+          for (const f of m.fields) {
+            const el = $("mp_" + f.key);
+            if (!el) continue;
+            body[f.key] = f.kind === "bool" ? el.checked : f.kind === "int" ? Number(el.value) : el.value;
+          }
+          await api("/module-preferences/" + encodeURIComponent(m.module), { method: "PUT", body: JSON.stringify(body) });
+          setMsg("mpMsg", "Preferensi modul " + m.label + " disimpan", "ok");
+          await loadModulePrefs();
+          $("mpModule").value = m.module;
+          renderModulePrefs();
+        } catch (e) { setMsg("mpMsg", e.message, "err"); }
+      };
       $("setSave").onclick = async () => {
         try {
           await api("/settings", { method: "PUT", body: JSON.stringify({

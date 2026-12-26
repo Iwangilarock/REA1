@@ -10,6 +10,7 @@ import {
   insertItemMovement,
   mulAmount,
 } from "./inventory.service.js";
+import { getModulePreferenceValues } from "./module-preferences.service.js";
 
 function positive(v: unknown, label: string): bigint {
   if (v === undefined || v === null || v === "") throw new LedgerError(`${label} required`, 400);
@@ -180,18 +181,19 @@ export async function createFixedAsset(
     : nonNegative(body.salvageValue, "salvageValue");
   if (salvage >= cost) throw new LedgerError("salvageValue must be less than cost", 400);
   const category = body.categoryId ? await getAssetCategoryRow(db, ctx.companyId, body.categoryId) : null;
+  const pref = await getModulePreferenceValues(db, ctx.companyId, "fixed-assets");
   const usefulLifeMonths = body.usefulLifeMonths === undefined || body.usefulLifeMonths === null
-    ? (category ? category.useful_life_months : positiveInt(body.usefulLifeMonths, "usefulLifeMonths"))
+    ? (category ? category.useful_life_months : positiveInt(Number(pref.defaultLifeMonths), "usefulLifeMonths"))
     : positiveInt(body.usefulLifeMonths, "usefulLifeMonths");
-  const method = body.method ?? category?.method;
+  const method = body.method ?? category?.method ?? String(pref.defaultMethod);
   if (method !== "SL" && method !== "DDB" && method !== "SYD") {
     throw new LedgerError("method must be SL, DDB or SYD", 400);
   }
   const intangible = category?.asset_type === "INTANGIBLE";
-  const assetAccountId = await resolveAccount(db, ctx.companyId, body.assetAccountId ?? category?.asset_account_id, intangible ? "1520" : "1500");
-  const accumAccountId = await resolveAccount(db, ctx.companyId, body.accumAccountId ?? category?.accum_account_id, intangible ? "1530" : "1510");
-  const deprAccountId = await resolveAccount(db, ctx.companyId, body.deprAccountId ?? category?.depr_account_id, intangible ? "6320" : "6300");
-  const creditAccountId = await resolveAccount(db, ctx.companyId, body.creditAccountId, "1110");
+  const assetAccountId = await resolveAccount(db, ctx.companyId, body.assetAccountId ?? category?.asset_account_id, intangible ? "1520" : String(pref.assetAccount || "1500"));
+  const accumAccountId = await resolveAccount(db, ctx.companyId, body.accumAccountId ?? category?.accum_account_id, intangible ? "1530" : String(pref.accumAccount || "1510"));
+  const deprAccountId = await resolveAccount(db, ctx.companyId, body.deprAccountId ?? category?.depr_account_id, intangible ? "6320" : String(pref.depreciationAccount || "6300"));
+  const creditAccountId = await resolveAccount(db, ctx.companyId, body.creditAccountId, String(pref.creditAccount || "1110"));
 
   const location = typeof body.location === "string" ? body.location.trim() : "";
   const number = await nextNumber(db, ctx.companyId, "FA", "fixed_assets");

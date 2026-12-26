@@ -17,6 +17,7 @@ import { resolveDueDate } from "./terms.js";
 import { resolveContact } from "./master-data.service.js";
 import { normalizeFob, resolveDeliveryTerm } from "./shipping.service.js";
 import { resolveSalesperson } from "./sales-advanced.service.js";
+import { getModulePreferenceValues } from "./module-preferences.service.js";
 
 const SCALE = 10000n;
 
@@ -33,13 +34,10 @@ function positive(v: unknown, label: string): bigint {
 }
 
 async function salesPrefs(db: Queryable, companyId: string): Promise<{ salesAccount: string; salesMemo: string }> {
-  const r = await db.query<{ default_sales_account: string; sales_invoice_memo: string }>(
-    `SELECT default_sales_account, sales_invoice_memo FROM company_settings WHERE company_id = $1`,
-    [companyId],
-  );
+  const p = await getModulePreferenceValues(db, companyId, "sales");
   return {
-    salesAccount: r.rows[0]?.default_sales_account || "4100",
-    salesMemo: r.rows[0]?.sales_invoice_memo ?? "",
+    salesAccount: String(p.defaultSalesAccount || "4100"),
+    salesMemo: String(p.salesInvoiceMemo ?? ""),
   };
 }
 
