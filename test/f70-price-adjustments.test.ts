@@ -18,7 +18,7 @@ async function call(path: string, opts: { token?: string; companyId?: string; bo
   return { status: res.status, body: (await res.json()) as Record<string, any> };
 }
 
-interface Ctx { token: string; companyId: string; itemA: string; itemB: string; categoryId: string; category2Id: string }
+interface Ctx { token: string; companyId: string; itemA: string; itemB: string; itemZero: string; categoryId: string; category2Id: string }
 
 async function setup(): Promise<Ctx> {
   const reg = await call("/api/v1/auth/register", {
@@ -37,6 +37,7 @@ async function setup(): Promise<Ctx> {
   };
   const itemA = await mkItem("BRG-A", "100000");
   const itemB = await mkItem("BRG-B", "50000");
+  const itemZero = await mkItem("BRG-Z", "0");
   const mkCat = async (code: string) => {
     const r = await call("/api/v1/sales-categories", {
       token, companyId, body: { code, name: `Kategori ${code}` },
@@ -46,7 +47,7 @@ async function setup(): Promise<Ctx> {
   };
   const categoryId = await mkCat("GROSIR");
   const category2Id = await mkCat("RETAIL");
-  return { token, companyId, itemA, itemB, categoryId, category2Id };
+  return { token, companyId, itemA, itemB, itemZero, categoryId, category2Id };
 }
 
 function api(s: Ctx, path: string, body?: unknown, method?: string) {
@@ -236,14 +237,21 @@ describe("F70 penyesuaian harga/diskon per kategori penjualan", () => {
     expect(Number(l2.amount)).toBeCloseTo(85000, 0);
   });
 
-  it("tanpa kategori penjualan, baris tanpa unitPrice tetap ditolak", async () => {
+  it("tanpa kategori penjualan, baris tanpa unitPrice memakai harga jual master; barang tanpa harga jual ditolak", async () => {
     const s = await setup();
     const inv = await api(s, "/sales-invoices", {
       date: "2026-04-05",
       customerName: "PT Tanpa Kategori",
       lines: [{ itemId: s.itemA, description: "Barang A", qty: 1 }],
     });
-    expect(inv.status).toBe(400);
-    expect(String(inv.body.message || "")).toContain("unitPrice required");
+    expect(inv.status, JSON.stringify(inv.body)).toBe(201);
+    expect(inv.body.total).toBe("100000.0000");
+    const rejected = await api(s, "/sales-invoices", {
+      date: "2026-04-05",
+      customerName: "PT Tanpa Kategori",
+      lines: [{ itemId: s.itemZero, description: "Barang Z", qty: 1 }],
+    });
+    expect(rejected.status).toBe(400);
+    expect(String(rejected.body.message || "")).toContain("unitPrice required");
   });
 });

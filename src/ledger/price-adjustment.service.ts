@@ -291,7 +291,9 @@ export async function applyPriceAdjustments(
     const row = l?.itemId ? byItem.get(l.itemId) : undefined;
     if (!row) continue;
     const hasPrice = l.unitPrice !== undefined && l.unitPrice !== null && l.unitPrice !== "";
-    if (!hasPrice) l.unitPrice = fmt(effectiveUnitPrice(row));
+    // Bila penyesuaian tidak menetapkan new_price, jangan paksa harga master di sini —
+    // pemanggil (F71) mengisi harga tier SALES per kuantitas atau harga jual master.
+    if (!hasPrice && row.new_price !== null) l.unitPrice = fmt(dec(row.new_price));
     const hasDiscount = l.discount !== undefined && l.discount !== null && l.discount !== "";
     const pct = dec(row.discount_percent ?? "0");
     if (!hasDiscount && pct > 0n && l.qty !== undefined && l.qty !== null && l.qty !== "" && l.unitPrice !== undefined) {

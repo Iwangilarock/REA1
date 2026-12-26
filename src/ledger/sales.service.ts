@@ -785,7 +785,37 @@ export async function createSalesInvoice(
   // dari Penyesuaian Harga/Diskon aktif kategori tsb (harga eksplisit tidak ditimpa).
   const rawLines: SalesLineInput[] = Array.isArray(body.lines) ? body.lines.map((l) => ({ ...l })) : [];
   if (salesCategoryId) await applyPriceAdjustments(db, ctx.companyId, salesCategoryId, rawLines);
+  // F71: harga grosir per kuantitas — bila baris belum punya harga setelah penyesuaian kategori,
+  // pakai tier SALES (min_qty <= qty, min_qty terbesar menang), fallback harga jual master.
+  // Urutan harga: eksplisit > penyesuaian kategori > tier SALES > harga jual master.
+  for (const l of rawLines) {
+    if (!l || !l.itemId) continue;
+    const hasPrice = l.unitPrice !== undefined && l.unitPrice !== null && (l.unitPrice as unknown) !== "";
+    if (hasPrice) continue;
+    const qty = dec(l.qty ?? 0);
+    if (qty <= 0n) continue;
+    const tier = await db.query<{ unit_price: string }>(
+      `SELECT unit_price FROM item_price_tiers
+        WHERE company_id = $1 AND item_id = $2 AND tier_type = 'SALES' AND min_qty <= $3
+        ORDER BY min_qty DESC LIMIT 1`,
+      [ctx.companyId, l.itemId, fmt(qty)],
+    );
+    if (tier.rows.length) {
+      l.unitPrice = tier.rows[0].unit_price;
+    } else {
+      const item = await db.query<{ selling_price: string }>(
+        `SELECT selling_price FROM items WHERE id = $1 AND company_id = $2`,
+        [l.itemId, ctx.companyId],
+      );
+      if (item.rows.length && dec(item.rows[0].selling_price) > 0n) {
+        l.unitPrice = fmt(dec(item.rows[0].selling_price));
+      }
+    }
+  }
 
+  // F71: penyesuaian kategori dipakai lagi setelah harga terisi agar diskon dihitung dari
+  // harga final (tier/master). Bila sudah dihitung pada pass pertama, pass ini tidak mengubah.
+  if (salesCategoryId) await applyPriceAdjustments(db, ctx.companyId, salesCategoryId, rawLines);
   const lines = normalizeLines(rawLines);
   for (const l of lines) l.itemId = await resolveItemId(db, ctx.companyId, l.itemId);
   const linesTotal = lines.reduce((acc, l) => acc + l.amount, 0n);
