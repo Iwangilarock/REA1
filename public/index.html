@@ -1156,6 +1156,25 @@
             <tbody id="faBody"></tbody>
           </table>
 
+          <h3 style="font-size:14px;color:var(--mut)">Konversi Stok ↔ Aset Tetap</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Barang<select id="faStItem"></select></label>
+            <label>Gudang (asal/tujuan)<select id="faStWh"></select></label>
+            <label>Qty<input id="faStQty" type="number" step="0.0001" value="1" /></label>
+            <label>Harga Perolehan (opsional)<input id="faStCost" type="number" step="0.01" /></label>
+            <label>Nama Aset<input id="faStName" placeholder="default nama barang" /></label>
+            <label>Tanggal Perolehan<input id="faStDate" type="date" /></label>
+            <label>Kategori<select id="faStCat"></select></label>
+            <label>Umur (bulan)<input id="faStLife" type="number" step="1" value="12" /></label>
+            <label>Metode<select id="faStMethod">
+              <option value="SL">SL (Garis Lurus)</option>
+              <option value="DDB">DDB (Saldo Menurun Ganda)</option>
+              <option value="SYD">SYD (Jumlah Angka Tahun)</option>
+            </select></label>
+            <button id="faStSave">Stok → Aset</button>
+          </div>
+          <p id="faStMsg" class="msg"></p>
+        
           <h3 style="font-size:14px;color:var(--mut)">Penyesuaian Nilai Aset</h3>
           <div class="row" style="margin-bottom:8px">
             <label>Aset<select id="faAdjSel"></select></label>
@@ -5210,15 +5229,27 @@
       let faState = { assets: [], runs: [], categories: [] };
       async function loadFixedAssetsTab() {
         try {
-          const [a, r, c] = await Promise.all([api("/fixed-assets"), api("/depreciation-runs"), api("/asset-categories")]);
+          const [a, r, c, it, whs] = await Promise.all([api("/fixed-assets"), api("/depreciation-runs"), api("/asset-categories"), api("/items"), api("/warehouses")]);
           faState.assets = a.data || [];
           faState.runs = r.data || [];
           faState.categories = c.data || [];
+          faState.items = it.data || [];
+          faState.warehouses = whs.data || [];
           if (!state.accounts.length) { try { await loadAccounts(); } catch (e) { /* opsional */ } }
           for (const id of ["facAssetAcc", "facAccumAcc", "facDeprAcc", "faAdjAcc"]) { const el = $(id); if (el) { const cur = el.value; el.innerHTML = accountOptions(cur); } }
           const catCur = $("faCat").value;
           $("faCat").innerHTML = `<option value="">— tanpa kategori (pakai input di bawah) —</option>` + faState.categories.filter((x) => x.isActive !== false).map((x) => `<option value="${x.id}">${x.name} · ${x.assetType === "INTANGIBLE" ? "Tak berwujud" : "Berwujud"} · ${x.method} · ${x.usefulLifeMonths} bln</option>`).join("");
           if (catCur) $("faCat").value = catCur;
+          const stCatCur = $("faStCat") ? $("faStCat").value : "";
+          if ($("faStCat")) $("faStCat").innerHTML = `<option value="">— pakai umur/metode di bawah —</option>` + faState.categories.filter((x) => x.isActive !== false).map((x) => `<option value="${x.id}">${x.name}</option>`).join("");
+          if (stCatCur) $("faStCat").value = stCatCur;
+          const stItemCur = $("faStItem") ? $("faStItem").value : "";
+          if ($("faStItem")) $("faStItem").innerHTML = `<option value="">— pilih barang —</option>` + faState.items.filter((x) => x.is_active !== false).map((x) => `<option value="${x.id}">${x.code} · ${x.name}</option>`).join("");
+          if (stItemCur) $("faStItem").value = stItemCur;
+          const stWhCur = $("faStWh") ? $("faStWh").value : "";
+          if ($("faStWh")) $("faStWh").innerHTML = faState.warehouses.map((x) => `<option value="${x.id}">${x.name}</option>`).join("");
+          if (stWhCur) $("faStWh").value = stWhCur;
+          if (!$("faStDate").value) $("faStDate").value = todayStr();
           const accLabel = (aid) => { const ac = state.accounts.find((x) => x.id === aid); return ac ? `${ac.code} ${ac.name}` : "—"; };
           $("facBody").innerHTML = faState.categories.map((x) => `<tr>
             <td>${x.name}</td><td>${x.assetType === "INTANGIBLE" ? "Tak berwujud" : "Berwujud"}</td><td>${x.method}</td>
@@ -5258,10 +5289,10 @@
           if (!$("faMoveDate").value) $("faMoveDate").value = todayStr();
           if (!$("faAdjDate").value) $("faAdjDate").value = todayStr();
           $("faBody").innerHTML = faState.assets.map((x) => `<tr data-id="${x.id}">
-            <td>${x.number}</td><td>${x.name}</td><td>${x.location || "-"}</td><td>${x.acquisition_date}</td>
+            <td>${x.number}</td><td>${x.name}${x.item_code ? ` <span style="color:var(--mut)">· ${x.item_code} ${x.item_name}${x.warehouse_name ? ` @ ${x.warehouse_name}` : ""}</span>` : ""}</td><td>${x.location || "-"}</td><td>${x.acquisition_date}</td>
             <td class="num">${money(x.cost)}</td><td class="num">${money(x.accumulated_depreciation)}</td><td class="num">${money(x.book_value)}</td>
             <td class="num">${x.months_depreciated} / ${x.useful_life_months}</td><td>${x.method}</td><td>${x.status}</td>
-            <td>${x.status === "ACTIVE" ? `<button class="faVoid">Void</button>` : ""}</td></tr>`).join("");
+            <td>${x.status === "ACTIVE" ? `<button class="faVoid">Void</button>${x.item_id ? ` <button class="ghost faToStock">→ Stok</button>` : ""}` : ""}</td></tr>`).join("");
           $("depBody").innerHTML = faState.runs.map((x) => `<tr data-id="${x.id}">
             <td>${x.number}</td><td>${x.date}</td><td>${x.status}</td><td>${x.memo || ""}</td>
             <td>${x.status === "POSTED" ? `<button class="depVoid">Void</button>` : ""}</td></tr>`).join("");
@@ -5273,6 +5304,15 @@
               setMsg("faMsg", `Aset ${r2.number || ""} di-void`, "ok");
               await loadFixedAssetsTab();
             } catch (e) { setMsg("faMsg", e.message, "err"); }
+          });
+          $("faBody").querySelectorAll(".faToStock").forEach((b) => b.onclick = async () => {
+            try {
+              const body = {};
+              if ($("faStWh").value) body.warehouseId = $("faStWh").value;
+              const r2 = await api(`/fixed-assets/${b.closest("tr").dataset.id}/to-stock`, { method: "POST", body: JSON.stringify(body) });
+              setMsg("faStMsg", `Aset ${r2.number} kembali ke stok: ${r2.returnQty || ""} @ ${money(r2.returnUnitCost || 0)}`, "ok");
+              await loadFixedAssetsTab();
+            } catch (e) { setMsg("faStMsg", e.message, "err"); }
           });
           $("depBody").querySelectorAll(".depVoid").forEach((b) => b.onclick = async () => {
             try {
@@ -5370,6 +5410,21 @@
           $("faName").value = ""; $("faCost").value = ""; $("faMemo").value = ""; $("faLoc").value = "";
           await loadFixedAssetsTab();
         } catch (e) { setMsg("faMsg", e.message, "err"); }
+      };
+      $("faStSave").onclick = async () => {
+        try {
+          if (!$("faStItem").value) throw new Error("Pilih barang terlebih dahulu");
+          if (!$("faStWh").value) throw new Error("Pilih gudang terlebih dahulu");
+          const body = { itemId: $("faStItem").value, warehouseId: $("faStWh").value, qty: $("faStQty").value, acquisitionDate: $("faStDate").value };
+          if ($("faStCost").value) body.cost = $("faStCost").value;
+          if ($("faStName").value.trim()) body.name = $("faStName").value.trim();
+          if ($("faStCat").value) body.categoryId = $("faStCat").value;
+          else { body.usefulLifeMonths = Number($("faStLife").value); body.method = $("faStMethod").value; }
+          const r = await api("/fixed-assets/from-stock", { method: "POST", body: JSON.stringify(body) });
+          setMsg("faStMsg", `Aset ${r.number} dibuat dari stok ${r.item_code || ""} ${r.item_name || ""} (${money(r.cost)})`, "ok");
+          $("faStCost").value = ""; $("faStName").value = ""; $("faStQty").value = "1";
+          await loadFixedAssetsTab();
+        } catch (e) { setMsg("faStMsg", e.message, "err"); }
       };
       $("faDispSave").onclick = async () => {
         try {

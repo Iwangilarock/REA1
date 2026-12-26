@@ -14,6 +14,8 @@ import {
   createAssetCategory,
   createDepreciationRun,
   createFixedAsset,
+  createFixedAssetFromStock,
+  convertFixedAssetToStock,
   deleteAssetCategory,
   disposeFixedAsset,
   fixedAssetsSummaryReport,
@@ -61,6 +63,57 @@ export class FixedAssetsController {
     await requireModulePermission(db, ctx, "fixed-assets");
     requireWrite(ctx);
     return createFixedAsset(db, ctx, body);
+  }
+
+  @Post("fixed-assets/from-stock")
+  async createFixedAssetFromStock(
+    @Req() req: Request,
+    @Body()
+    body: {
+      itemId: string;
+      warehouseId: string;
+      qty: string | number;
+      cost?: string | number;
+      unitCost?: string | number;
+      stockAccountId?: string;
+      name?: string;
+      acquisitionDate: string;
+      salvageValue?: string | number;
+      usefulLifeMonths?: number;
+      method?: string;
+      assetAccountId?: string;
+      accumAccountId?: string;
+      deprAccountId?: string;
+      location?: string;
+      memo?: string;
+      categoryId?: string;
+    },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "fixed-assets");
+    await requireModulePermission(db, ctx, "inventory");
+    requireWrite(ctx);
+    return createFixedAssetFromStock(db, ctx, body);
+  }
+
+  @Post("fixed-assets/:id/to-stock")
+  async convertFixedAssetToStock(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body()
+    body: {
+      warehouseId?: string;
+      date?: string;
+      qty?: string | number;
+      stockAccountId?: string;
+      memo?: string;
+    },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "fixed-assets");
+    await requireModulePermission(db, ctx, "inventory");
+    requireWrite(ctx);
+    return convertFixedAssetToStock(db, ctx, id, body);
   }
 
   @Get("fixed-assets")

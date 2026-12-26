@@ -1,6 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal } from "../ledger.js";
+import {
+  deleteMovementsByRef,
+  divAmount,
+  getItemRow,
+  getStockState,
+  getWarehouseRow,
+  insertItemMovement,
+  mulAmount,
+} from "./inventory.service.js";
 
 function positive(v: unknown, label: string): bigint {
   if (v === undefined || v === null || v === "") throw new LedgerError(`${label} required`, 400);
@@ -240,19 +249,198 @@ export async function createFixedAsset(
   };
 }
 
+export async function createFixedAssetFromStock(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  body: {
+    itemId?: string;
+    warehouseId?: string;
+    qty?: string | number;
+    cost?: string | number;
+    unitCost?: string | number;
+    stockAccountId?: string;
+    name?: string;
+    acquisitionDate?: string;
+    salvageValue?: string | number;
+    usefulLifeMonths?: number;
+    method?: string;
+    assetAccountId?: string;
+    accumAccountId?: string;
+    deprAccountId?: string;
+    location?: string;
+    memo?: string;
+    categoryId?: string;
+  },
+) {
+  if (!body?.itemId) throw new LedgerError("itemId required", 400);
+  if (!body?.warehouseId) throw new LedgerError("warehouseId required", 400);
+  const qty = positive(body.qty, "qty");
+  const item = await getItemRow(db, ctx.companyId, body.itemId);
+  await getWarehouseRow(db, ctx.companyId, body.warehouseId);
+  const stock = await getStockState(db, ctx.companyId, body.itemId, body.warehouseId);
+  if (stock.qty < qty) throw new LedgerError("Insufficient stock", 400);
+
+  let cost: bigint;
+  let unitCost: bigint;
+  const hasCost = body.cost !== undefined && body.cost !== null && body.cost !== "";
+  const hasUnitCost = body.unitCost !== undefined && body.unitCost !== null && body.unitCost !== "";
+  if (hasCost) {
+    cost = positive(body.cost, "cost");
+    unitCost = divAmount(cost, qty);
+  } else {
+    unitCost = hasUnitCost ? nonNegative(body.unitCost, "unitCost") : stock.avg;
+    cost = mulAmount(qty, unitCost);
+    if (cost <= 0n) throw new LedgerError("cost must be greater than 0", 400);
+  }
+
+  const stockAccountId = await resolveAccount(db, ctx.companyId, body.stockAccountId, "1300");
+  const asset = await createFixedAsset(db, ctx, {
+    name: body.name && String(body.name).trim() ? body.name : item.name,
+    acquisitionDate: body.acquisitionDate,
+    cost: fmt(cost),
+    salvageValue: body.salvageValue,
+    usefulLifeMonths: body.usefulLifeMonths,
+    method: body.method,
+    assetAccountId: body.assetAccountId,
+    accumAccountId: body.accumAccountId,
+    deprAccountId: body.deprAccountId,
+    creditAccountId: stockAccountId,
+    location: body.location,
+    memo: body.memo,
+    categoryId: body.categoryId,
+  });
+  await db.query(
+    `UPDATE fixed_assets SET item_id = $1, warehouse_id = $2, qty = $3 WHERE id = $4 AND company_id = $5`,
+    [item.id, body.warehouseId, fmt(qty), asset.id, ctx.companyId],
+  );
+  await insertItemMovement(db, {
+    companyId: ctx.companyId,
+    itemId: item.id,
+    warehouseId: body.warehouseId,
+    type: "OUT",
+    date: asset.acquisition_date,
+    qty,
+    unitCost,
+    amount: cost,
+    refType: "fixed_asset",
+    refId: asset.id,
+    journalId: asset.journal_id,
+    memo: body.memo || `Konversi stok ke aset tetap ${asset.number}`,
+  });
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "CREATE",
+    entity: "fixed_asset_stock",
+    entityId: asset.id,
+    detail: { number: asset.number, itemId: item.id, warehouseId: body.warehouseId, qty: fmt(qty), cost: fmt(cost) },
+  });
+  return getFixedAsset(db, ctx.companyId, asset.id);
+}
+
+export async function convertFixedAssetToStock(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+  body: {
+    warehouseId?: string;
+    date?: string;
+    qty?: string | number;
+    stockAccountId?: string;
+    memo?: string;
+  },
+) {
+  const r = await db.query<{
+    id: string; number: string; status: string; item_id: string | null; warehouse_id: string | null;
+    qty: string | null; cost: string; asset_account_id: string;
+  }>(
+    `SELECT id, number, status, item_id, warehouse_id, qty, cost, asset_account_id
+       FROM fixed_assets WHERE id = $1 AND company_id = $2`,
+    [id, ctx.companyId],
+  );
+  const asset = r.rows[0];
+  if (!asset) throw new LedgerError("Fixed asset not found", 404);
+  if (asset.status !== "ACTIVE") throw new LedgerError("Fixed asset is not ACTIVE", 400);
+  const accumulated = await accumulatedFor(db, ctx.companyId, id);
+  if (accumulated > 0n) throw new LedgerError("Cannot convert depreciated asset to stock", 400);
+  if (!asset.item_id) throw new LedgerError("Fixed asset is not linked to an item", 400);
+  const warehouseId = body?.warehouseId ?? asset.warehouse_id;
+  if (!warehouseId) throw new LedgerError("warehouseId required", 400);
+  await getWarehouseRow(db, ctx.companyId, warehouseId);
+  const date = body?.date ? validDate(body.date, "date") : today();
+  const qty = body?.qty !== undefined && body?.qty !== null && body?.qty !== ""
+    ? positive(body.qty, "qty")
+    : (asset.qty ? dec(asset.qty) : 1n);
+  if (qty <= 0n) throw new LedgerError("qty required", 400);
+  const cost = dec(asset.cost);
+  const unitCost = divAmount(cost, qty);
+  const stockAccountId = await resolveAccount(db, ctx.companyId, body?.stockAccountId, "1300");
+  const journal = await postJournal(db, {
+    companyId: ctx.companyId,
+    date,
+    memo: body?.memo || `Konversi aset tetap ${asset.number} ke stok`,
+    source: "JV",
+    userId: ctx.userId,
+    lines: [
+      { accountId: stockAccountId, debit: fmt(cost) },
+      { accountId: asset.asset_account_id, credit: fmt(cost) },
+    ],
+  });
+  await insertItemMovement(db, {
+    companyId: ctx.companyId,
+    itemId: asset.item_id,
+    warehouseId,
+    type: "IN",
+    date,
+    qty,
+    unitCost,
+    amount: cost,
+    refType: "fixed_asset_return",
+    refId: asset.id,
+    journalId: journal.id,
+    memo: body?.memo || `Konversi aset tetap ${asset.number} ke stok`,
+  });
+  await db.query(
+    `UPDATE fixed_assets
+        SET status = 'DISPOSED', disposal_date = $1, disposal_proceeds = $2, disposal_gain_loss = '0'
+      WHERE id = $3 AND company_id = $4`,
+    [date, fmt(cost), asset.id, ctx.companyId],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "CONVERT",
+    entity: "fixed_asset_stock",
+    entityId: asset.id,
+    detail: { number: asset.number, itemId: asset.item_id, warehouseId, qty: fmt(qty), cost: fmt(cost), journal: journal.number },
+  });
+  const updated = await getFixedAsset(db, ctx.companyId, id);
+  return {
+    ...updated,
+    returnWarehouseId: warehouseId,
+    returnQty: fmt(qty),
+    returnUnitCost: fmt(unitCost),
+    journalNumber: journal.number,
+  };
+}
+
 export async function listFixedAssets(db: Queryable, companyId: string) {
   const r = await db.query<Record<string, unknown> & { id: string; cost: string; accumulated_depreciation: string }>(
     `SELECT fa.id, fa.number, fa.name, fa.acquisition_date, fa.cost, fa.salvage_value,
             fa.useful_life_months, fa.method, fa.asset_account_id, fa.accum_account_id,
             fa.depr_account_id, fa.journal_id, fa.status, fa.months_depreciated,
             fa.disposal_date, fa.disposal_proceeds, fa.disposal_gain_loss, fa.memo, fa.location, fa.created_at,
-            fa.category_id, ac.name AS category_name, ac.asset_type AS category_type,
+            fa.category_id, fa.item_id, fa.warehouse_id, fa.qty,
+            ac.name AS category_name, ac.asset_type AS category_type,
+            i.code AS item_code, i.name AS item_name, w.name AS warehouse_name,
             COALESCE((SELECT SUM(l.amount) FROM depreciation_run_lines l
                         JOIN depreciation_runs dr ON dr.id = l.run_id
                        WHERE l.asset_id = fa.id AND l.company_id = fa.company_id
                          AND dr.status = 'POSTED'), 0) AS accumulated_depreciation
        FROM fixed_assets fa
        LEFT JOIN asset_categories ac ON ac.id = fa.category_id
+       LEFT JOIN items i ON i.id = fa.item_id
+       LEFT JOIN warehouses w ON w.id = fa.warehouse_id
       WHERE fa.company_id = $1 ORDER BY fa.number DESC`,
     [companyId],
   );
@@ -274,13 +462,17 @@ export async function getFixedAsset(db: Queryable, companyId: string, id: string
             fa.useful_life_months, fa.method, fa.asset_account_id, fa.accum_account_id,
             fa.depr_account_id, fa.journal_id, fa.status, fa.months_depreciated,
             fa.disposal_date, fa.disposal_proceeds, fa.disposal_gain_loss, fa.memo, fa.location, fa.created_at,
-            fa.category_id, ac.name AS category_name, ac.asset_type AS category_type,
+            fa.category_id, fa.item_id, fa.warehouse_id, fa.qty,
+            ac.name AS category_name, ac.asset_type AS category_type,
+            i.code AS item_code, i.name AS item_name, w.name AS warehouse_name,
             COALESCE((SELECT SUM(l.amount) FROM depreciation_run_lines l
                         JOIN depreciation_runs dr ON dr.id = l.run_id
                        WHERE l.asset_id = fa.id AND l.company_id = fa.company_id
                          AND dr.status = 'POSTED'), 0) AS accumulated_depreciation
        FROM fixed_assets fa
        LEFT JOIN asset_categories ac ON ac.id = fa.category_id
+       LEFT JOIN items i ON i.id = fa.item_id
+       LEFT JOIN warehouses w ON w.id = fa.warehouse_id
       WHERE fa.id = $1 AND fa.company_id = $2`,
     [id, companyId],
   );
@@ -616,6 +808,7 @@ export async function voidFixedAsset(
   await db.query(`UPDATE fixed_assets SET status = 'VOID' WHERE id = $1 AND company_id = $2`, [
     id, ctx.companyId,
   ]);
+  await deleteMovementsByRef(db, ctx.companyId, "fixed_asset", id);
   await audit(db, {
     companyId: ctx.companyId,
     userId: ctx.userId,
