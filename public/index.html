@@ -549,6 +549,22 @@
             <tbody id="scBody"></tbody>
           </table>
 
+          <h3 style="font-size:14px;color:var(--mut)">Penyesuaian Harga/Diskon</h3>
+          <div class="row" style="margin-bottom:8px">
+            <input id="paDate" type="date" />
+            <select id="paCategory"><option value="">— pilih kategori —</option></select>
+            <select id="paItem"><option value="">— pilih barang —</option></select>
+            <input id="paPrice" type="number" step="0.01" placeholder="Harga jual baru" style="width:140px" />
+            <input id="paDiscount" type="number" step="0.01" placeholder="Diskon %" style="width:100px" />
+            <input id="paMemo" placeholder="Keterangan" />
+            <button id="paCreate">Simpan Penyesuaian</button>
+          </div>
+          <p id="paMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Nomor</th><th>Tanggal</th><th>Kategori</th><th>Barang</th><th class="num">Harga Baru</th><th class="num">Diskon %</th><th>Memo</th><th></th></tr></thead>
+            <tbody id="paBody"></tbody>
+          </table>
+
           <h3 style="font-size:14px;color:var(--mut)">Target Penjualan</h3>
           <div class="row" style="margin-bottom:8px">
             <input id="stFrom" type="date" />
@@ -4319,7 +4335,60 @@
             await loadSalesRemaining();
           } catch (e) { setMsg("stMsg", e.message, "err"); }
         });
+        await loadPriceAdjustments(catList);
       }
+
+      async function loadPriceAdjustments(catList) {
+        if (!catList) catList = (await api("/sales-categories")).data || [];
+        if (!extrasState.items.length) extrasState.items = (await api("/items")).data || [];
+        const pas = (await api("/price-adjustments")).data || [];
+        $("paCategory").innerHTML = `<option value="">— pilih kategori —</option>` +
+          catList.map((c) => `<option value="${c.id}">${c.code} · ${c.name}</option>`).join("");
+        $("paItem").innerHTML = `<option value="">— pilih barang —</option>` +
+          extrasState.items.map((i) => `<option value="${i.id}">${i.code} · ${i.name}</option>`).join("");
+        if (!$("paDate").value) $("paDate").value = todayStr();
+        const rows = [];
+        for (const pa of pas) {
+          for (let idx = 0; idx < pa.lines.length; idx++) {
+            const l = pa.lines[idx];
+            rows.push(`<tr><td>${idx === 0 ? pa.number : ""}</td><td>${idx === 0 ? pa.date : ""}</td>
+              <td>${idx === 0 ? (pa.salesCategoryName || "") : ""}</td>
+              <td>${l.itemCode} · ${l.itemName}</td><td class="num">${l.newPrice === null ? "-" : money(l.newPrice)}</td>
+              <td class="num">${l.discountPercent}</td><td>${idx === 0 ? (pa.memo || "") : ""}</td>
+              <td>${idx === 0 ? `<button class="ghost" data-del-pa="${pa.id}">Hapus</button>` : ""}</td></tr>`);
+          }
+        }
+        $("paBody").innerHTML = rows.join("");
+        $("paBody").querySelectorAll("[data-del-pa]").forEach((b) => b.onclick = async () => {
+          if (!confirm("Hapus penyesuaian harga/diskon ini?")) return;
+          try {
+            await api("/price-adjustments/" + b.dataset.delPa, { method: "DELETE" });
+            setMsg("paMsg", "Penyesuaian dihapus", "ok");
+            await loadSalesRemaining();
+          } catch (e) { setMsg("paMsg", e.message, "err"); }
+        });
+      }
+
+      $("paCreate").onclick = async () => {
+        try {
+          await api("/price-adjustments", {
+            method: "POST",
+            body: JSON.stringify({
+              date: $("paDate").value,
+              salesCategoryId: $("paCategory").value,
+              memo: $("paMemo").value,
+              lines: [{
+                itemId: $("paItem").value,
+                newPrice: $("paPrice").value === "" ? undefined : $("paPrice").value,
+                discountPercent: $("paDiscount").value === "" ? undefined : $("paDiscount").value,
+              }],
+            }),
+          });
+          setMsg("paMsg", "Penyesuaian disimpan", "ok");
+          ["paPrice", "paDiscount", "paMemo"].forEach((id) => $(id).value = "");
+          await loadSalesRemaining();
+        } catch (e) { setMsg("paMsg", e.message, "err"); }
+      };
 
       $("chkCreate").onclick = async () => {
         try {

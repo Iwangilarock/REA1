@@ -22,6 +22,14 @@ import {
   updateSalesTarget,
   voidGiftVoucher,
 } from "./sales-remaining.service.js";
+import {
+  createPriceAdjustment,
+  deletePriceAdjustment,
+  effectivePriceAdjustment,
+  getPriceAdjustment,
+  listPriceAdjustments,
+  type PriceAdjustmentInput,
+} from "./price-adjustment.service.js";
 
 async function ctxOf(req: Request) {
   const db = await getDb();
@@ -174,5 +182,47 @@ export class SalesRemainingController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "sales");
     return salesByCategory(db, ctx.companyId, query ?? {});
+  }
+
+  // -------------------------------------------------- Price adjustments (F70)
+
+  @Get("price-adjustments")
+  async listPriceAdjustments(@Req() req: Request) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
+    return listPriceAdjustments(db, ctx.companyId);
+  }
+
+  @Get("price-adjustments/effective")
+  async effectivePriceAdjustment(
+    @Req() req: Request,
+    @Query() query: { salesCategoryId?: string; itemId?: string },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
+    return effectivePriceAdjustment(db, ctx.companyId, query?.salesCategoryId ?? "", query?.itemId ?? "");
+  }
+
+  @Get("price-adjustments/:id")
+  async getPriceAdjustment(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
+    return getPriceAdjustment(db, ctx.companyId, id);
+  }
+
+  @Post("price-adjustments")
+  async createPriceAdjustment(@Req() req: Request, @Body() body: PriceAdjustmentInput) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
+    requireWrite(ctx);
+    return createPriceAdjustment(db, ctx, body ?? {});
+  }
+
+  @Delete("price-adjustments/:id")
+  async deletePriceAdjustment(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
+    requireWrite(ctx);
+    return deletePriceAdjustment(db, ctx, id);
   }
 }

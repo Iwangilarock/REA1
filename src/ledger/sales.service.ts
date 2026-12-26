@@ -18,6 +18,7 @@ import { resolveContact } from "./master-data.service.js";
 import { normalizeFob, resolveDeliveryTerm } from "./shipping.service.js";
 import { resolveSalesperson } from "./sales-advanced.service.js";
 import { getModulePreferenceValues } from "./module-preferences.service.js";
+import { applyPriceAdjustments } from "./price-adjustment.service.js";
 
 const SCALE = 10000n;
 
@@ -74,7 +75,7 @@ async function reverseJournalLines(
 export interface SalesLineInput {
   description: string;
   qty: string | number;
-  unitPrice: string | number;
+  unitPrice?: string | number;
   itemId?: string;
   discount?: string | number;
 }
@@ -769,13 +770,6 @@ export async function createSalesInvoice(
   const deliveryTerm = await resolveDeliveryTerm(db, ctx.companyId, body.deliveryTermId);
   const fob = normalizeFob(body.fob);
   const salesperson = await resolveSalesperson(db, ctx.companyId, body.salespersonId);
-  const lines = normalizeLines(body.lines);
-  for (const l of lines) l.itemId = await resolveItemId(db, ctx.companyId, l.itemId);
-  const linesTotal = lines.reduce((acc, l) => acc + l.amount, 0n);
-  const discountAmount = normalizeHeaderDiscount(body.discountAmount, linesTotal);
-  const discountTiers = normalizeDiscountTiers(body.discountTiers);
-  const tiered = applyDiscountTiers(linesTotal - discountAmount, discountTiers);
-  const discountTotal = discountAmount + tiered.discount;
 
   let salesCategoryId: string | null = null;
   if (body.salesCategoryId) {
@@ -786,6 +780,19 @@ export async function createSalesInvoice(
     if (!cat.rows.length) throw new LedgerError("Sales category not found", 404);
     salesCategoryId = body.salesCategoryId;
   }
+
+  // F70: bila faktur memakai kategori penjualan, isi harga/diskon baris yang belum diisi
+  // dari Penyesuaian Harga/Diskon aktif kategori tsb (harga eksplisit tidak ditimpa).
+  const rawLines: SalesLineInput[] = Array.isArray(body.lines) ? body.lines.map((l) => ({ ...l })) : [];
+  if (salesCategoryId) await applyPriceAdjustments(db, ctx.companyId, salesCategoryId, rawLines);
+
+  const lines = normalizeLines(rawLines);
+  for (const l of lines) l.itemId = await resolveItemId(db, ctx.companyId, l.itemId);
+  const linesTotal = lines.reduce((acc, l) => acc + l.amount, 0n);
+  const discountAmount = normalizeHeaderDiscount(body.discountAmount, linesTotal);
+  const discountTiers = normalizeDiscountTiers(body.discountTiers);
+  const tiered = applyDiscountTiers(linesTotal - discountAmount, discountTiers);
+  const discountTotal = discountAmount + tiered.discount;
 
   const voucherCodes = [...new Set([
     ...(Array.isArray(body.giftVoucherCodes) ? body.giftVoucherCodes : []),
