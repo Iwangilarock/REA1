@@ -1982,6 +1982,51 @@
           <table><thead><tr><th>No</th><th>No Bukti Potong</th><th>Tanggal</th><th>Jenis PPh</th><th>Kode Objek</th><th>Jenis Penghasilan</th><th>Jenis Identitas</th><th>NPWP/NIK</th><th>Nama Penerima</th><th class="num">Bruto</th><th class="num">DPP</th><th class="num">PPh</th></tr></thead><tbody id="spt1721IIBody"></tbody></table>
           <p id="spt1721IIISummary" style="margin-top:8px"></p>
           <table><thead><tr><th>No</th><th>No Bukti Potong</th><th>Tanggal</th><th>Kode Objek</th><th>Jenis Penghasilan</th><th>Jenis Identitas</th><th>NPWP/NIK</th><th>Nama Penerima</th><th class="num">Bruto</th><th class="num">Tarif %</th><th class="num">PPh</th></tr></thead><tbody id="spt1721IIIBody"></tbody></table>
+          <p id="spt1721IVSummary" style="margin-top:8px"></p>
+          <table><thead><tr><th>No</th><th>No SSP/PBK</th><th>Jenis Bukti</th><th>NTPN</th><th>Tanggal</th><th>Masa</th><th>Jenis Pajak</th><th class="num">Jumlah Bayar</th><th>Bank</th><th>No Jurnal</th></tr></thead><tbody id="spt1721IVBody"></tbody></table>
+          <div class="row" style="margin-bottom:8px;margin-top:6px">
+            <button id="spt1721IVCsv" class="ghost">CSV Lampiran IV (1721-IV)</button>
+          </div>
+
+          <h4 style="font-size:13px;color:var(--mut);margin-top:14px">Setoran Pajak (SSP / PBK)</h4>
+          <div class="row" style="margin-bottom:8px">
+            <label>Tanggal<input id="tpayDate" type="date" /></label>
+            <label>Jenis Pajak<select id="tpayKind">
+              <option value="PPH_21">PPh 21</option>
+              <option value="PPH_26">PPh 26</option>
+              <option value="PPH_23">PPh 23</option>
+              <option value="PPH_FINAL">PPh Final</option>
+              <option value="PPN">PPN</option>
+              <option value="PPH_15">PPh 15</option>
+              <option value="PPH_22">PPh 22</option>
+              <option value="PPH_24">PPh 24</option>
+              <option value="PPH_4_2">PPh 4 ayat 2</option>
+            </select></label>
+            <label>Masa (YYYY-MM)<input id="tpayPeriod" placeholder="2026-01" /></label>
+            <label>Bukti<select id="tpayType">
+              <option value="SSP">SSP</option>
+              <option value="PBK">PBK</option>
+              <option value="OTHER">Lainnya</option>
+            </select></label>
+            <label>Jumlah<input id="tpayAmount" type="number" step="1" /></label>
+            <label>NTPN<input id="tpayNtpn" maxlength="30" /></label>
+            <label>No. SSP/Ref<input id="tpayRef" maxlength="60" /></label>
+            <label>Bank<select id="tpayBank"></select></label>
+            <label>Catatan<input id="tpayMemo" maxlength="300" /></label>
+            <button id="tpayCreate">Catat Setoran</button>
+          </div>
+          <p id="tpayMsg" class="msg"></p>
+          <div class="row" style="margin-bottom:8px">
+            <label>Filter Masa (YYYY-MM)<input id="tpayFilterPeriod" placeholder="2026-01" /></label>
+            <label>Filter Status<select id="tpayFilterStatus">
+              <option value="">Semua</option>
+              <option value="POSTED">POSTED</option>
+              <option value="VOID">VOID</option>
+            </select></label>
+            <button id="tpayLoad">Tampilkan Setoran</button>
+          </div>
+          <p id="tpaySummary"></p>
+          <table><thead><tr><th>No SSP</th><th>Tanggal</th><th>Jenis Pajak</th><th>Masa</th><th>Bukti</th><th class="num">Jumlah</th><th>NTPN</th><th>Bank</th><th>No Jurnal</th><th>Status</th><th></th></tr></thead><tbody id="tpayBody"></tbody></table>
 
           <h4 style="font-size:13px;color:var(--mut);margin-top:14px">SPT Masa PPh Unifikasi / e-Bupot Unifikasi</h4>
           <div class="row" style="margin-bottom:8px">
@@ -5929,7 +5974,10 @@
           $("pfBank").innerHTML = bankOptions($("pfBank").value, true);
           $("p21Bank").innerHTML = bankOptions($("p21Bank").value, true);
           $("elBank").innerHTML = bankOptions($("elBank").value, true);
+          $("tpayBank").innerHTML = bankOptions($("tpayBank").value, true);
         } catch (e) { setMsg("prMsg", e.message, "err"); }
+        if (!$("tpayDate").value) $("tpayDate").value = today;
+        if (!$("tpayPeriod").value) $("tpayPeriod").value = today.slice(0, 7);
         if (!$("p23Date").value) $("p23Date").value = today;
         if (!$("p21Date").value) $("p21Date").value = today;
         if (!$("p21Month").value) $("p21Month").value = today.slice(0, 7);
@@ -6052,6 +6100,25 @@
           });
         } catch (e) { setMsg("prMsg", e.message, "err"); }
         await loadEmployeeLoans();
+        await loadTaxPayments();
+      }
+
+      async function loadTaxPayments() {
+        try {
+          const q = new URLSearchParams();
+          if ($("tpayFilterPeriod").value) q.set("period", $("tpayFilterPeriod").value);
+          if ($("tpayFilterStatus").value) q.set("status", $("tpayFilterStatus").value);
+          const r = await api(`/tax-payments${q.toString() ? `?${q}` : ""}`);
+          const rows = r.data || [];
+          $("tpaySummary").innerHTML = `Setoran <b>${rows.length}</b> · Total (POSTED) <b>${money(r.total.amount)}</b>`;
+          $("tpayBody").innerHTML = rows.map((x) => `<tr><td>${x.number}</td><td>${x.date}</td><td>${x.taxKindLabel}</td><td>${x.period}</td>
+            <td>${x.paymentTypeLabel}</td><td class="num">${money(x.amount)}</td><td>${x.ntpn || "-"}</td><td>${x.bankAccount || ""}</td><td>${x.journalNumber || ""}</td><td>${x.status}</td>
+            <td>${x.status === "POSTED" ? `<button class="ghost tpayVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
+          $("tpayBody").querySelectorAll(".tpayVoid").forEach((b) => b.onclick = async () => {
+            try { await api(`/tax-payments/${b.dataset.id}/void`, { method: "POST", body: "{}" }); setMsg("tpayMsg", "Setoran pajak di-void", "ok"); await loadTaxTab(); }
+            catch (e2) { setMsg("tpayMsg", e2.message, "err"); }
+          });
+        } catch (e) { setMsg("tpayMsg", e.message, "err"); }
       }
       async function loadEmployeeLoans() {
         try {
@@ -6736,6 +6803,9 @@
           const liii = r.lampiranIII;
           $("spt1721IIISummary").innerHTML = `Lampiran III (1721-III, final) · Baris <b>${liii.totals.count}</b> · Bruto <b>${money(liii.totals.grossAmount)}</b> · PPh 21 final <b>${money(liii.totals.pphAmount)}</b>`;
           $("spt1721IIIBody").innerHTML = (liii.rows || []).map((x) => `<tr><td>${x.no}</td><td>${x.number}</td><td>${x.date}</td><td>${x.objectCode}</td><td>${x.objectName}</td><td>${x.identityType || ""}</td><td>${x.identityType === "NIK" ? x.nik : (x.npwp || x.tin || "")}</td><td>${x.name}</td><td class="num">${money(x.grossAmount)}</td><td class="num">${x.rate}</td><td class="num">${money(x.pphAmount)}</td></tr>`).join("");
+          const liv = r.lampiranIV;
+          $("spt1721IVSummary").innerHTML = `Lampiran IV (1721-IV, setoran PPh 21/26) · Baris <b>${liv.totals.count}</b> · PPh 21 <b>${money(liv.totals.pph21)}</b> · PPh 26 <b>${money(liv.totals.pph26)}</b> · Jumlah <b>${money(liv.totals.amount)}</b>`;
+          $("spt1721IVBody").innerHTML = (liv.rows || []).map((x) => `<tr><td>${x.no}</td><td>${x.number}</td><td>${x.paymentType}</td><td>${x.ntpn || "-"}</td><td>${x.date}</td><td>${x.period}</td><td>${x.taxKindLabel}</td><td class="num">${money(x.amount)}</td><td>${x.bankAccount || ""}</td><td>${x.journalNumber || ""}</td></tr>`).join("");
           setMsg("spt1721Msg", `SPT Masa 1721 ${r.month} dimuat`, "ok");
         } catch (e) { setMsg("spt1721Msg", e.message, "err"); }
       };
@@ -6743,6 +6813,22 @@
       $("spt1721ICsv").onclick = () => { const m = $("spt1721Month").value; downloadAuthed(`/reports/spt-1721-i.csv${m ? `?month=${encodeURIComponent(m)}` : ""}`, "spt1721Msg"); };
       $("spt1721IICsv").onclick = () => { const m = $("spt1721Month").value; downloadAuthed(`/reports/spt-1721-ii.csv${m ? `?month=${encodeURIComponent(m)}` : ""}`, "spt1721Msg"); };
       $("spt1721IIICsv").onclick = () => { const m = $("spt1721Month").value; downloadAuthed(`/reports/spt-1721-iii.csv${m ? `?month=${encodeURIComponent(m)}` : ""}`, "spt1721Msg"); };
+      $("spt1721IVCsv").onclick = () => { const m = $("spt1721Month").value; downloadAuthed(`/reports/spt-1721-iv.csv${m ? `?month=${encodeURIComponent(m)}` : ""}`, "spt1721Msg"); };
+      $("tpayCreate").onclick = async () => {
+        try {
+          const body = {
+            date: $("tpayDate").value, taxKind: $("tpayKind").value, period: $("tpayPeriod").value,
+            paymentType: $("tpayType").value, amount: $("tpayAmount").value,
+            ntpn: $("tpayNtpn").value, reference: $("tpayRef").value,
+            bankAccountId: $("tpayBank").value, memo: $("tpayMemo").value,
+          };
+          const r = await api("/tax-payments", { method: "POST", body: JSON.stringify(body) });
+          setMsg("tpayMsg", `${r.number} tersimpan · ${r.taxKindLabel} ${money(r.amount)}${r.ntpn ? ` · NTPN ${r.ntpn}` : ""}`, "ok");
+          $("tpayAmount").value = ""; $("tpayNtpn").value = ""; $("tpayRef").value = ""; $("tpayMemo").value = "";
+          await loadTaxTab();
+        } catch (e) { setMsg("tpayMsg", e.message, "err"); }
+      };
+      $("tpayLoad").onclick = () => loadTaxPayments();
       $("unLoad").onclick = async () => {
         try {
           const m = $("unMonth").value;

@@ -86,7 +86,14 @@ import {
   spt1721LampiranICsv,
   spt1721LampiranIICsv,
   spt1721LampiranIIICsv,
+  spt1721LampiranIVCsv,
 } from "./spt1721.service.js";
+import {
+  createTaxPayment,
+  getTaxPayment,
+  listTaxPayments,
+  voidTaxPayment,
+} from "./tax-payments.service.js";
 import {
   buildCoretaxXml,
   generateCoretaxExport,
@@ -385,6 +392,68 @@ export class TaxController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
     const table = await spt1721LampiranIIICsv(db, ctx.companyId, month || "");
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  // ---- Setoran pajak (Formulir 1721-IV) ----
+
+  @Get("tax-payments")
+  async taxPayments(
+    @Req() req: Request,
+    @Query("period") period?: string,
+    @Query("kind") kind?: string,
+    @Query("status") status?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return listTaxPayments(db, ctx.companyId, { period, kind, status });
+  }
+
+  @Get("tax-payments/:id")
+  async taxPayment(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return getTaxPayment(db, ctx.companyId, id);
+  }
+
+  @Post("tax-payments")
+  async createTaxPaymentRoute(
+    @Req() req: Request,
+    @Body()
+    body: {
+      date?: string;
+      taxKind?: string;
+      period?: string;
+      paymentType?: string;
+      amount?: string | number;
+      ntpn?: string;
+      reference?: string;
+      bankAccountId?: string;
+      memo?: string;
+    },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    return createTaxPayment(db, ctx, body);
+  }
+
+  @Post("tax-payments/:id/void")
+  @HttpCode(200)
+  async voidTaxPaymentRoute(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    return voidTaxPayment(db, ctx, id);
+  }
+
+  @Get("reports/spt-1721-iv.csv")
+  async spt1721LampiranIVCsvReport(@Req() req: Request, @Res() res: Response, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await spt1721LampiranIVCsv(db, ctx.companyId, month || "");
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));

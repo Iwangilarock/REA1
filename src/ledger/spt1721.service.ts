@@ -14,6 +14,7 @@ import {
   type CompanySigner,
   type Form1721ViRow,
 } from "./epph2126.service.js";
+import { TAX_PAYMENT_1721IV_HEADER, taxPayments1721iv } from "./tax-payments.service.js";
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -115,7 +116,8 @@ export interface Spt1721Induk {
     jumlahHarusDibayar: string;
     telahDisetor: string;
     kurangBayar: string;
-    status: "NIHIL" | "KURANG_BAYAR";
+    lebihBayar: string;
+    status: "NIHIL" | "KURANG_BAYAR" | "LEBIH_BAYAR";
   };
 }
 
@@ -136,6 +138,7 @@ export interface Spt1721Report {
     rows: Spt1721LampiranIIIRow[];
     totals: { count: number; grossAmount: string; pphAmount: string };
   };
+  lampiranIV: Awaited<ReturnType<typeof taxPayments1721iv>>;
   warnings: string[];
 }
 
@@ -293,18 +296,23 @@ export async function spt1721(db: Queryable, companyId: string, month: string): 
   const vi = await form1721vi(db, companyId, month);
   const li = await lampiranI(db, companyId, month);
   const liii = await lampiranIII(db, companyId, month);
+  const liv = await taxPayments1721iv(db, companyId, month);
 
   const pph21Tetap = li.totals.pph21;
   const pph21TidakFinal = fmt(vi.rows.filter((r) => r.taxKind === "PPh 21").reduce((acc, r) => acc + dec(r.pphAmount), 0n));
   const pph26 = fmt(vi.rows.filter((r) => r.taxKind === "PPh 26").reduce((acc, r) => acc + dec(r.pphAmount), 0n));
 
   const jumlahDipotong = fmt(dec(pph21Tetap) + dec(pph21TidakFinal) + dec(pph26));
-  // Formulir 1721-IV (daftar SSP/bukti pemindahbukuan) belum ada di Aplikasi → 0
+  // Baris 5 = PPh 21/26 yang dibayar sendiri (kategori terpisah, belum dipakai);
+  // baris 7 = total setoran SSP/PBK dari Formulir 1721-IV untuk masa pajak ini.
   const dibayarSendiri = fmt(0n);
-  const telahDisetor = fmt(0n);
+  const telahDisetor = liv.totals.amount;
   const jumlahHarusDibayar = fmt(dec(jumlahDipotong) + dec(dibayarSendiri));
-  const kurangBayar = fmt(dec(jumlahHarusDibayar) > dec(telahDisetor) ? dec(jumlahHarusDibayar) - dec(telahDisetor) : 0n);
-  const status: "NIHIL" | "KURANG_BAYAR" = dec(kurangBayar) > 0n ? "KURANG_BAYAR" : "NIHIL";
+  const selisih = dec(jumlahHarusDibayar) - dec(telahDisetor);
+  const kurangBayar = fmt(selisih > 0n ? selisih : 0n);
+  const lebihBayar = fmt(selisih < 0n ? -selisih : 0n);
+  const status: "NIHIL" | "KURANG_BAYAR" | "LEBIH_BAYAR" =
+    selisih > 0n ? "KURANG_BAYAR" : selisih < 0n ? "LEBIH_BAYAR" : "NIHIL";
 
   const items: Spt1721IndukItem[] = [
     {
@@ -335,7 +343,7 @@ export async function spt1721(db: Queryable, companyId: string, month: string): 
       no: "5",
       label: "PPh Pasal 21 dan/atau PPh Pasal 26 yang dibayar sendiri (Formulir 1721-IV)",
       amount: dibayarSendiri,
-      note: "Formulir 1721-IV belum tersedia",
+      note: "Diisi melalui Formulir 1721-IV (0 bila tidak ada)",
     },
     {
       no: "6",
@@ -347,13 +355,13 @@ export async function spt1721(db: Queryable, companyId: string, month: string): 
       no: "7",
       label: "PPh Pasal 21 dan/atau PPh Pasal 26 yang telah disetor",
       amount: telahDisetor,
-      note: "Formulir 1721-IV belum tersedia",
+      note: `${liv.totals.count} bukti setoran (Formulir 1721-IV)`,
     },
     {
       no: "8",
       label: "PPh Pasal 21 dan/atau PPh Pasal 26 yang kurang dibayar (6-7)",
       amount: kurangBayar,
-      note: status === "NIHIL" ? "NIHIL" : "KURANG BAYAR",
+      note: status === "NIHIL" ? "NIHIL" : status === "KURANG_BAYAR" ? "KURANG BAYAR" : `LEBIH BAYAR ${rupiah(lebihBayar)}`,
     },
   ];
 
@@ -374,6 +382,7 @@ export async function spt1721(db: Queryable, companyId: string, month: string): 
         jumlahHarusDibayar,
         telahDisetor,
         kurangBayar,
+        lebihBayar,
         status,
       },
     },
@@ -390,6 +399,7 @@ export async function spt1721(db: Queryable, companyId: string, month: string): 
       },
     },
     lampiranIII: liii,
+    lampiranIV: liv,
     warnings,
   };
 }
@@ -397,7 +407,7 @@ export async function spt1721(db: Queryable, companyId: string, month: string): 
 export async function spt1721IndukCsv(db: Queryable, companyId: string, month: string) {
   const rep = await spt1721(db, companyId, month);
   const rows: string[][] = rep.induk.items.map((it) => [it.no, it.label, rupiah(it.amount), it.note]);
-  rows.push(["", "Status SPT", "", rep.induk.totals.status === "NIHIL" ? "NIHIL" : "KURANG BAYAR"]);
+  rows.push(["", "Status SPT", "", rep.induk.totals.status === "NIHIL" ? "NIHIL" : rep.induk.totals.status === "KURANG_BAYAR" ? "KURANG BAYAR" : `LEBIH BAYAR ${rupiah(rep.induk.totals.lebihBayar)}`]);
   rows.push(["", "PPh Pasal 21 yang bersifat final (Formulir 1721-III)", rupiah(rep.induk.totals.pph21Final), "tidak dijumlahkan ke baris 1-8"]);
   return { filename: `form-1721-induk-${rep.month}.csv`, header: SPT1721_INDUK_HEADER, rows };
 }
@@ -467,4 +477,35 @@ export async function spt1721LampiranIIICsv(db: Queryable, companyId: string, mo
       rupiah(r.pphAmount),
     ]),
   };
+}
+
+export async function spt1721LampiranIVCsv(db: Queryable, companyId: string, month: string) {
+  const rep = await spt1721(db, companyId, month);
+  const rows: string[][] = rep.lampiranIV.rows.map((r) => [
+    String(r.no),
+    r.number,
+    r.paymentType,
+    r.ntpn,
+    ddmmyyyy(r.date),
+    r.period,
+    r.taxKindLabel,
+    rupiah(r.amount),
+    r.bankAccount,
+    r.journalNumber,
+    r.memo,
+  ]);
+  rows.push([
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "Jumlah",
+    rupiah(rep.lampiranIV.totals.amount),
+    "",
+    "",
+    `${rep.lampiranIV.totals.count} bukti setoran`,
+  ]);
+  return { filename: `form-1721-iv-${rep.month}.csv`, header: TAX_PAYMENT_1721IV_HEADER, rows };
 }
