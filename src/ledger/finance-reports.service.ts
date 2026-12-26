@@ -1845,6 +1845,1140 @@ export async function incomeStatementBudgetCsv(db: Queryable, companyId: string,
   };
 }
 
+// ------------------------------------------------------------ F75: Piutang & Utang lanjutan
+
+type ArApSide = "RECEIVABLE" | "PAYABLE";
+type SalesPurchaseSide = "SALES" | "PURCHASE";
+
+function daysDiff(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
+}
+
+function div2(num: bigint, den: bigint): string {
+  if (den === 0n) return "0.00";
+  const neg = (num < 0n) !== (den < 0n);
+  const a = num < 0n ? -num : num;
+  const b = den < 0n ? -den : den;
+  const scaled = (a * 100n + b / 2n) / b;
+  return `${neg ? "-" : ""}${scaled / 100n}.${(scaled % 100n).toString().padStart(2, "0")}`;
+}
+
+function parseArApSide(raw: string | undefined, def: ArApSide): ArApSide {
+  const v = (raw ?? "").trim().toUpperCase();
+  if (!v) return def;
+  if (v === "RECEIVABLE" || v === "PIUTANG") return "RECEIVABLE";
+  if (v === "PAYABLE" || v === "UTANG") return "PAYABLE";
+  throw new LedgerError("Invalid kind (RECEIVABLE|PAYABLE)", 400);
+}
+
+function parseSalesPurchaseSide(raw: string | undefined, def: SalesPurchaseSide): SalesPurchaseSide {
+  const v = (raw ?? "").trim().toUpperCase();
+  if (!v) return def;
+  if (v === "SALES" || v === "RECEIPT" || v === "PENJUALAN") return "SALES";
+  if (v === "PURCHASE" || v === "PAYMENT" || v === "PEMBELIAN") return "PURCHASE";
+  throw new LedgerError("Invalid kind (SALES|PURCHASE)", 400);
+}
+
+function monthKeysBetween(from: string, to: string): string[] {
+  const keys: string[] = [];
+  let key = from.slice(0, 7);
+  const end = to.slice(0, 7);
+  while (key <= end) {
+    keys.push(key);
+    key = addMonthKey(key, 1);
+  }
+  return keys;
+}
+
+type UnpaidRow = {
+  id: string;
+  number: string;
+  party: string;
+  date: string;
+  due_date: string | null;
+  total: string;
+  tax_amount: string;
+  withholding_amount: string;
+  paid: string;
+  returned: string;
+  applied: string;
+};
+
+export interface UnpaidInvoice {
+  id: string;
+  number: string;
+  date: string;
+  dueDate: string;
+  amount: string;
+  paid: string;
+  returned: string;
+  applied: string;
+  outstanding: string;
+  daysOverdue: number;
+  overdue: boolean;
+}
+
+export async function unpaidInvoices(
+  db: Queryable,
+  companyId: string,
+  kindRaw?: string,
+  asOfRaw?: string,
+) {
+  const kind = parseArApSide(kindRaw, "RECEIVABLE");
+  const asOf = requireDate(asOfRaw, "asOf");
+  const res =
+    kind === "RECEIVABLE"
+      ? await db.query<UnpaidRow>(
+          `SELECT si.id, si.number, si.customer_name AS party, si.date::text AS date,
+                  si.due_date::text AS due_date, si.total, si.tax_amount, si.withholding_amount,
+                  COALESCE((SELECT SUM(CASE WHEN sr.currency_code = 'IDR' AND sr.base_amount = 0 AND sr.base_withholding = 0
+                                               THEN sr.amount ELSE sr.base_amount + sr.base_withholding END)
+                              FROM sales_receipts sr
+                             WHERE sr.company_id = si.company_id AND sr.invoice_id = si.id
+                               AND sr.status = 'POSTED'), 0) AS paid,
+                  COALESCE((SELECT SUM(srt.total + srt.tax_amount)
+                              FROM sales_returns srt
+                             WHERE srt.company_id = si.company_id AND srt.invoice_id = si.id
+                               AND srt.status = 'POSTED'), 0) AS returned,
+                  COALESCE((SELECT SUM(a.amount)
+                              FROM down_payment_applications a
+                             WHERE a.company_id = si.company_id AND a.invoice_id = si.id
+                               AND a.kind = 'SALES' AND a.status = 'POSTED'), 0) AS applied
+             FROM sales_invoices si
+            WHERE si.company_id = $1 AND si.status IN ('POSTED','PAID') AND si.date <= $2
+            ORDER BY si.date, si.number`,
+          [companyId, asOf],
+        )
+      : await db.query<UnpaidRow>(
+          `SELECT pi.id, pi.number, pi.supplier_name AS party, pi.date::text AS date,
+                  pi.due_date::text AS due_date, pi.total, pi.tax_amount,
+                  0::numeric AS withholding_amount,
+                  COALESCE((SELECT SUM(pp.amount)
+                              FROM purchase_payments pp
+                             WHERE pp.company_id = pi.company_id AND pp.invoice_id = pi.id
+                               AND pp.status = 'POSTED'), 0) AS paid,
+                  COALESCE((SELECT SUM(pr.total + pr.tax_amount)
+                              FROM purchase_returns pr
+                             WHERE pr.company_id = pi.company_id AND pr.invoice_id = pi.id
+                               AND pr.status = 'POSTED'), 0) AS returned,
+                  COALESCE((SELECT SUM(a.amount)
+                              FROM down_payment_applications a
+                             WHERE a.company_id = pi.company_id AND a.invoice_id = pi.id
+                               AND a.kind = 'PURCHASE' AND a.status = 'POSTED'), 0) AS applied
+             FROM purchase_invoices pi
+            WHERE pi.company_id = $1 AND pi.status IN ('POSTED','PAID') AND pi.date <= $2
+            ORDER BY pi.date, pi.number`,
+          [companyId, asOf],
+        );
+
+  const groups = new Map<string, { party: string; invoices: UnpaidInvoice[]; outstanding: bigint; overdue: bigint }>();
+  let invoiceCount = 0;
+  let totalOutstanding = 0n;
+  let totalOverdue = 0n;
+  for (const inv of res.rows) {
+    const date = String(inv.date).slice(0, 10);
+    const dueDate = inv.due_date ? String(inv.due_date).slice(0, 10) : date;
+    const amount =
+      dec(inv.total) + dec(inv.tax_amount) - (kind === "RECEIVABLE" ? dec(inv.withholding_amount) : 0n);
+    const paid = dec(inv.paid);
+    const returned = dec(inv.returned);
+    const applied = dec(inv.applied);
+    const outstanding = amount - paid - returned - applied;
+    if (outstanding <= 0n) continue;
+    const diff = daysDiff(dueDate, asOf);
+    const overdue = diff > 0;
+    const entry: UnpaidInvoice = {
+      id: inv.id,
+      number: inv.number,
+      date,
+      dueDate,
+      amount: fmt(amount),
+      paid: fmt(paid),
+      returned: fmt(returned),
+      applied: fmt(applied),
+      outstanding: fmt(outstanding),
+      daysOverdue: overdue ? diff : 0,
+      overdue,
+    };
+    const g = groups.get(inv.party) ?? { party: inv.party, invoices: [], outstanding: 0n, overdue: 0n };
+    g.invoices.push(entry);
+    g.outstanding += outstanding;
+    if (overdue) g.overdue += outstanding;
+    groups.set(inv.party, g);
+    invoiceCount++;
+    totalOutstanding += outstanding;
+    if (overdue) totalOverdue += outstanding;
+  }
+  const resultGroups = [...groups.values()]
+    .sort((a, b) => a.party.localeCompare(b.party))
+    .map((g) => ({
+      party: g.party,
+      invoiceCount: g.invoices.length,
+      outstanding: fmt(g.outstanding),
+      overdue: fmt(g.overdue),
+      invoices: g.invoices.sort((a, b) =>
+        a.dueDate === b.dueDate ? a.number.localeCompare(b.number) : a.dueDate.localeCompare(b.dueDate),
+      ),
+    }));
+  return {
+    kind,
+    asOf,
+    groups: resultGroups,
+    totals: {
+      partyCount: resultGroups.length,
+      invoiceCount,
+      outstanding: fmt(totalOutstanding),
+      overdue: fmt(totalOverdue),
+    },
+  };
+}
+
+export async function unpaidInvoicesCsv(
+  db: Queryable,
+  companyId: string,
+  kindRaw?: string,
+  asOfRaw?: string,
+) {
+  const rep = await unpaidInvoices(db, companyId, kindRaw, asOfRaw);
+  const header = [
+    "Tipe",
+    "Pihak",
+    "Faktur",
+    "Tanggal",
+    "Jatuh Tempo",
+    "Nilai",
+    "Dibayar",
+    "Retur",
+    "DP Terpakai",
+    "Sisa",
+    "Hari Terlambat",
+    "Status",
+  ];
+  const rows: string[][] = [];
+  for (const g of rep.groups) {
+    for (const i of g.invoices) {
+      rows.push([
+        rep.kind,
+        g.party,
+        i.number,
+        i.date,
+        i.dueDate,
+        i.amount,
+        i.paid,
+        i.returned,
+        i.applied,
+        i.outstanding,
+        String(i.daysOverdue),
+        i.overdue ? "JATUH TEMPO" : "BELUM JATUH TEMPO",
+      ]);
+    }
+  }
+  rows.push([
+    "TOTAL",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    rep.totals.outstanding,
+    rep.totals.overdue,
+    "",
+  ]);
+  const tag = rep.kind === "RECEIVABLE" ? "receivable" : "payable";
+  return {
+    filename: `unpaid-invoices-${tag}-${rep.asOf.replace(/-/g, "")}.csv`,
+    header,
+    rows,
+  };
+}
+
+export async function customerStatement(
+  db: Queryable,
+  companyId: string,
+  customerRaw?: string,
+  fromRaw?: string,
+  toRaw?: string,
+) {
+  const customer = (customerRaw ?? "").trim();
+  if (!customer) throw new LedgerError("customer required", 400);
+  return statementFor(db, companyId, "RECEIVABLE", customer, fromRaw, toRaw);
+}
+
+export async function supplierStatement(
+  db: Queryable,
+  companyId: string,
+  supplierRaw?: string,
+  fromRaw?: string,
+  toRaw?: string,
+) {
+  const supplier = (supplierRaw ?? "").trim();
+  if (!supplier) throw new LedgerError("supplier required", 400);
+  return statementFor(db, companyId, "PAYABLE", supplier, fromRaw, toRaw);
+}
+
+async function statementFor(
+  db: Queryable,
+  companyId: string,
+  kind: ArApSide,
+  party: string,
+  fromRaw?: string,
+  toRaw?: string,
+) {
+  const led =
+    kind === "RECEIVABLE"
+      ? await arLedger(db, companyId, party, fromRaw, toRaw)
+      : await apLedger(db, companyId, party, fromRaw, toRaw);
+  const unpaid = await unpaidInvoices(db, companyId, kind, led.to);
+  const grp = unpaid.groups.find((g) => g.party === party);
+  return {
+    kind,
+    party,
+    customer: kind === "RECEIVABLE" ? party : undefined,
+    supplier: kind === "PAYABLE" ? party : undefined,
+    from: led.from,
+    to: led.to,
+    openingBalance: led.openingBalance,
+    rows: led.rows,
+    totals: led.totals,
+    unpaidInvoices: grp?.invoices ?? [],
+    unpaidTotal: grp?.outstanding ?? "0.0000",
+  };
+}
+
+export async function customerStatementCsv(
+  db: Queryable,
+  companyId: string,
+  customerRaw?: string,
+  fromRaw?: string,
+  toRaw?: string,
+) {
+  const rep = await customerStatement(db, companyId, customerRaw, fromRaw, toRaw);
+  return statementCsv("customer-statement", rep);
+}
+
+export async function supplierStatementCsv(
+  db: Queryable,
+  companyId: string,
+  supplierRaw?: string,
+  fromRaw?: string,
+  toRaw?: string,
+) {
+  const rep = await supplierStatement(db, companyId, supplierRaw, fromRaw, toRaw);
+  return statementCsv("supplier-statement", rep);
+}
+
+function statementCsv(prefix: string, rep: Awaited<ReturnType<typeof statementFor>>) {
+  const header = ["Tanggal", "Tipe", "Nomor", "Pihak", "Keterangan", "Debit", "Kredit", "Saldo"];
+  const rows: string[][] = [
+    [rep.from, "OPENING", "", rep.party, "Saldo Awal", "0.0000", "0.0000", rep.openingBalance],
+  ];
+  for (const r of rep.rows) {
+    rows.push([r.date, r.type, r.number, r.party, r.description, r.debit, r.credit, r.balance]);
+  }
+  rows.push([rep.to, "CLOSING", "", rep.party, "Saldo Akhir", "0.0000", "0.0000", rep.totals.closingBalance]);
+  return {
+    filename: `${prefix}-${rep.from}-${rep.to}.csv`,
+    header,
+    rows,
+  };
+}
+
+export async function customerDso(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+) {
+  const { from, to } = requireRange(fromRaw, toRaw);
+  const days = daysDiff(from, to) + 1;
+  const led = await arLedger(db, companyId, undefined, from, to);
+  const balanceByParty = new Map<string, bigint>(led.byCustomer.map((r) => [r.customer, dec(r.balance)]));
+
+  const invs = await db.query<{
+    party: string;
+    invoices: number;
+    gross: string;
+    tax: string;
+    withholding: string;
+  }>(
+    `SELECT customer_name AS party, count(*)::int AS invoices,
+            COALESCE(SUM(total), 0) AS gross,
+            COALESCE(SUM(tax_amount), 0) AS tax,
+            COALESCE(SUM(withholding_amount), 0) AS withholding
+       FROM sales_invoices
+      WHERE company_id = $1 AND status IN ('POSTED','PAID') AND date BETWEEN $2 AND $3
+      GROUP BY customer_name`,
+    [companyId, from, to],
+  );
+
+  const receipts = await db.query<{ party: string; receipts: number; amount: string; weighted: string }>(
+    `SELECT si.customer_name AS party, count(*)::int AS receipts,
+            COALESCE(SUM(CASE WHEN sr.currency_code = 'IDR' AND sr.base_amount = 0 AND sr.base_withholding = 0
+                               THEN sr.amount ELSE sr.base_amount + sr.base_withholding END), 0) AS amount,
+            COALESCE(SUM((CASE WHEN sr.currency_code = 'IDR' AND sr.base_amount = 0 AND sr.base_withholding = 0
+                                 THEN sr.amount ELSE sr.base_amount + sr.base_withholding END)
+                          * GREATEST((sr.date - si.date), 0)), 0) AS weighted
+       FROM sales_receipts sr
+       JOIN sales_invoices si ON si.id = sr.invoice_id
+      WHERE sr.company_id = $1 AND sr.status = 'POSTED' AND sr.date BETWEEN $2 AND $3
+      GROUP BY si.customer_name`,
+    [companyId, from, to],
+  );
+
+  const invMap = new Map(invs.rows.map((r) => [r.party, r]));
+  const recMap = new Map(receipts.rows.map((r) => [r.party, r]));
+  const parties = new Set<string>([...balanceByParty.keys(), ...invMap.keys(), ...recMap.keys()]);
+  const rows: {
+    customer: string;
+    invoices: number;
+    revenue: string;
+    taxAmount: string;
+    withholdingAmount: string;
+    billed: string;
+    receipts: string;
+    receiptCount: number;
+    receivable: string;
+    dsoDays: string;
+    avgPaymentDays: string;
+  }[] = [];
+  let totalGross = 0n;
+  let totalTax = 0n;
+  let totalWithholding = 0n;
+  let totalBilled = 0n;
+  let totalReceipts = 0n;
+  let totalReceivable = 0n;
+  let totalReceiptCount = 0;
+  for (const party of [...parties].sort((a, b) => a.localeCompare(b))) {
+    const inv = invMap.get(party);
+    const rec = recMap.get(party);
+    const receivable = balanceByParty.get(party) ?? 0n;
+    const income = inv ? dec(inv.gross) : 0n;
+    if ((inv?.invoices ?? 0) === 0 && (rec?.receipts ?? 0) === 0 && receivable === 0n) continue;
+    const tax = inv ? dec(inv.tax) : 0n;
+    const withholding = inv ? dec(inv.withholding) : 0n;
+    const billed = income + tax - withholding;
+    const receiptsAmt = rec ? dec(rec.amount) : 0n;
+    const receiptCount = rec?.receipts ?? 0;
+    const dsoDays = billed === 0n ? "0.00" : div2(receivable * BigInt(days), billed);
+    const avgPaymentDays = rec && dec(rec.amount) !== 0n ? div2(dec(rec.weighted), dec(rec.amount)) : "0.00";
+    rows.push({
+      customer: party,
+      invoices: inv?.invoices ?? 0,
+      revenue: fmt(income),
+      taxAmount: fmt(tax),
+      withholdingAmount: fmt(withholding),
+      billed: fmt(billed),
+      receipts: fmt(receiptsAmt),
+      receiptCount,
+      receivable: fmt(receivable),
+      dsoDays,
+      avgPaymentDays,
+    });
+    totalGross += income;
+    totalTax += tax;
+    totalWithholding += withholding;
+    totalBilled += billed;
+    totalReceipts += receiptsAmt;
+    totalReceivable += receivable;
+    totalReceiptCount += receiptCount;
+  }
+  return {
+    from,
+    to,
+    days,
+    rows,
+    totals: {
+      customerCount: rows.length,
+      invoices: rows.reduce((acc, r) => acc + r.invoices, 0),
+      receiptCount: totalReceiptCount,
+      revenue: fmt(totalGross),
+      taxAmount: fmt(totalTax),
+      withholdingAmount: fmt(totalWithholding),
+      billed: fmt(totalBilled),
+      receipts: fmt(totalReceipts),
+      receivable: fmt(totalReceivable),
+      dsoDays: totalBilled === 0n ? "0.00" : div2(totalReceivable * BigInt(days), totalBilled),
+    },
+  };
+}
+
+export async function customerDsoCsv(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+) {
+  const rep = await customerDso(db, companyId, fromRaw, toRaw);
+  const header = [
+    "Pelanggan",
+    "Jumlah Faktur",
+    "Penjualan",
+    "PPN",
+    "PPh Dipotong",
+    "Ditagihkan",
+    "Penerimaan",
+    "Jumlah Penerimaan",
+    "Piutang Akhir",
+    "DSO (Hari)",
+    "Rata-rata Hari Bayar",
+  ];
+  const rows: string[][] = rep.rows.map((r) => [
+    r.customer,
+    String(r.invoices),
+    r.revenue,
+    r.taxAmount,
+    r.withholdingAmount,
+    r.billed,
+    r.receipts,
+    String(r.receiptCount),
+    r.receivable,
+    r.dsoDays,
+    r.avgPaymentDays,
+  ]);
+  rows.push([
+    "TOTAL",
+    String(rep.totals.invoices),
+    rep.totals.revenue,
+    rep.totals.taxAmount,
+    rep.totals.withholdingAmount,
+    rep.totals.billed,
+    rep.totals.receipts,
+    String(rep.totals.receiptCount),
+    rep.totals.receivable,
+    rep.totals.dsoDays,
+    "",
+  ]);
+  return {
+    filename: `customer-dso-${rep.from}-${rep.to}.csv`,
+    header,
+    rows,
+  };
+}
+
+export async function receivableCreditLimits(db: Queryable, companyId: string, asOfRaw?: string) {
+  const asOf = requireDate(asOfRaw, "asOf");
+  const unpaid = await unpaidInvoices(db, companyId, "RECEIVABLE", asOf);
+  const outInfo = new Map<string, { outstanding: bigint; invoiceCount: number }>();
+  for (const g of unpaid.groups) {
+    outInfo.set(g.party, { outstanding: dec(g.outstanding), invoiceCount: g.invoiceCount });
+  }
+  const over = await db.query<{ party: string; amount: string }>(
+    `SELECT si.customer_name AS party, COALESCE(SUM(sr.overpayment), 0) AS amount
+       FROM sales_receipts sr
+       JOIN sales_invoices si ON si.id = sr.invoice_id
+      WHERE sr.company_id = $1 AND sr.status = 'POSTED' AND sr.date <= $2
+      GROUP BY si.customer_name`,
+    [companyId, asOf],
+  );
+  const overMap = new Map(over.rows.map((r) => [r.party, dec(r.amount)]));
+  const contacts = await db.query<{ id: string; code: string; name: string; credit_limit: string }>(
+    `SELECT id, code, name, credit_limit FROM contacts
+      WHERE company_id = $1 AND type IN ('CUSTOMER','BOTH')
+      ORDER BY code, name`,
+    [companyId],
+  );
+  const contactByName = new Map(contacts.rows.map((c) => [c.name, c]));
+  const names = new Set<string>([
+    ...contacts.rows.map((c) => c.name),
+    ...outInfo.keys(),
+    ...overMap.keys(),
+  ]);
+  const rows: {
+    contactId: string | null;
+    code: string;
+    name: string;
+    hasLimit: boolean;
+    creditLimit: string;
+    outstanding: string;
+    overpayment: string;
+    effectiveOutstanding: string;
+    available: string;
+    overLimit: string;
+    overLimitFlag: boolean;
+    invoiceCount: number;
+  }[] = [];
+  let totalLimit = 0n;
+  let totalOutstanding = 0n;
+  let totalOverpayment = 0n;
+  let totalEffective = 0n;
+  let totalAvailable = 0n;
+  let totalOverLimit = 0n;
+  let overLimitCount = 0;
+  for (const name of [...names].sort((a, b) => {
+    const ca = contactByName.get(a)?.code ?? "";
+    const cb = contactByName.get(b)?.code ?? "";
+    return ca === cb ? a.localeCompare(b) : ca.localeCompare(cb);
+  })) {
+    const c = contactByName.get(name);
+    const limit = c ? dec(c.credit_limit) : 0n;
+    const out = outInfo.get(name)?.outstanding ?? 0n;
+    const overpay = overMap.get(name) ?? 0n;
+    if (limit <= 0n && out <= 0n && overpay <= 0n) continue;
+    const effective = out - overpay > 0n ? out - overpay : 0n;
+    const hasLimit = limit > 0n;
+    const available = hasLimit ? (limit - effective > 0n ? limit - effective : 0n) : 0n;
+    const overLimit = hasLimit && effective > limit ? effective - limit : 0n;
+    rows.push({
+      contactId: c?.id ?? null,
+      code: c?.code ?? "",
+      name,
+      hasLimit,
+      creditLimit: fmt(limit),
+      outstanding: fmt(out),
+      overpayment: fmt(overpay),
+      effectiveOutstanding: fmt(effective),
+      available: fmt(available),
+      overLimit: fmt(overLimit),
+      overLimitFlag: overLimit > 0n,
+      invoiceCount: outInfo.get(name)?.invoiceCount ?? 0,
+    });
+    totalLimit += limit;
+    totalOutstanding += out;
+    totalOverpayment += overpay;
+    totalEffective += effective;
+    totalAvailable += available;
+    totalOverLimit += overLimit;
+    if (overLimit > 0n) overLimitCount++;
+  }
+  return {
+    asOf,
+    rows,
+    totals: {
+      customerCount: rows.length,
+      overLimitCount,
+      creditLimit: fmt(totalLimit),
+      outstanding: fmt(totalOutstanding),
+      overpayment: fmt(totalOverpayment),
+      effectiveOutstanding: fmt(totalEffective),
+      available: fmt(totalAvailable),
+      overLimit: fmt(totalOverLimit),
+    },
+  };
+}
+
+export async function receivableCreditLimitsCsv(
+  db: Queryable,
+  companyId: string,
+  asOfRaw?: string,
+) {
+  const rep = await receivableCreditLimits(db, companyId, asOfRaw);
+  const header = [
+    "Kode",
+    "Pelanggan",
+    "ID Kontak",
+    "Limit Kredit",
+    "Piutang",
+    "Kelebihan Bayar",
+    "Piutang Efektif",
+    "Sisa Kredit",
+    "Melebihi Limit",
+  ];
+  const rows: string[][] = rep.rows.map((r) => [
+    r.code,
+    r.name,
+    r.contactId ?? "",
+    r.creditLimit,
+    r.outstanding,
+    r.overpayment,
+    r.effectiveOutstanding,
+    r.available,
+    r.overLimit,
+  ]);
+  rows.push([
+    "TOTAL",
+    "",
+    "",
+    rep.totals.creditLimit,
+    rep.totals.outstanding,
+    rep.totals.overpayment,
+    rep.totals.effectiveOutstanding,
+    rep.totals.available,
+    rep.totals.overLimit,
+  ]);
+  return {
+    filename: `receivable-credit-limits-${rep.asOf.replace(/-/g, "")}.csv`,
+    header,
+    rows,
+  };
+}
+
+export async function payablesByMonth(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  supplierRaw?: string,
+) {
+  const { from, to } = requireRange(fromRaw, toRaw);
+  const supplier = (supplierRaw ?? "").trim();
+  const params: unknown[] = [companyId];
+  let filterPi = "";
+  let filterPr = "";
+  if (supplier) {
+    params.push(supplier);
+    filterPi = "AND pi.supplier_name = $2";
+    filterPr = "AND pr.supplier_name = $2";
+  }
+  const res = await db.query<{ type: string; date: string; party: string; amount: string }>(
+    `SELECT 'INVOICE' AS type, pi.date::text AS date, pi.supplier_name AS party,
+            (pi.total + pi.tax_amount) AS amount
+       FROM purchase_invoices pi
+      WHERE pi.company_id = $1 AND pi.status IN ('POSTED','PAID') ${filterPi}
+     UNION ALL
+     SELECT 'RETURN', pr.date::text, pr.supplier_name,
+            -(pr.total + pr.tax_amount - COALESCE(pr.exchange_total, 0) - COALESCE(pr.exchange_tax_amount, 0))
+       FROM purchase_returns pr
+      WHERE pr.company_id = $1 AND pr.status = 'POSTED' AND pr.refund_bank_account_id IS NULL ${filterPr}
+     UNION ALL
+     SELECT 'DP_APPLICATION', a.date::text, pi.supplier_name, -a.amount
+       FROM down_payment_applications a
+       JOIN purchase_invoices pi ON pi.id = a.invoice_id
+      WHERE a.company_id = $1 AND a.kind = 'PURCHASE' AND a.status = 'POSTED' ${filterPi}
+     UNION ALL
+     SELECT 'PAYMENT', pp.date::text, pi.supplier_name, -pp.amount
+       FROM purchase_payments pp
+       JOIN purchase_invoices pi ON pi.id = pp.invoice_id
+      WHERE pp.company_id = $1 AND pp.status = 'POSTED' ${filterPi}
+     ORDER BY 2, 1`,
+    params,
+  );
+  const months = monthKeysBetween(from, to);
+  const openingByParty = new Map<string, bigint>();
+  const buckets = new Map<string, Map<string, { purchases: bigint; payments: bigint; returns: bigint; dpApplied: bigint }>>();
+  const allParties = new Set<string>();
+  for (const rw of res.rows) {
+    const date = String(rw.date).slice(0, 10);
+    const amt = dec(rw.amount);
+    if (date < from) {
+      openingByParty.set(rw.party, (openingByParty.get(rw.party) ?? 0n) + amt);
+      continue;
+    }
+    if (date > to) continue;
+    allParties.add(rw.party);
+    const mk = date.slice(0, 7);
+    const byParty = buckets.get(mk) ?? new Map<string, { purchases: bigint; payments: bigint; returns: bigint; dpApplied: bigint }>();
+    const b = byParty.get(rw.party) ?? { purchases: 0n, payments: 0n, returns: 0n, dpApplied: 0n };
+    if (rw.type === "INVOICE") b.purchases += amt;
+    else if (rw.type === "RETURN") b.returns += amt;
+    else if (rw.type === "DP_APPLICATION") b.dpApplied += amt;
+    else if (rw.type === "PAYMENT") b.payments += amt;
+    byParty.set(rw.party, b);
+    buckets.set(mk, byParty);
+  }
+  for (const p of openingByParty.keys()) allParties.add(p);
+  const running = new Map<string, bigint>(openingByParty);
+  let totalRunning = 0n;
+  for (const v of openingByParty.values()) totalRunning += v;
+  const rows: {
+    month: string;
+    label: string;
+    purchases: string;
+    payments: string;
+    returns: string;
+    dpApplied: string;
+    net: string;
+    closingBalance: string;
+    suppliers: {
+      supplier: string;
+      purchases: string;
+      payments: string;
+      returns: string;
+      dpApplied: string;
+      net: string;
+      closingBalance: string;
+    }[];
+  }[] = [];
+  let totalPurchases = 0n;
+  let totalPayments = 0n;
+  let totalReturns = 0n;
+  let totalDpApplied = 0n;
+  const allPartiesSorted = [...allParties].sort((a, b) => a.localeCompare(b));
+  for (const mk of months) {
+    const byParty: Map<string, { purchases: bigint; payments: bigint; returns: bigint; dpApplied: bigint }> =
+      buckets.get(mk) ?? new Map();
+    // ponytail: Map kosong eksplisit agar tipe bucket tetap bigint (bukan any) saat bulan tanpa mutasi
+    let mPurchases = 0n;
+    let mPayments = 0n;
+    let mReturns = 0n;
+    let mDpApplied = 0n;
+    let mNet = 0n;
+    const suppliers: {
+      supplier: string;
+      purchases: string;
+      payments: string;
+      returns: string;
+      dpApplied: string;
+      net: string;
+      closingBalance: string;
+    }[] = [];
+    for (const party of allPartiesSorted) {
+      const b = byParty.get(party);
+      if (!b) continue;
+      const net = b.purchases + b.payments + b.returns + b.dpApplied;
+      const closing = (running.get(party) ?? 0n) + net;
+      running.set(party, closing);
+      suppliers.push({
+        supplier: party,
+        purchases: fmt(b.purchases),
+        payments: fmt(-b.payments),
+        returns: fmt(-b.returns),
+        dpApplied: fmt(-b.dpApplied),
+        net: fmt(net),
+        closingBalance: fmt(closing),
+      });
+      mPurchases += b.purchases;
+      mPayments += b.payments;
+      mReturns += b.returns;
+      mDpApplied += b.dpApplied;
+      mNet += net;
+    }
+    totalRunning += mNet;
+    totalPurchases += mPurchases;
+    totalPayments += mPayments;
+    totalReturns += mReturns;
+    totalDpApplied += mDpApplied;
+    rows.push({
+      month: mk,
+      label: monthLabel(mk),
+      purchases: fmt(mPurchases),
+      payments: fmt(-mPayments),
+      returns: fmt(-mReturns),
+      dpApplied: fmt(-mDpApplied),
+      net: fmt(mNet),
+      closingBalance: fmt(totalRunning),
+      suppliers,
+    });
+  }
+  return {
+    from,
+    to,
+    supplier: supplier || null,
+    rows,
+    totals: {
+      purchases: fmt(totalPurchases),
+      payments: fmt(-totalPayments),
+      returns: fmt(-totalReturns),
+      dpApplied: fmt(-totalDpApplied),
+      net: fmt(totalPurchases + totalPayments + totalReturns + totalDpApplied),
+      closingBalance: fmt(totalRunning),
+    },
+  };
+}
+
+export async function payablesByMonthCsv(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  supplierRaw?: string,
+) {
+  const rep = await payablesByMonth(db, companyId, fromRaw, toRaw, supplierRaw);
+  const header = [
+    "Bulan",
+    "Label",
+    "Pemasok",
+    "Pembelian",
+    "Pembayaran",
+    "Retur",
+    "DP Terpakai",
+    "Neto",
+    "Saldo Akhir",
+  ];
+  const rows: string[][] = [];
+  for (const m of rep.rows) {
+    if (m.suppliers.length === 0) {
+      rows.push([m.month, m.label, "", m.purchases, m.payments, m.returns, m.dpApplied, m.net, m.closingBalance]);
+    } else {
+      for (const sup of m.suppliers) {
+        rows.push([
+          m.month,
+          m.label,
+          sup.supplier,
+          sup.purchases,
+          sup.payments,
+          sup.returns,
+          sup.dpApplied,
+          sup.net,
+          sup.closingBalance,
+        ]);
+      }
+    }
+  }
+  rows.push([
+    "TOTAL",
+    "",
+    "",
+    rep.totals.purchases,
+    rep.totals.payments,
+    rep.totals.returns,
+    rep.totals.dpApplied,
+    rep.totals.net,
+    rep.totals.closingBalance,
+  ]);
+  return {
+    filename: `payables-by-month-${rep.from}-${rep.to}.csv`,
+    header,
+    rows,
+  };
+}
+
+export async function invoicePayments(
+  db: Queryable,
+  companyId: string,
+  kindRaw?: string,
+  fromRaw?: string,
+  toRaw?: string,
+) {
+  const { from, to } = requireRange(fromRaw, toRaw);
+  const k = (kindRaw ?? "").trim().toUpperCase();
+  const kind = !k || k === "ALL" ? "ALL" : parseSalesPurchaseSide(k, "SALES");
+  const params = [companyId, from, to];
+  const salesSql = `SELECT 'SALES' AS kind, sr.id, sr.number, sr.date::text AS date, si.number AS invoice_number,
+                            si.customer_name AS party, ba.name AS bank_name,
+                            sr.amount, sr.base_amount, sr.base_withholding, sr.withholding_amount,
+                            sr.overpayment, sr.memo
+                       FROM sales_receipts sr
+                       JOIN sales_invoices si ON si.id = sr.invoice_id
+                       LEFT JOIN bank_accounts ba ON ba.id = sr.bank_account_id
+                      WHERE sr.company_id = $1 AND sr.status = 'POSTED' AND sr.date BETWEEN $2 AND $3`;
+  const purchaseSql = `SELECT 'PURCHASE' AS kind, pp.id, pp.number, pp.date::text AS date, pi.number AS invoice_number,
+                               pi.supplier_name AS party, ba.name AS bank_name,
+                               pp.amount, pp.amount AS base_amount, 0::numeric AS base_withholding,
+                               0::numeric AS withholding_amount, 0::numeric AS overpayment, pp.memo
+                          FROM purchase_payments pp
+                          JOIN purchase_invoices pi ON pi.id = pp.invoice_id
+                          LEFT JOIN bank_accounts ba ON ba.id = pp.bank_account_id
+                         WHERE pp.company_id = $1 AND pp.status = 'POSTED' AND pp.date BETWEEN $2 AND $3`;
+  const sql =
+    kind === "SALES" ? `${salesSql} ORDER BY date, number` : kind === "PURCHASE" ? `${purchaseSql} ORDER BY date, number` : `${salesSql} UNION ALL ${purchaseSql} ORDER BY date, kind, number`;
+  const res = await db.query<{
+    kind: string;
+    id: string;
+    number: string;
+    date: string;
+    invoice_number: string;
+    party: string;
+    bank_name: string | null;
+    amount: string;
+    base_amount: string;
+    base_withholding: string;
+    withholding_amount: string;
+    overpayment: string;
+    memo: string | null;
+  }>(sql, params);
+  const rows = res.rows.map((r) => ({
+    kind: r.kind,
+    id: r.id,
+    number: r.number,
+    date: String(r.date).slice(0, 10),
+    invoiceNumber: r.invoice_number,
+    party: r.party,
+    bankName: r.bank_name ?? "",
+    amount: fmt(dec(r.amount)),
+    baseAmount: fmt(dec(r.base_amount)),
+    withholding: fmt(dec(r.kind === "SALES" ? r.base_withholding : "0")),
+    overpayment: fmt(dec(r.overpayment)),
+    memo: r.memo ?? "",
+  }));
+  let totalAmount = 0n;
+  let totalBase = 0n;
+  let totalWithholding = 0n;
+  let totalOverpayment = 0n;
+  for (const r of rows) {
+    totalAmount += dec(r.amount);
+    totalBase += dec(r.baseAmount);
+    totalWithholding += dec(r.withholding);
+    totalOverpayment += dec(r.overpayment);
+  }
+  return {
+    kind,
+    from,
+    to,
+    rows,
+    totals: {
+      count: rows.length,
+      amount: fmt(totalAmount),
+      baseAmount: fmt(totalBase),
+      withholding: fmt(totalWithholding),
+      overpayment: fmt(totalOverpayment),
+    },
+  };
+}
+
+export async function invoicePaymentsCsv(
+  db: Queryable,
+  companyId: string,
+  kindRaw?: string,
+  fromRaw?: string,
+  toRaw?: string,
+) {
+  const rep = await invoicePayments(db, companyId, kindRaw, fromRaw, toRaw);
+  const header = [
+    "Tipe",
+    "Tanggal",
+    "Nomor",
+    "Faktur",
+    "Pihak",
+    "Akun Bank",
+    "Jumlah",
+    "Nilai Dasar",
+    "PPh",
+    "Kelebihan Bayar",
+    "Memo",
+  ];
+  const rows: string[][] = rep.rows.map((r) => [
+    r.kind,
+    r.date,
+    r.number,
+    r.invoiceNumber,
+    r.party,
+    r.bankName,
+    r.amount,
+    r.baseAmount,
+    r.withholding,
+    r.overpayment,
+    r.memo,
+  ]);
+  rows.push([
+    "TOTAL",
+    "",
+    "",
+    "",
+    "",
+    "",
+    rep.totals.amount,
+    rep.totals.baseAmount,
+    rep.totals.withholding,
+    rep.totals.overpayment,
+    "",
+  ]);
+  return {
+    filename: `invoice-payments-${rep.kind.toLowerCase()}-${rep.from}-${rep.to}.csv`,
+    header,
+    rows,
+  };
+}
+
+export async function withholdingTaxReport(
+  db: Queryable,
+  companyId: string,
+  kindRaw?: string,
+  fromRaw?: string,
+  toRaw?: string,
+) {
+  const { from, to } = requireRange(fromRaw, toRaw);
+  const kind = parseSalesPurchaseSide(kindRaw, "SALES");
+  const res =
+    kind === "SALES"
+      ? await db.query<{
+          source: string;
+          date: string;
+          doc_number: string;
+          invoice_number: string;
+          party: string;
+          tax_number: string;
+          base_amount: string;
+          amount: string;
+        }>(
+          `SELECT 'INVOICE' AS source, si.date::text AS date, si.number AS doc_number,
+                  si.number AS invoice_number, si.customer_name AS party,
+                  si.withholding_number AS tax_number,
+                  (si.total + si.tax_amount) AS base_amount, si.withholding_amount AS amount
+             FROM sales_invoices si
+            WHERE si.company_id = $1 AND si.status IN ('POSTED','PAID')
+              AND si.withholding_amount > 0 AND si.date BETWEEN $2 AND $3
+           UNION ALL
+           SELECT 'RECEIPT', sr.date::text, sr.number, si.number, si.customer_name,
+                  sr.withholding_number,
+                  CASE WHEN sr.currency_code = 'IDR' AND sr.base_amount = 0 AND sr.base_withholding = 0
+                       THEN sr.amount ELSE sr.base_amount END,
+                  CASE WHEN sr.currency_code = 'IDR' AND sr.base_amount = 0 AND sr.base_withholding = 0
+                       THEN sr.withholding_amount ELSE sr.base_withholding END
+             FROM sales_receipts sr
+             JOIN sales_invoices si ON si.id = sr.invoice_id
+            WHERE sr.company_id = $1 AND sr.status = 'POSTED'
+              AND sr.withholding_amount > 0 AND sr.date BETWEEN $2 AND $3
+            ORDER BY date, source, doc_number`,
+          [companyId, from, to],
+        )
+      : await db.query<{
+          source: string;
+          date: string;
+          doc_number: string;
+          invoice_number: string;
+          party: string;
+          tax_number: string;
+          base_amount: string;
+          amount: string;
+        }>(
+          `SELECT 'WITHHELD' AS source, w.date::text AS date, w.number AS doc_number,
+                  '' AS invoice_number, w.counterpart_name AS party, '' AS tax_number,
+                  w.base_amount, w.amount
+             FROM pph23_withholdings w
+            WHERE w.company_id = $1 AND w.type = 'WITHHELD' AND w.status = 'POSTED'
+              AND w.date BETWEEN $2 AND $3
+            ORDER BY w.date, w.number`,
+          [companyId, from, to],
+        );
+  const rows = res.rows.map((r) => ({
+    source: r.source,
+    date: String(r.date).slice(0, 10),
+    docNumber: r.doc_number,
+    invoiceNumber: r.invoice_number,
+    party: r.party,
+    taxNumber: r.tax_number,
+    baseAmount: fmt(dec(r.base_amount)),
+    amount: fmt(dec(r.amount)),
+  }));
+  let totalBase = 0n;
+  let totalAmount = 0n;
+  for (const r of rows) {
+    totalBase += dec(r.baseAmount);
+    totalAmount += dec(r.amount);
+  }
+  return {
+    kind,
+    from,
+    to,
+    rows,
+    totals: {
+      count: rows.length,
+      baseAmount: fmt(totalBase),
+      amount: fmt(totalAmount),
+    },
+  };
+}
+
+export async function withholdingTaxReportCsv(
+  db: Queryable,
+  companyId: string,
+  kindRaw?: string,
+  fromRaw?: string,
+  toRaw?: string,
+) {
+  const rep = await withholdingTaxReport(db, companyId, kindRaw, fromRaw, toRaw);
+  const header = ["Sumber", "Tanggal", "Nomor", "Faktur", "Pihak", "Nomor PPh", "Dasar Pengenaan", "Jumlah PPh"];
+  const rows: string[][] = rep.rows.map((r) => [
+    r.source,
+    r.date,
+    r.docNumber,
+    r.invoiceNumber,
+    r.party,
+    r.taxNumber,
+    r.baseAmount,
+    r.amount,
+  ]);
+  rows.push(["TOTAL", "", "", "", "", "", rep.totals.baseAmount, rep.totals.amount]);
+  return {
+    filename: `withholding-tax-${rep.kind.toLowerCase()}-${rep.from}-${rep.to}.csv`,
+    header,
+    rows,
+  };
+}
+
 export async function financialCharts(
   db: Queryable,
   companyId: string,

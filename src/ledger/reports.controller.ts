@@ -51,6 +51,22 @@ import {
   periodComparison,
   retainedEarnings,
   returnsByItem,
+  unpaidInvoices,
+  unpaidInvoicesCsv,
+  customerStatement,
+  customerStatementCsv,
+  supplierStatement,
+  supplierStatementCsv,
+  customerDso,
+  customerDsoCsv,
+  receivableCreditLimits,
+  receivableCreditLimitsCsv,
+  payablesByMonth,
+  payablesByMonthCsv,
+  invoicePayments,
+  invoicePaymentsCsv,
+  withholdingTaxReport,
+  withholdingTaxReportCsv,
 } from "./finance-reports.service.js";
 import { budgetVariance } from "./misc.service.js";
 import { balanceByDimension, profitLossByDimension } from "./dimension-reports.service.js";
@@ -606,6 +622,206 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     const table = await financialChartsCsv(db, ctx.companyId, from, to, granularity);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/unpaid-invoices")
+  async unpaidInvoices(
+    @Req() req: Request,
+    @Query("kind") kind?: string,
+    @Query("asOf") asOf?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return unpaidInvoices(db, ctx.companyId, kind, asOf);
+  }
+
+  @Get("reports/unpaid-invoices.csv")
+  async unpaidInvoicesCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("kind") kind?: string,
+    @Query("asOf") asOf?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await unpaidInvoicesCsv(db, ctx.companyId, kind, asOf);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/customer-statement")
+  async customerStatement(
+    @Req() req: Request,
+    @Query("customer") customer?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return customerStatement(db, ctx.companyId, customer, from, to);
+  }
+
+  @Get("reports/customer-statement.csv")
+  async customerStatementCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("customer") customer?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await customerStatementCsv(db, ctx.companyId, customer, from, to);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/supplier-statement")
+  async supplierStatement(
+    @Req() req: Request,
+    @Query("supplier") supplier?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return supplierStatement(db, ctx.companyId, supplier, from, to);
+  }
+
+  @Get("reports/supplier-statement.csv")
+  async supplierStatementCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("supplier") supplier?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await supplierStatementCsv(db, ctx.companyId, supplier, from, to);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/customer-dso")
+  async customerDso(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return customerDso(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/customer-dso.csv")
+  async customerDsoCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await customerDsoCsv(db, ctx.companyId, from, to);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/receivable-credit-limits")
+  async receivableCreditLimits(
+    @Req() req: Request,
+    @Query("asOf") asOf?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return receivableCreditLimits(db, ctx.companyId, asOf);
+  }
+
+  @Get("reports/receivable-credit-limits.csv")
+  async receivableCreditLimitsCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("asOf") asOf?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await receivableCreditLimitsCsv(db, ctx.companyId, asOf);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/payables-by-month")
+  async payablesByMonth(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("supplier") supplier?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return payablesByMonth(db, ctx.companyId, from, to, supplier);
+  }
+
+  @Get("reports/payables-by-month.csv")
+  async payablesByMonthCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("supplier") supplier?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await payablesByMonthCsv(db, ctx.companyId, from, to, supplier);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/invoice-payments")
+  async invoicePayments(
+    @Req() req: Request,
+    @Query("kind") kind?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return invoicePayments(db, ctx.companyId, kind, from, to);
+  }
+
+  @Get("reports/invoice-payments.csv")
+  async invoicePaymentsCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("kind") kind?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await invoicePaymentsCsv(db, ctx.companyId, kind, from, to);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/withholding-tax")
+  async withholdingTaxReport(
+    @Req() req: Request,
+    @Query("kind") kind?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return withholdingTaxReport(db, ctx.companyId, kind, from, to);
+  }
+
+  @Get("reports/withholding-tax.csv")
+  async withholdingTaxReportCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("kind") kind?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await withholdingTaxReportCsv(db, ctx.companyId, kind, from, to);
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));

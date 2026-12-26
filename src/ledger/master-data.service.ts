@@ -152,8 +152,16 @@ interface ContactRow {
   email: string;
   phone: string;
   address: string;
+  credit_limit: string;
   is_active: boolean;
   created_at: string | Date;
+}
+
+function parseCreditLimit(v: unknown): string | null {
+  if (v === undefined || v === null || v === "") return null;
+  const n = dec(v as string | number);
+  if (n < 0n) throw new LedgerError("creditLimit cannot be negative", 400);
+  return fmt(n);
 }
 
 function contactJson(r: ContactRow) {
@@ -169,6 +177,7 @@ function contactJson(r: ContactRow) {
     email: r.email,
     phone: r.phone,
     address: r.address,
+    creditLimit: fmt(dec(r.credit_limit ?? "0")),
     isActive: Boolean(r.is_active),
     createdAt: r.created_at,
   };
@@ -177,7 +186,7 @@ function contactJson(r: ContactRow) {
 async function getContactRow(db: Queryable, companyId: string, id: string): Promise<ContactRow> {
   const r = await db.query<ContactRow>(
     `SELECT c.id, c.company_id, c.type, c.code, c.name, c.category_id, mc.name AS category_name,
-            c.npwp, c.email, c.phone, c.address, c.is_active, c.created_at
+            c.npwp, c.email, c.phone, c.address, c.credit_limit, c.is_active, c.created_at
        FROM contacts c
        LEFT JOIN master_categories mc ON mc.id = c.category_id
       WHERE c.id = $1 AND c.company_id = $2`,
@@ -234,7 +243,7 @@ export async function listContacts(db: Queryable, companyId: string, type?: stri
   }
   const r = await db.query<ContactRow>(
     `SELECT c.id, c.company_id, c.type, c.code, c.name, c.category_id, mc.name AS category_name,
-            c.npwp, c.email, c.phone, c.address, c.is_active, c.created_at
+            c.npwp, c.email, c.phone, c.address, c.credit_limit, c.is_active, c.created_at
        FROM contacts c
        LEFT JOIN master_categories mc ON mc.id = c.category_id
       WHERE ${where.join(" AND ")}
@@ -256,6 +265,7 @@ export async function createContact(
     email?: string;
     phone?: string;
     address?: string;
+    creditLimit?: string | number;
   },
 ) {
   const type = body?.type;
@@ -267,6 +277,7 @@ export async function createContact(
   const name = typeof body?.name === "string" ? body.name.trim() : "";
   if (!name) throw new LedgerError("name required", 400);
   const categoryId = await resolveContactCategory(db, ctx.companyId, body?.categoryId);
+  const creditLimit = parseCreditLimit(body?.creditLimit) ?? "0.0000";
   const dup = await db.query(`SELECT 1 FROM contacts WHERE company_id = $1 AND code = $2`, [
     ctx.companyId,
     code,
@@ -274,8 +285,8 @@ export async function createContact(
   if (dup.rows.length) throw new LedgerError("Contact code already exists", 409);
   const id = randomUUID();
   await db.query(
-    `INSERT INTO contacts (id, company_id, type, code, name, category_id, npwp, email, phone, address, is_active)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,true)`,
+    `INSERT INTO contacts (id, company_id, type, code, name, category_id, npwp, email, phone, address, credit_limit, is_active)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,true)`,
     [
       id,
       ctx.companyId,
@@ -287,6 +298,7 @@ export async function createContact(
       body.email ?? "",
       body.phone ?? "",
       body.address ?? "",
+      creditLimit,
     ],
   );
   await audit(db, {
@@ -313,6 +325,7 @@ export async function updateContact(
     email?: string;
     phone?: string;
     address?: string;
+    creditLimit?: string | number;
     isActive?: boolean;
   },
 ) {
@@ -349,13 +362,15 @@ export async function updateContact(
   const email = body?.email ?? cur.email;
   const phone = body?.phone ?? cur.phone;
   const address = body?.address ?? cur.address;
+  const parsedLimit = parseCreditLimit(body?.creditLimit);
+  const creditLimit = parsedLimit ?? cur.credit_limit;
   const isActive = body?.isActive === undefined ? cur.is_active : Boolean(body.isActive);
   await db.query(
     `UPDATE contacts
         SET type = $1, code = $2, name = $3, category_id = $4, npwp = $5,
-            email = $6, phone = $7, address = $8, is_active = $9
-      WHERE id = $10 AND company_id = $11`,
-    [type, code, name, categoryId, npwp, email, phone, address, isActive, id, ctx.companyId],
+            email = $6, phone = $7, address = $8, is_active = $9, credit_limit = $10
+      WHERE id = $11 AND company_id = $12`,
+    [type, code, name, categoryId, npwp, email, phone, address, isActive, creditLimit, id, ctx.companyId],
   );
   await audit(db, {
     companyId: ctx.companyId,

@@ -1511,6 +1511,35 @@
             <button class="ghost" data-adv="financial-charts">Data Grafik Keuangan</button>
             <button class="ghost" data-advcsv="financial-charts">CSV Grafik Keuangan</button>
           </div>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Laporan Piutang &amp; Utang Lanjutan (F75)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Jenis<select id="f75Kind">
+              <option value="RECEIVABLE">Piutang</option>
+              <option value="PAYABLE">Utang</option>
+              <option value="SALES">Penjualan</option>
+              <option value="PURCHASE">Pembelian</option>
+              <option value="ALL">Semua</option>
+            </select></label>
+            <label>Pelanggan/Pemasok<input id="f75Party" placeholder="Pelanggan A" /></label>
+            <label>Per / s/d<input id="f75AsOf" type="date" /></label>
+            <button class="ghost" data-adv="unpaid-invoices">Faktur Belum Lunas</button>
+            <button class="ghost" data-advcsv="unpaid-invoices">CSV Faktur Belum Lunas</button>
+            <button class="ghost" data-adv="customer-statement">Pernyataan Piutang</button>
+            <button class="ghost" data-advcsv="customer-statement">CSV Pernyataan Piutang</button>
+            <button class="ghost" data-adv="supplier-statement">Pernyataan Utang</button>
+            <button class="ghost" data-advcsv="supplier-statement">CSV Pernyataan Utang</button>
+            <button class="ghost" data-adv="customer-dso">DSO Pelanggan</button>
+            <button class="ghost" data-advcsv="customer-dso">CSV DSO</button>
+            <button class="ghost" data-adv="receivable-credit-limits">Limit &amp; Sisa Kredit</button>
+            <button class="ghost" data-advcsv="receivable-credit-limits">CSV Limit Kredit</button>
+            <button class="ghost" data-adv="payables-by-month">Utang per Bulan</button>
+            <button class="ghost" data-advcsv="payables-by-month">CSV Utang per Bulan</button>
+            <button class="ghost" data-adv="invoice-payments">Pembayaran Faktur</button>
+            <button class="ghost" data-advcsv="invoice-payments">CSV Pembayaran Faktur</button>
+            <button class="ghost" data-adv="withholding-tax">Laporan PPh 23</button>
+            <button class="ghost" data-advcsv="withholding-tax">CSV PPh 23</button>
+          </div>
           <p id="advMsg" class="msg"></p>
           <div id="advSummary" class="row" style="margin-bottom:8px;gap:16px"></div>
           <div style="overflow-x:auto"><table id="advTable"><thead id="advHead"></thead><tbody id="advBody"></tbody></table></div>
@@ -5992,6 +6021,45 @@
       loadAdvBanks();
 
       const F74_ADV = ["balance-sheet-skontro", "financial-ratios", "cash-projection", "financial-focus", "income-statement-budget", "financial-charts"];
+      const F75_ADV = ["unpaid-invoices", "customer-statement", "supplier-statement", "customer-dso", "receivable-credit-limits", "payables-by-month", "invoice-payments", "withholding-tax"];
+      function f75Query(name) {
+        const q = new URLSearchParams();
+        const today = new Date().toISOString().slice(0, 10);
+        const from = $("advFrom").value;
+        const to = $("advTo").value;
+        const asOf = ($("f75AsOf") && $("f75AsOf").value) || to || today;
+        const kind = $("f75Kind") ? $("f75Kind").value : "";
+        const party = (($("f75Party") && $("f75Party").value) || $("advParty").value).trim();
+        if (name === "unpaid-invoices") {
+          q.set("kind", kind === "PAYABLE" ? "PAYABLE" : "RECEIVABLE");
+          q.set("asOf", asOf);
+        } else if (name === "customer-statement" || name === "supplier-statement") {
+          q.set(name === "customer-statement" ? "customer" : "supplier", party);
+          if (from) q.set("from", from);
+          if (to) q.set("to", to);
+        } else if (name === "customer-dso") {
+          if (from) q.set("from", from);
+          if (to) q.set("to", to);
+        } else if (name === "receivable-credit-limits") {
+          q.set("asOf", asOf);
+        } else if (name === "payables-by-month") {
+          if (from) q.set("from", from);
+          if (to) q.set("to", to);
+          if (party) q.set("supplier", party);
+        } else if (name === "invoice-payments") {
+          q.set("kind", ["ALL", "SALES", "PURCHASE"].includes(kind) ? kind : "ALL");
+          if (from) q.set("from", from);
+          if (to) q.set("to", to);
+        } else if (name === "withholding-tax") {
+          q.set("kind", kind === "PURCHASE" ? "PURCHASE" : "SALES");
+          if (from) q.set("from", from);
+          if (to) q.set("to", to);
+        }
+        return q;
+      }
+      function advQuery(name) {
+        return F75_ADV.includes(name) ? f75Query(name) : f74Query(name);
+      }
       function f74Query(name) {
         const q = new URLSearchParams();
         const today = new Date().toISOString().slice(0, 10);
@@ -6017,7 +6085,7 @@
             const headers = {};
             if (state.token) headers.Authorization = "Bearer " + state.token;
             if (state.companyId) headers["X-Company-Id"] = state.companyId;
-            const res = await fetch(`/api/v1/reports/${name}.csv?${f74Query(name).toString()}`, { headers });
+            const res = await fetch(`/api/v1/reports/${name}.csv?${advQuery(name).toString()}`, { headers });
             if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.message || d.error || res.statusText); }
             const cd = res.headers.get("Content-Disposition") || "";
             const fname = (cd.match(/filename="([^"]+)"/) || [])[1] || name + ".csv";
@@ -6032,8 +6100,8 @@
       document.querySelectorAll("[data-adv]").forEach((b) => b.onclick = async () => {
         const name = b.dataset.adv;
         try {
-          if (F74_ADV.includes(name)) {
-            const r = await api(`/reports/${name}?${f74Query(name).toString()}`);
+          if (F74_ADV.includes(name) || F75_ADV.includes(name)) {
+            const r = await api(`/reports/${name}?${advQuery(name).toString()}`);
             let rows, summary;
             if (name === "balance-sheet-skontro") {
               rows = [
@@ -6066,6 +6134,19 @@
             } else if (name === "financial-charts") {
               rows = r.points || [];
               summary = `Periode: <b>${(r.labels || []).join(", ")}</b>`;
+            } else if (name === "unpaid-invoices") {
+              rows = (r.groups || []).flatMap((g) => (g.invoices || []).map((x) => ({ Grup: g.party, ...x })));
+              summary = `Jenis: <b>${r.kind}</b> · Per: <b>${r.asOf}</b> · Outstanding: <b>${r.totals.outstanding}</b> · Jatuh tempo: <b>${r.totals.overdue}</b> · ${r.totals.invoiceCount} faktur`;
+            } else if (name === "customer-statement" || name === "supplier-statement") {
+              rows = r.rows || [];
+              summary = `Pihak: <b>${r.party}</b> · Saldo awal: <b>${r.openingBalance}</b> · Saldo akhir: <b>${r.totals.closingBalance}</b> · Belum lunas: <b>${r.unpaidTotal}</b>`;
+            } else if (name === "payables-by-month") {
+              rows = (r.rows || []).map((x) => ({
+                Bulan: x.month, Pembelian: x.purchases, Pembayaran: x.payments, Retur: x.returns,
+                "Uang Muka": x.dpApplied, Netto: x.net, "Saldo Akhir": x.closingBalance,
+                Pemasok: (x.suppliers || []).map((s) => s.supplier).join(", "),
+              }));
+              summary = `Pembelian: <b>${r.totals.purchases}</b> · Pembayaran: <b>${r.totals.payments}</b> · Saldo akhir: <b>${r.totals.closingBalance}</b>`;
             } else {
               rows = r.rows || [];
               summary = Object.entries(r).filter(([, v]) => v !== null && typeof v !== "object").map(([k, v]) => `${k}: <b>${v}</b>`).join(" · ");

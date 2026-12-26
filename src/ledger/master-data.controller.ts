@@ -83,6 +83,7 @@ export class MasterDataController {
       email?: string;
       phone?: string;
       address?: string;
+      creditLimit?: string | number;
     },
   ) {
     const { db, ctx } = await ctxOf(req);
@@ -105,6 +106,7 @@ export class MasterDataController {
       email?: string;
       phone?: string;
       address?: string;
+      creditLimit?: string | number;
       isActive?: boolean;
     },
   ) {
