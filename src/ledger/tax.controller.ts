@@ -5,6 +5,7 @@ import { authenticate, requireModulePermission, requireWrite } from "../auth/aut
 import { header } from "../auth/auth.controller.js";
 import { toCsv } from "./report-csv.js";
 import { efakturCsv, efakturXml, emailTaxInvoice, vatReturnCsv } from "./tax.service.js";
+import { getSptPpn1111, sptPpn1111CoretaxCsv, sptPpn1111IndukCsv, sptPpn1111LampiranCsv } from "./spt-ppn.service.js";
 import {
   createSerial,
   createTax,
@@ -223,6 +224,69 @@ export class TaxController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
     const table = await vatReturnCsv(db, ctx.companyId, month, priorCredit);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  // F66: SPT Masa PPN Formulir 1111 (Induk + Lampiran A1/A2/B1/B2 + CSV Coretax).
+  @Get("reports/spt-ppn-1111")
+  async sptPpn1111(
+    @Req() req: Request,
+    @Query("month") month?: string,
+    @Query("priorCredit") priorCredit?: string,
+    @Query("advancePaid") advancePaid?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return getSptPpn1111(db, ctx.companyId, month, priorCredit, advancePaid);
+  }
+
+  @Get("reports/spt-ppn-1111/induk.csv")
+  async sptPpn1111IndukCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("month") month?: string,
+    @Query("priorCredit") priorCredit?: string,
+    @Query("advancePaid") advancePaid?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await sptPpn1111IndukCsv(db, ctx.companyId, month, priorCredit, advancePaid);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/spt-ppn-1111/:section.csv")
+  async sptPpn1111LampiranCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Param("section") section: string,
+    @Query("month") month?: string,
+    @Query("priorCredit") priorCredit?: string,
+    @Query("advancePaid") advancePaid?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await sptPpn1111LampiranCsv(db, ctx.companyId, month, section, priorCredit, advancePaid);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/spt-ppn-1111/:section/coretax.csv")
+  async sptPpn1111CoretaxCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Param("section") section: string,
+    @Query("month") month?: string,
+    @Query("priorCredit") priorCredit?: string,
+    @Query("advancePaid") advancePaid?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await sptPpn1111CoretaxCsv(db, ctx.companyId, month, section, priorCredit, advancePaid);
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));

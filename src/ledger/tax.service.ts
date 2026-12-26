@@ -233,6 +233,7 @@ export async function createTaxInvoice(
     prefix?: string;
     partnerNpwp?: string;
     transactionCode?: string;
+    creditable?: boolean;
   },
 ) {
   if (!body?.date || !body?.direction || !body?.partnerName) {
@@ -241,6 +242,10 @@ export async function createTaxInvoice(
   if (body.direction !== "OUT" && body.direction !== "IN") throw new LedgerError("Invalid direction", 400);
   const transactionCode = body.transactionCode || "04";
   if (!/^\d{2}$/.test(transactionCode)) throw new LedgerError("transactionCode must be 2 digits", 400);
+  if (body.creditable !== undefined && typeof body.creditable !== "boolean") {
+    throw new LedgerError("creditable must be a boolean", 400);
+  }
+  const creditable = body.creditable ?? true;
   const partnerNpwp = body.partnerNpwp ?? "";
   const date = String(body.date).slice(0, 10);
   const year = Number(date.slice(0, 4));
@@ -284,9 +289,9 @@ export async function createTaxInvoice(
   const id = randomUUID();
   await db.query(
     `INSERT INTO tax_invoices
-       (id, company_id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, ppnbm, description, sales_invoice_id, partner_npwp, transaction_code)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-    [id, ctx.companyId, number, date, taxInvoiceNo, body.direction, body.partnerName, fmt(dpp), fmt(ppn), fmt(ppnbm), body.description ?? "", salesInvoiceId, partnerNpwp, transactionCode],
+       (id, company_id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, ppnbm, description, sales_invoice_id, partner_npwp, transaction_code, creditable)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+    [id, ctx.companyId, number, date, taxInvoiceNo, body.direction, body.partnerName, fmt(dpp), fmt(ppn), fmt(ppnbm), body.description ?? "", salesInvoiceId, partnerNpwp, transactionCode, creditable],
   );
   await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "POST", entity: "tax_invoice", entityId: id, detail: { number, taxInvoiceNo } });
   return {
@@ -303,6 +308,7 @@ export async function createTaxInvoice(
     sales_invoice_id: salesInvoiceId,
     partner_npwp: partnerNpwp,
     transaction_code: transactionCode,
+    creditable,
     status: "POSTED",
   };
 }
@@ -315,11 +321,11 @@ export async function listTaxInvoices(db: Queryable, companyId: string, directio
   const r = await db.query<{
     id: string; number: string; date: string; tax_invoice_no: string; direction: string; partner_name: string;
     dpp: string; ppn: string; ppnbm: string; description: string; sales_invoice_id: string | null;
-    partner_npwp: string; transaction_code: string; status: string; created_at: string;
+    partner_npwp: string; transaction_code: string; creditable: boolean; status: string; created_at: string;
     emailed_at: string | null; emailed_to: string | null;
   }>(
     `SELECT id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, ppnbm, description,
-            sales_invoice_id, partner_npwp, transaction_code, status, created_at, emailed_at, emailed_to
+            sales_invoice_id, partner_npwp, transaction_code, creditable, status, created_at, emailed_at, emailed_to
        FROM tax_invoices WHERE ${where.join(" AND ")}
       ORDER BY date DESC, number DESC`,
     params,

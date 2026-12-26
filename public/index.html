@@ -1774,10 +1774,11 @@
             <label>DPP<input id="tiDpp" type="number" step="0.01" /></label>
             <label>PPN<input id="tiPpn" type="number" step="0.01" /></label>
             <label>PPNBM<input id="tiPpnbm" type="number" step="0.01" /></label>
+            <label style="display:inline-flex;gap:4px;align-items:center"><input id="tiCreditable" type="checkbox" checked /> Dapat dikreditkan</label>
             <button id="tiSave">Terbitkan Faktur Pajak</button>
           </div>
           <p id="tiMsg" class="msg"></p>
-          <table><thead><tr><th>No Internal</th><th>Tanggal</th><th>NSFP</th><th>Arah</th><th>Lawan</th><th>NPWP</th><th>Kode</th><th class="num">DPP</th><th class="num">PPN</th><th class="num">PPNBM</th><th>Status</th><th>Email</th><th></th></tr></thead><tbody id="tiBody"></tbody></table>
+          <table><thead><tr><th>No Internal</th><th>Tanggal</th><th>NSFP</th><th>Arah</th><th>Lawan</th><th>NPWP</th><th>Kode</th><th class="num">DPP</th><th class="num">PPN</th><th class="num">PPNBM</th><th>Kredit</th><th>Status</th><th>Email</th><th></th></tr></thead><tbody id="tiBody"></tbody></table>
           <div class="row" style="margin-top:8px">
             <label>Arah e-Faktur<select id="efDir"><option value="">Semua</option><option value="OUT">Keluaran</option><option value="IN">Masukan</option></select></label>
             <label>Bulan (YYYY-MM)<input id="efMonth" placeholder="2026-01" /></label>
@@ -1811,6 +1812,24 @@
           <table><thead><tr><th>No</th><th>Tanggal</th><th>NSFP</th><th>Lawan</th><th class="num">DPP</th><th class="num">PPN</th></tr></thead><tbody id="vatOutBody"></tbody></table>
           <h4 style="font-size:13px;color:var(--mut);margin-top:12px">PPN Masukan</h4>
           <table><thead><tr><th>No</th><th>Tanggal</th><th>NSFP</th><th>Lawan</th><th class="num">DPP</th><th class="num">PPN</th></tr></thead><tbody id="vatInBody"></tbody></table>
+
+          <h4 style="font-size:13px;color:var(--mut);margin-top:16px">Formulir 1111 (SPT Masa PPN)</h4>
+          <div class="row" style="margin-bottom:8px">
+            <label>PPN Disetor Dimuka<input id="vat1111Advance" type="number" step="0.01" /></label>
+            <button id="vat1111Load">Tampilkan Formulir 1111</button>
+            <button id="vat1111Induk" class="ghost">CSV Induk 1111</button>
+            <label>Lampiran<select id="vat1111Section">
+              <option value="A1">A1 — Keluaran (dipungut sendiri)</option>
+              <option value="A2">A2 — Keluaran (dipungut pemungut)</option>
+              <option value="B1">B1 — Masukan dapat dikreditkan</option>
+              <option value="B2">B2 — Masukan tidak dapat dikreditkan</option>
+            </select></label>
+            <button id="vat1111Lamp" class="ghost">CSV Lampiran</button>
+            <button id="vat1111Coretax" class="ghost">CSV Coretax</button>
+          </div>
+          <p id="vat1111Msg" class="msg"></p>
+          <p id="vat1111Summary"></p>
+          <table><thead><tr><th>Kode</th><th>Uraian</th><th class="num">DPP</th><th class="num">PPN</th><th class="num">PPNBM</th></tr></thead><tbody id="vat1111Body"></tbody></table>
 
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Karyawan</h3>
           <div class="row" style="margin-bottom:8px">
@@ -6394,7 +6413,7 @@
         try {
           const r = await api("/tax-invoices");
           $("tiBody").innerHTML = (r.data || []).map((x) => `<tr><td>${x.number}</td><td>${x.date}</td><td>${x.tax_invoice_no}</td><td>${x.direction}</td><td>${x.partner_name}</td><td>${x.partner_npwp || ""}</td><td>${x.transaction_code || ""}</td>
-            <td class="num">${money(x.dpp)}</td><td class="num">${money(x.ppn)}</td><td class="num">${money(x.ppnbm)}</td><td>${x.status}</td>
+            <td class="num">${money(x.dpp)}</td><td class="num">${money(x.ppn)}</td><td class="num">${money(x.ppnbm)}</td><td>${x.creditable === false ? "Tidak" : "Ya"}</td><td>${x.status}</td>
             <td>${x.emailed_at ? `Terkirim ke ${x.emailed_to || ""}` : ""}</td>
             <td>${x.status === "POSTED" ? `<button class="ghost tiEmail" data-id="${x.id}">Email</button> <button class="ghost tiVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
           $("tiBody").querySelectorAll(".tiEmail").forEach((b) => b.onclick = async () => {
@@ -6516,7 +6535,7 @@
       };
       $("tiSave").onclick = async () => {
         try {
-          const r = await api("/tax-invoices", { method: "POST", body: JSON.stringify({ date: $("tiDate").value, direction: $("tiDir").value, partnerName: $("tiPartner").value, partnerNpwp: $("tiNpwp").value, transactionCode: $("tiCode").value || "04", dpp: $("tiDpp").value || "0", ppn: $("tiPpn").value || "0", ppnbm: $("tiPpnbm").value || "0" }) });
+          const r = await api("/tax-invoices", { method: "POST", body: JSON.stringify({ date: $("tiDate").value, direction: $("tiDir").value, partnerName: $("tiPartner").value, partnerNpwp: $("tiNpwp").value, transactionCode: $("tiCode").value || "04", dpp: $("tiDpp").value || "0", ppn: $("tiPpn").value || "0", ppnbm: $("tiPpnbm").value || "0", creditable: $("tiCreditable").checked }) });
           setMsg("tiMsg", `${r.number} · NSFP ${r.tax_invoice_no} terbit`, "ok");
           $("tiPartner").value = ""; $("tiNpwp").value = ""; $("tiDpp").value = ""; $("tiPpn").value = ""; $("tiPpnbm").value = "";
           await loadTaxTab();
@@ -6533,6 +6552,37 @@
           setMsg("vatMsg", `SPT Masa PPN ${r.month}: bayar ${money(r.payable)}`, "ok");
         } catch (e) { setMsg("vatMsg", e.message, "err"); }
       };
+      function vat1111Query() {
+        const prior = $("vatPrior").value;
+        const advance = $("vat1111Advance").value;
+        return `month=${encodeURIComponent($("vatMonth").value)}${prior ? `&priorCredit=${encodeURIComponent(prior)}` : ""}${advance ? `&advancePaid=${encodeURIComponent(advance)}` : ""}`;
+      }
+      $("vat1111Load").onclick = async () => {
+        try {
+          const r = await api(`/reports/spt-ppn-1111?${vat1111Query()}`);
+          const i = r.induk;
+          const row = (k, u, x) => `<tr><td>${k}</td><td>${u}</td><td class="num">${x.dpp === "" ? "" : money(x.dpp)}</td><td class="num">${x.ppn === "" ? "" : money(x.ppn)}</td><td class="num">${x.ppnbm === "" ? "" : money(x.ppnbm)}</td></tr>`;
+          $("vat1111Body").innerHTML = [
+            row("I.A", "Ekspor", i.ekspor),
+            row("I.B", "Penyerahan DN yang PPN-nya dipungut sendiri", i.dnDipungutSendiri),
+            row("I.C", "Penyerahan DN yang PPN-nya dipungut oleh pemungut PPN", i.dipungutPemungut),
+            row("I.D", "Penyerahan yang dibebaskan PPN", i.dibebaskan),
+            row("I.E", "Total PPN Keluaran", { dpp: i.totalDppKeluaran, ppn: i.totalPpnKeluaran, ppnbm: i.totalPpnbmKeluaran }),
+            row("II.A", "Pajak Masukan yang dapat dikreditkan", i.pmDikreditkan),
+            row("II.B", "Pajak Masukan yang tidak dapat dikreditkan", i.pmTidakDikreditkan),
+            row("II.C", "Total Pajak Masukan", { dpp: i.totalDppMasukan, ppn: i.totalPpnMasukan, ppnbm: i.totalPpnbmMasukan }),
+            row("III.1", "PPN Kurang/(Lebih) Bayar (I.E - II.A)", { dpp: "", ppn: i.kurangLebihBayar, ppnbm: "" }),
+            row("III.2", "PPN Disetor Dimuka", { dpp: "", ppn: i.ppnDisetorDimuka, ppnbm: "" }),
+            row("III.3", "PPN dapat diperhitungkan dari masa sebelumnya", { dpp: "", ppn: i.kreditMasaSebelumnya, ppnbm: "" }),
+            row("III.4", "PPN Kurang Bayar yang harus dilunasi", { dpp: "", ppn: i.payable, ppnbm: "" }),
+          ].join("");
+          $("vat1111Summary").innerHTML = `Formulir 1111 ${r.month} · Keluaran <b>${money(i.totalPpnKeluaran)}</b> · Masukan dikreditkan <b>${money(i.pmDikreditkan.ppn)}</b> · Kurang/Lebih Bayar <b>${money(i.kurangLebihBayar)}</b> · Harus dilunasi <b>${money(i.payable)}</b> (${i.status}) · Lampiran A1 ${r.summary.a1} · A2 ${r.summary.a2} · B1 ${r.summary.b1} · B2 ${r.summary.b2}`;
+          setMsg("vat1111Msg", `Formulir 1111 ${r.month}: harus dilunasi ${money(i.payable)}`, "ok");
+        } catch (e) { setMsg("vat1111Msg", e.message, "err"); }
+      };
+      $("vat1111Induk").onclick = () => downloadAuthed(`/reports/spt-ppn-1111/induk.csv?${vat1111Query()}`, "vat1111Msg");
+      $("vat1111Lamp").onclick = () => downloadAuthed(`/reports/spt-ppn-1111/${$("vat1111Section").value}.csv?${vat1111Query()}`, "vat1111Msg");
+      $("vat1111Coretax").onclick = () => downloadAuthed(`/reports/spt-ppn-1111/${$("vat1111Section").value}/coretax.csv?${vat1111Query()}`, "vat1111Msg");
       $("empSave").onclick = async () => {
         try {
           const r = await api("/employees", { method: "POST", body: JSON.stringify({ name: $("empName").value, npwp: $("empNpwp").value, position: $("empPos").value, ptkpStatus: $("empPtkp").value, baseSalary: $("empBase").value || "0", allowance: $("empAllow").value || "0", pensionContribution: $("empPension").value || "0", bpjsHealth: $("empBpjs").value || "0" }) });
