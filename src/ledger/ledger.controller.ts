@@ -10,6 +10,7 @@ import {
   trialBalance,
   type DimensionFilters,
 } from "./reports.service.js";
+import { accountLedger } from "./finance-reports.service.js";
 import { assertBranchAllowed, assertWithinBudget } from "./access.service.js";
 import { createApprovalRequest, needsApproval } from "./approval.service.js";
 import {
@@ -323,56 +324,7 @@ export class LedgerController {
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "reports");
-    if (!accountId) throw new LedgerError("accountId required", 400);
-    const acc = await db.query<{ id: string; code: string; name: string; type: AccountType; normal: string }>(
-      `SELECT id, code, name, type, normal FROM accounts WHERE id = $1 AND company_id = $2`,
-      [accountId, ctx.companyId],
-    );
-    const account = acc.rows[0];
-    if (!account) throw new LedgerError("Account not found", 404);
-    const dateFrom = from ?? "0001-01-01";
-    const dateTo = to ?? "9999-12-31";
-
-    const opening = await db.query<{ debit: string; credit: string }>(
-      `SELECT COALESCE(SUM(jl.debit),0) AS debit, COALESCE(SUM(jl.credit),0) AS credit
-         FROM journal_lines jl JOIN journals j ON j.id = jl.journal_id AND j.status = 'POSTED'
-        WHERE jl.company_id = $1 AND jl.account_id = $2 AND j.date < $3`,
-      [ctx.companyId, accountId, dateFrom],
-    );
-    const openingBalance = dec(opening.rows[0].debit) - dec(opening.rows[0].credit);
-
-    const rows = await db.query<{ id: string; date: string | Date; number: string; memo: string; debit: string; credit: string }>(
-      `SELECT j.id, j.date, j.number, j.memo, jl.debit, jl.credit
-         FROM journal_lines jl JOIN journals j ON j.id = jl.journal_id AND j.status = 'POSTED'
-        WHERE jl.company_id = $1 AND jl.account_id = $2 AND j.date >= $3 AND j.date <= $4
-        ORDER BY j.date, j.number, jl.id`,
-      [ctx.companyId, accountId, dateFrom, dateTo],
-    );
-
-    let running = openingBalance;
-    const lines = rows.rows.map((r) => {
-      const d = dec(r.debit);
-      const c = dec(r.credit);
-      running += d - c;
-      return {
-        journalId: r.id,
-        date: r.date instanceof Date ? r.date.toISOString().slice(0, 10) : String(r.date).slice(0, 10),
-        number: r.number,
-        memo: r.memo,
-        debit: fmt(d),
-        credit: fmt(c),
-        balance: fmt(running),
-      };
-    });
-
-    return {
-      account: { id: account.id, code: account.code, name: account.name, type: account.type, normalBalance: account.normal },
-      from: dateFrom,
-      to: dateTo,
-      openingBalance: fmt(openingBalance),
-      lines,
-      closingBalance: fmt(running),
-    };
+    return accountLedger(db, ctx.companyId, accountId, from, to);
   }
 
   @Get("reports/trial-balance")

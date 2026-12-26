@@ -28,6 +28,7 @@ import {
   trialBalance,
 } from "./reports.service.js";
 import {
+  accountLedger,
   apLedger,
   arLedger,
   bankHistory,
@@ -72,6 +73,7 @@ export async function buildReportCsv(
     kind?: string;
     type?: string;
     bankAccountId?: string;
+    accountId?: string;
     branchId?: string;
     departmentId?: string;
     projectId?: string;
@@ -399,6 +401,18 @@ export async function buildReportCsv(
         filename: `project-profit-loss${suffix([from, to])}.csv`,
         header: ["Proyek", "Kontrak", "Pelanggan", "Mulai", "Selesai", "Pendapatan", "Beban", "Laba", "Margin (%)"],
         rows: r.rows.map((x) => [x.name, x.contractNo, x.customer, x.startDateDisplay, x.endDateDisplay, x.revenue, x.expense, x.profit, x.marginPct]),
+      };
+    }
+    case "ledger": {
+      const r = await accountLedger(db, companyId, q.accountId, from, to);
+      return {
+        filename: `ledger-${r.account.code}${suffix([from, to])}.csv`,
+        header: ["Tanggal", "Nomor", "Memo", "Debit", "Kredit", "Saldo"],
+        rows: [
+          ["", "", "Saldo Awal", "", "", r.openingBalance],
+          ...r.lines.map((x) => [x.date, x.number, x.memo, x.debit, x.credit, x.balance]),
+          ["", "", "Saldo Akhir", "", "", r.closingBalance],
+        ],
       };
     }
     case "bank-history": {

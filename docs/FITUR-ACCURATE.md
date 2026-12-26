@@ -60,7 +60,7 @@ Status: **ADA** — kartu ringkasan Kas & Bank, Piutang, Utang, Pendapatan/Beban
 - Pencatatan Gaji (+PPh 21, THR, karyawan baru, Desember) — **SEBAGIAN** (F20 payrolls mode RATE/TER/ANNUAL; F27 `kind` REGULAR/THR/BONUS dan `calculation=TRUE_UP` untuk perhitungan setahun/Desember; F46 Form 1721 Tahunan `reports/pph21-1721` + `.csv`; F67 Pencatatan Gaji lengkap — PPh 21 THR/bonus (`INCREMENTAL`), Desember otomatis `TRUE_UP`, karyawan baru pro-rata + penghasilan/PPh sebelumnya, komponen gaji (`pension_contribution`, `bpjs_health`), akun beban/utang PPh 21 per transaksi, jatuh tempo PPh 21, metode pembayaran BANK/PAYABLE, `POST /payrolls/:id/pay`, karyawan non-taxable; lihat entri F67 di bawah).
 - Anggaran / Transfer Anggaran / Monitor Anggaran — **ADA** (F13: `budgets` + `reports/budget-variance`; F44: transfer anggaran `GET/POST /budget-transfers`).
 - Pinjaman Karyawan — **ADA** (F25.2: `employee-loans` + angsuran + void, jurnal Dr 1170 / Cr bank, bunga ke 4200, laporan `reports/employee-loans` per karyawan).
-- Histori Akun — **SEBAGIAN** (bisa lihat buku besar per akun; buku besar pembantu piutang/utang, kartu uang muka, retur per barang, laba ditahan, perubahan ekuitas, arus kas multi periode, perbandingan periode F26.2).
+- Histori Akun — **ADA** (bisa lihat buku besar per akun; buku besar pembantu piutang/utang, kartu uang muka, retur per barang, laba ditahan, perubahan ekuitas, arus kas multi periode, perbandingan periode F26.2; F69 ekspor CSV buku besar per akun `report=ledger` + tombol "Ekspor CSV" di tab Buku Besar).
 
 ### 5. Kas & Bank — ADA
 - Pembayaran, Penerimaan, Transfer Bank — **ADA** (F3).
@@ -350,3 +350,10 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - Route `src/ledger/tax.controller.ts` (permission modul `payroll`): `GET/POST employees`, `PUT employees/:id`, `POST/GET payrolls`, `POST payrolls/:id/void`, `POST payrolls/:id/pay`, `GET reports/payroll-summary`.
   - UI tab Pajak (`public/index.html`): form karyawan + `empTaxable` (checkbox "Kena PPh 21"), `empPphStart`, `empPriorGross`, `empPriorPph`, kolom tabel karyawan "PPh 21", "Mulai PPh", "Penghasilan Sebelumnya", "PPh Sebelumnya"; form payroll + `prPayMethod` (Transfer Bank / Utang Gaji), `prSalaryAcc`, `prTaxAcc`, `prDueDate`, tabel payroll + kolom "Jatuh Tempo PPh", "Dibayar", tombol `Bayar` (`.prPay`, memanggil `/payrolls/:id/pay`).
   - Test `test/f67-payroll-complete.test.ts` (5 tes): THR/Bonus INCREMENTAL, Desember otomatis TRUE_UP + recount setahun, karyawan baru pro-rata + prior gross/PPh, karyawan non-taxable + akun kustom + jatuh tempo + PAYABLE → bayar → void, validasi input.
+
+- **F69**: Histori Akun lengkap — ekspor CSV buku besar per akun:
+  - Service `src/ledger/finance-reports.service.ts`: `accountLedger(db, companyId, accountId, from?, to?)` (dipindah dari `ledger.controller.ts`) → `{ account: { id, code, name, type, normalBalance }, from, to, openingBalance, lines, closingBalance }`, saldo berjalan `debit - kredit`. Error: `accountId required` (400), `Account not found` (404).
+  - CSV `report=ledger&accountId=<id>&from=&to=` di `src/ledger/report-csv.ts`: header `Tanggal,Nomor,Memo,Debit,Kredit,Saldo`, baris `Saldo Awal`, rincian jurnal, baris `Saldo Akhir`; filename `ledger-<kode akun>-<from>-<to>.csv`.
+  - Route `src/ledger/reports.controller.ts`: `GET /reports/export` menambah parameter `accountId`.
+  - UI tab Buku Besar: tombol `ledgerCsv` "Ekspor CSV" (memakai `ledgerAcc`, `ledgerFrom`, `ledgerTo`).
+  - Test `test/finance-reports.test.ts` (F26.2 CSV export): 1 tes tambahan (`exports the account ledger with opening and closing rows`).

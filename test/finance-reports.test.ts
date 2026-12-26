@@ -690,4 +690,32 @@ describe("F26.2 CSV export", () => {
     const bad = await csv("report=nope");
     expect(bad.status).toBe(400);
   });
+
+  it("exports the account ledger with opening and closing rows", async () => {
+    const s = await seedLedger();
+    const accounts = await api(s, "/accounts");
+    const acc = (accounts.body.data as { id: string; code: string }[]).find((a) => a.code === "4100")!;
+    const rep = await api(
+      s,
+      `/reports/ledger?accountId=${acc.id}&from=2026-01-01&to=2026-01-31`,
+    );
+    expect(rep.status, JSON.stringify(rep.body)).toBe(200);
+    expect(rep.body.lines.length).toBeGreaterThan(0);
+
+    const res = await fetch(
+      `${base}/api/v1/reports/export?report=ledger&accountId=${acc.id}&from=2026-01-01&to=2026-01-31`,
+      { headers: { Authorization: `Bearer ${s.token}`, "X-Company-Id": s.companyId } },
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-disposition")).toContain("ledger-4100");
+    const text = (await res.text()).trimEnd();
+    const rows = text.split("\r\n");
+    expect(rows[0]).toBe("Tanggal,Nomor,Memo,Debit,Kredit,Saldo");
+    expect(rows[1]).toBe(`,,Saldo Awal,,,${rep.body.openingBalance}`);
+    expect(rows[rows.length - 1]).toBe(`,,Saldo Akhir,,,${rep.body.closingBalance}`);
+    expect(rows.length).toBe(rep.body.lines.length + 3);
+    expect(rows[2]).toContain(rep.body.lines[0].number);
+    expect(rows[2]).toContain(rep.body.lines[0].balance);
+  });
 });
+

@@ -218,6 +218,7 @@
             <label>Dari<input id="ledgerFrom" type="date" /></label>
             <label>Sampai<input id="ledgerTo" type="date" /></label>
             <button id="ledgerRun">Tampilkan</button>
+            <button id="ledgerCsv" class="ghost">Ekspor CSV</button>
           </div>
           <p id="ledgerMsg" class="msg"></p>
           <table>
@@ -3045,6 +3046,11 @@
           $("ledgerFoot").textContent = `${money(rep.openingBalance)} → ${money(rep.closingBalance)}`;
           setMsg("ledgerMsg", rep.account.code + " " + rep.account.name, "ok");
         } catch (e) { setMsg("ledgerMsg", e.message, "err"); }
+      };
+      $("ledgerCsv").onclick = async () => {
+        const acc = $("ledgerAcc").value;
+        if (!acc) { setMsg("ledgerMsg", "Pilih akun dulu", "err"); return; }
+        await downloadCsv("ledger", { accountId: acc, from: $("ledgerFrom").value, to: $("ledgerTo").value }, "ledgerMsg");
       };
 
       async function loadTrialBalance() {
