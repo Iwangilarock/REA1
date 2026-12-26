@@ -476,6 +476,11 @@
             <label>FOB<select id="siFob"></select></label>
             <label>PPN<input id="siTax" type="number" step="0.01" value="0" /></label>
             <label>Diskon Header<input id="siDiscount" type="number" step="0.01" value="0" /></label>
+            <label>Diskon Bertingkat %<input id="siTiers" placeholder="10,5" /></label>
+            <label>Mata Uang<input id="siCurrency" value="IDR" /></label>
+            <label>Kurs<input id="siRate" type="number" step="0.0001" value="1" /></label>
+            <label>PPh 23 Dipotong<input id="siWithholding" type="number" step="0.01" value="0" /></label>
+            <label>No. Bukti Potong<input id="siWithholdingNo" placeholder="Nomor bupot" /></label>
             <label>Salesman<select id="siSalesperson"><option value="">— tanpa salesman —</option></select></label>
             <label>Kategori Penjualan<select id="siCategory"><option value="">— tanpa kategori —</option></select></label>
             <label>Gift Voucher<input id="siGiftVoucher" placeholder="Kode, pisah koma" /></label>
@@ -3747,6 +3752,13 @@
             fob: $("siFob").value || undefined,
             taxAmount: $("siTax").value || "0",
             discountAmount: $("siDiscount").value || "0",
+            discountTiers: $("siTiers").value
+              ? $("siTiers").value.split(",").map((x) => x.trim()).filter(Boolean)
+              : undefined,
+            currencyCode: $("siCurrency").value || "IDR",
+            exchangeRate: $("siRate").value || undefined,
+            withholdingAmount: $("siWithholding").value || "0",
+            withholdingNumber: $("siWithholdingNo").value || undefined,
             salespersonId: $("siSalesperson").value || undefined,
             salesCategoryId: $("siCategory").value || undefined,
             giftVoucherCodes: $("siGiftVoucher").value
@@ -3761,6 +3773,8 @@
           $("siCustomer").value = ""; $("siContact").value = ""; $("siTax").value = "0"; $("siMemo").value = "";
           $("siDeliveryTerm").value = ""; $("siFob").value = ""; $("siDiscount").value = "0"; $("siSalesperson").value = "";
           $("siCategory").value = ""; $("siGiftVoucher").value = "";
+          $("siTiers").value = ""; $("siCurrency").value = "IDR"; $("siRate").value = "1";
+          $("siWithholding").value = "0"; $("siWithholdingNo").value = "";
           await loadSalesInvoices(); renderSalesDocs();
         } catch (e) { setMsg("siMsg", e.message, "err"); }
       };
@@ -3777,7 +3791,7 @@
         salesState.invoices = res.data || [];
         $("siBody").innerHTML = salesState.invoices.map((p) => `<tr>
           <td>${p.number}</td><td>${String(p.date).slice(0, 10)}</td><td>${p.customer_name}</td>
-          <td class="num">${money(p.total)}</td><td class="num">${money(p.tax_amount)}</td>
+          <td class="num">${money(p.total)}${p.currency_code && p.currency_code !== "IDR" ? `<br><small>${p.currency_code} ${p.foreign_total} @ ${p.exchange_rate}</small>` : ""}${Number(p.withholding_amount) > 0 ? `<br><small>PPh 23 ${money(p.withholding_amount)}</small>` : ""}</td><td class="num">${money(p.tax_amount)}</td>
           <td class="num">${money(p.remaining)}</td><td>${p.status}</td>
           <td>
             <button class="ghost" data-print-si="${p.id}">Cetak</button>

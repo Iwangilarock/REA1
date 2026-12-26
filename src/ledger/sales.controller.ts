@@ -145,6 +145,11 @@ export class SalesController {
       deliveryTermId?: string;
       fob?: string;
       discountAmount?: string | number;
+      discountTiers?: (string | number)[];
+      withholdingAmount?: string | number;
+      withholdingNumber?: string;
+      currencyCode?: string;
+      exchangeRate?: string | number;
       salespersonId?: string;
       salesCategoryId?: string;
       giftVoucherCodes?: string[];

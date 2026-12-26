@@ -160,8 +160,8 @@ async function dpRefundForDp(
 }
 
 export async function salesInvoiceRemaining(db: Queryable, companyId: string, invoiceId: string): Promise<bigint> {
-  const inv = await db.query<{ total: string; tax_amount: string }>(
-    `SELECT total, tax_amount FROM sales_invoices WHERE id = $1 AND company_id = $2`,
+  const inv = await db.query<{ total: string; tax_amount: string; withholding_amount: string }>(
+    `SELECT total, tax_amount, withholding_amount FROM sales_invoices WHERE id = $1 AND company_id = $2`,
     [invoiceId, companyId],
   );
   const row = inv.rows[0];
@@ -176,7 +176,8 @@ export async function salesInvoiceRemaining(db: Queryable, companyId: string, in
   const returns = await salesReturnSum(db, companyId, invoiceId);
   const applied = await dpAppliedSum(db, companyId, "SALES", invoiceId);
   const retApplied = await returnApplicationSum(db, companyId, "SALES", invoiceId);
-  return dec(row.total) + dec(row.tax_amount) - dec(paid.rows[0]?.amount ?? "0") - returns - applied - retApplied;
+  return dec(row.total) + dec(row.tax_amount) - dec(row.withholding_amount)
+    - dec(paid.rows[0]?.amount ?? "0") - returns - applied - retApplied;
 }
 
 export async function purchaseInvoiceRemaining(db: Queryable, companyId: string, invoiceId: string): Promise<bigint> {

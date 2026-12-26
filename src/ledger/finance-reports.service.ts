@@ -72,7 +72,7 @@ export async function arLedger(
   const partyWhere = customer ? "AND customer_name = $2" : "";
 
   const invoices = await db.query<{ date: string; number: string; party: string; amount: string }>(
-    `SELECT date::text AS date, number, customer_name AS party, total + tax_amount AS amount
+    `SELECT date::text AS date, number, customer_name AS party, total + tax_amount - withholding_amount AS amount
        FROM sales_invoices
       WHERE company_id = $1 AND status IN ('POSTED','PAID') ${partyWhere}`,
     customer ? [companyId, customer] : [companyId],
@@ -154,7 +154,9 @@ export async function arLedger(
     party: string;
     amount: string;
   }>(
-    `SELECT sr.date::text AS date, sr.number, si.customer_name AS party, sr.amount
+    `SELECT sr.date::text AS date, sr.number, si.customer_name AS party,
+            CASE WHEN sr.currency_code = 'IDR' AND sr.base_amount = 0 AND sr.base_withholding = 0
+                 THEN sr.amount ELSE sr.base_amount + sr.base_withholding END AS amount
        FROM sales_receipts sr
        JOIN sales_invoices si ON si.id = sr.invoice_id
       WHERE sr.company_id = $1 AND sr.status = 'POSTED' ${customer ? "AND si.customer_name = $2" : ""}`,

@@ -110,6 +110,32 @@ function normalizeHeaderDiscount(v: unknown, linesTotal: bigint): bigint {
   return d;
 }
 
+// Diskon bertingkat: tiap tingkat berupa persen, diterapkan berurutan setelah diskon header.
+function normalizeDiscountTiers(v: unknown): bigint[] {
+  if (v === undefined || v === null || v === "") return [];
+  const raw = Array.isArray(v) ? v : String(v).split(",");
+  if (raw.length > 5) throw new LedgerError("discountTiers max 5 levels", 400);
+  const tiers: bigint[] = [];
+  for (const t of raw) {
+    if (t === undefined || t === null || String(t).trim() === "") continue;
+    const pct = dec(String(t).trim());
+    if (pct <= 0n || pct > 100n * SCALE) throw new LedgerError("discount tier must be between 0 and 100", 400);
+    tiers.push(pct);
+  }
+  return tiers;
+}
+
+function applyDiscountTiers(base: bigint, tiers: bigint[]): { discount: bigint; result: bigint } {
+  let running = base;
+  let discount = 0n;
+  for (const pct of tiers) {
+    const d = (running * pct + 50n * SCALE) / (100n * SCALE);
+    discount += d;
+    running -= d;
+  }
+  return { discount, result: running };
+}
+
 // ------------------------------------------------------------------ SO
 
 async function getSoRow(db: Queryable, companyId: string, id: string) {
@@ -682,13 +708,19 @@ async function getInvoiceRow(db: Queryable, companyId: string, id: string) {
     discount_amount: string; salesperson_id: string | null; salesperson_name: string | null;
     gift_voucher_amount: string; sales_category_id: string | null;
     sales_category_code: string | null; sales_category_name: string | null;
+    discount_tiers: unknown; withholding_amount: string; withholding_number: string;
+    currency_code: string; exchange_rate: string; foreign_total: string; foreign_tax_amount: string;
+    foreign_discount_amount: string; foreign_gift_voucher_amount: string; foreign_withholding_amount: string;
   }>(
     `SELECT si.id, si.number, si.date, si.customer_name, si.contact_id, si.so_id, si.status, si.tax_amount, si.total,
             si.journal_id, si.memo, si.created_at, si.due_date, si.payment_term_id, si.project_id,
             si.delivery_term_id, si.fob, dt.name AS delivery_term_name,
             si.discount_amount, si.salesperson_id, sp.name AS salesperson_name,
             si.gift_voucher_amount, si.sales_category_id,
-            sc.code AS sales_category_code, sc.name AS sales_category_name
+            sc.code AS sales_category_code, sc.name AS sales_category_name,
+            si.discount_tiers, si.withholding_amount, si.withholding_number,
+            si.currency_code, si.exchange_rate, si.foreign_total, si.foreign_tax_amount,
+            si.foreign_discount_amount, si.foreign_gift_voucher_amount, si.foreign_withholding_amount
        FROM sales_invoices si
        LEFT JOIN delivery_terms dt ON dt.id = si.delivery_term_id
        LEFT JOIN salespersons sp ON sp.id = si.salesperson_id
@@ -717,6 +749,11 @@ export async function createSalesInvoice(
     deliveryTermId?: string;
     fob?: string;
     discountAmount?: string | number;
+    discountTiers?: (string | number)[];
+    withholdingAmount?: string | number;
+    withholdingNumber?: string;
+    currencyCode?: string;
+    exchangeRate?: string | number;
     salespersonId?: string;
     salesCategoryId?: string;
     giftVoucherCodes?: string[];
@@ -738,6 +775,9 @@ export async function createSalesInvoice(
   for (const l of lines) l.itemId = await resolveItemId(db, ctx.companyId, l.itemId);
   const linesTotal = lines.reduce((acc, l) => acc + l.amount, 0n);
   const discountAmount = normalizeHeaderDiscount(body.discountAmount, linesTotal);
+  const discountTiers = normalizeDiscountTiers(body.discountTiers);
+  const tiered = applyDiscountTiers(linesTotal - discountAmount, discountTiers);
+  const discountTotal = discountAmount + tiered.discount;
 
   let salesCategoryId: string | null = null;
   if (body.salesCategoryId) {
@@ -774,7 +814,7 @@ export async function createSalesInvoice(
     voucherTotal += amt;
     vouchers.push({ id: v.id, code, amount: amt });
   }
-  const grossTotal = linesTotal - discountAmount;
+  const grossTotal = linesTotal - discountTotal;
   const total = grossTotal - voucherTotal;
   if (total < 0n) throw new LedgerError("Gift voucher amount exceeds invoice total", 400);
   let tax = 0n;
@@ -783,6 +823,35 @@ export async function createSalesInvoice(
     if (tax < 0n) throw new LedgerError("taxAmount cannot be negative", 400);
   }
   if (total + tax <= 0n) throw new LedgerError("Invoice total must be greater than 0", 400);
+
+  let withholding = 0n;
+  if (body.withholdingAmount !== undefined && body.withholdingAmount !== null && body.withholdingAmount !== "") {
+    withholding = dec(body.withholdingAmount);
+    if (withholding < 0n) throw new LedgerError("withholdingAmount cannot be negative", 400);
+  }
+  const withholdingNumber = String(body.withholdingNumber ?? "").trim();
+  if (withholding > 0n && !withholdingNumber) throw new LedgerError("withholdingNumber required", 400);
+  if (withholding > total + tax) throw new LedgerError("withholdingAmount cannot exceed invoice total", 400);
+
+  const currencyCode = String(body.currencyCode ?? "IDR").trim().toUpperCase() || "IDR";
+  let rate = dec("1");
+  if (body.exchangeRate !== undefined && body.exchangeRate !== null && body.exchangeRate !== "") {
+    rate = positive(body.exchangeRate, "exchangeRate");
+  }
+  if (currencyCode !== "IDR" && (body.exchangeRate === undefined || body.exchangeRate === null || body.exchangeRate === "")) {
+    throw new LedgerError("exchangeRate required for foreign currency", 400);
+  }
+  const cur = await db.query(`SELECT 1 FROM currencies WHERE code = $1`, [currencyCode]);
+  if (!cur.rows.length) throw new LedgerError(`Currency not found: ${currencyCode}`, 400);
+
+  // Konversi ke IDR (basis jurnal). AR = total + PPN - PPh 23 dipotong.
+  const baseGross = mulAmount(grossTotal, rate);
+  const baseVoucher = mulAmount(voucherTotal, rate);
+  const baseTax = mulAmount(tax, rate);
+  const baseWithholding = mulAmount(withholding, rate);
+  const baseDiscount = mulAmount(discountTotal, rate);
+  const baseTotal = baseGross - baseVoucher;
+  const baseReceivable = baseTotal + baseTax - baseWithholding;
 
   const salesPref = await salesPrefs(db, ctx.companyId);
   const revenueAccount = await accountIdByCode(db, ctx.companyId, salesPref.salesAccount);
@@ -818,14 +887,18 @@ export async function createSalesInvoice(
   }
 
   const baseLines: { accountId: string; debit?: string; credit?: string }[] = [
-    { accountId: arAccount, debit: fmt(total + tax) },
-    { accountId: creditAccount, credit: fmt(grossTotal) },
+    { accountId: arAccount, debit: fmt(baseReceivable) },
+    { accountId: creditAccount, credit: fmt(baseGross) },
   ];
-  if (voucherTotal > 0n) {
+  if (baseVoucher > 0n) {
     const voucherAccount = await accountIdByCode(db, ctx.companyId, "4210");
-    baseLines.push({ accountId: voucherAccount, debit: fmt(voucherTotal) });
+    baseLines.push({ accountId: voucherAccount, debit: fmt(baseVoucher) });
   }
-  if (tax > 0n) baseLines.push({ accountId: vatAccount, credit: fmt(tax) });
+  if (baseTax > 0n) baseLines.push({ accountId: vatAccount, credit: fmt(baseTax) });
+  if (baseWithholding > 0n) {
+    const whtAccount = await accountIdByCode(db, ctx.companyId, "1160");
+    baseLines.push({ accountId: whtAccount, debit: fmt(baseWithholding) });
+  }
   const journalLines = projectId ? baseLines.map((l) => ({ ...l, projectId })) : baseLines;
 
   const number = await nextNumber(db, ctx.companyId, "SI", "sales_invoices");
@@ -844,14 +917,20 @@ export async function createSalesInvoice(
     `INSERT INTO sales_invoices
        (id, company_id, number, date, customer_name, contact_id, so_id, status, tax_amount, total, journal_id, memo,
         due_date, payment_term_id, project_id, delivery_term_id, fob, discount_amount, salesperson_id,
-        sales_category_id, gift_voucher_amount)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,'POSTED',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+        sales_category_id, gift_voucher_amount, discount_tiers, withholding_amount, withholding_number,
+        currency_code, exchange_rate, foreign_total, foreign_tax_amount, foreign_discount_amount,
+        foreign_gift_voucher_amount, foreign_withholding_amount)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,'POSTED',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
+             $21,$22,$23,$24,$25,$26,$27,$28,$29,$30)`,
     [
       id, ctx.companyId, number, body.date, customerName, contactId,
-      body.soId ?? null, fmt(tax), fmt(total), journal.id, memo,
+      body.soId ?? null, fmt(baseTax), fmt(baseTotal), journal.id, memo,
       due.dueDate, due.paymentTermId, projectId, deliveryTerm?.id ?? null, fob,
-      fmt(discountAmount), salesperson?.id ?? null,
-      salesCategoryId, fmt(voucherTotal),
+      fmt(baseDiscount), salesperson?.id ?? null,
+      salesCategoryId, fmt(baseVoucher),
+      JSON.stringify(discountTiers.map((p) => fmt(p))), fmt(baseWithholding), withholdingNumber,
+      currencyCode, fmt(rate), fmt(total), fmt(tax), fmt(discountTotal),
+      fmt(voucherTotal), fmt(withholding),
     ],
   );
   for (const v of vouchers) {
@@ -875,7 +954,7 @@ export async function createSalesInvoice(
     action: "POST",
     entity: "sales_invoice",
     entityId: id,
-    detail: { number, journal: journal.number, total: fmt(total), tax: fmt(tax) },
+    detail: { number, journal: journal.number, total: fmt(baseTotal), tax: fmt(baseTax), currency: currencyCode, withholding: fmt(baseWithholding) },
   });
   return {
     id,
@@ -891,15 +970,25 @@ export async function createSalesInvoice(
     deliveryTermId: deliveryTerm?.id ?? null,
     deliveryTermName: deliveryTerm?.name ?? null,
     fob,
-    discountAmount: fmt(discountAmount),
+    discountAmount: fmt(baseDiscount),
+    discountTiers: discountTiers.map((p) => fmt(p)),
     salespersonId: salesperson?.id ?? null,
     salespersonName: salesperson?.name ?? null,
     salesCategoryId,
-    giftVoucherAmount: fmt(voucherTotal),
+    giftVoucherAmount: fmt(baseVoucher),
     giftVoucherCodes: vouchers.map((v) => v.code),
-    taxAmount: fmt(tax),
-    total: fmt(total),
-    totalReceivable: fmt(total + tax),
+    taxAmount: fmt(baseTax),
+    total: fmt(baseTotal),
+    withholdingAmount: fmt(baseWithholding),
+    withholdingNumber,
+    currencyCode,
+    exchangeRate: fmt(rate),
+    foreignTotal: fmt(total),
+    foreignTaxAmount: fmt(tax),
+    foreignDiscountAmount: fmt(discountTotal),
+    foreignGiftVoucherAmount: fmt(voucherTotal),
+    foreignWithholdingAmount: fmt(withholding),
+    totalReceivable: fmt(baseReceivable),
     journalId: journal.id,
     journalNumber: journal.number,
   };
@@ -913,13 +1002,19 @@ export async function listSalesInvoices(db: Queryable, companyId: string) {
     discount_amount: string; salesperson_id: string | null; salesperson_name: string | null;
     gift_voucher_amount: string; sales_category_id: string | null;
     sales_category_code: string | null; sales_category_name: string | null;
+    discount_tiers: unknown; withholding_amount: string; withholding_number: string;
+    currency_code: string; exchange_rate: string; foreign_total: string; foreign_tax_amount: string;
+    foreign_discount_amount: string; foreign_gift_voucher_amount: string; foreign_withholding_amount: string;
   }>(
     `SELECT si.id, si.number, si.date, si.customer_name, si.contact_id, si.so_id, si.status, si.tax_amount, si.total,
             si.journal_id, si.memo, si.created_at, si.due_date, si.payment_term_id, si.project_id,
             si.delivery_term_id, si.fob, dt.name AS delivery_term_name,
             si.discount_amount, si.salesperson_id, sp.name AS salesperson_name,
             si.gift_voucher_amount, si.sales_category_id,
-            sc.code AS sales_category_code, sc.name AS sales_category_name
+            sc.code AS sales_category_code, sc.name AS sales_category_name,
+            si.discount_tiers, si.withholding_amount, si.withholding_number,
+            si.currency_code, si.exchange_rate, si.foreign_total, si.foreign_tax_amount,
+            si.foreign_discount_amount, si.foreign_gift_voucher_amount, si.foreign_withholding_amount
        FROM sales_invoices si
        LEFT JOIN delivery_terms dt ON dt.id = si.delivery_term_id
        LEFT JOIN salespersons sp ON sp.id = si.salesperson_id
@@ -930,9 +1025,7 @@ export async function listSalesInvoices(db: Queryable, companyId: string) {
   );
   const data = [];
   for (const inv of r.rows) {
-    const total = dec(inv.total);
-    const tax = dec(inv.tax_amount);
-    const receivable = total + tax;
+    const receivable = dec(inv.total) + dec(inv.tax_amount) - dec(inv.withholding_amount);
     const paid = await receivedAmountForInvoice(db, companyId, inv.id);
     const deducted = await returnsAndAppliedForInvoice(db, companyId, inv.id);
     data.push({
@@ -959,7 +1052,7 @@ export async function getSalesInvoice(db: Queryable, companyId: string, id: stri
   );
   const total = dec(inv.total);
   const tax = dec(inv.tax_amount);
-  const receivable = total + tax;
+  const receivable = total + tax - dec(inv.withholding_amount);
   const paid = await receivedAmountForInvoice(db, companyId, id);
   const deducted = await returnsAndAppliedForInvoice(db, companyId, id);
   return {
@@ -1015,7 +1108,7 @@ export async function createSalesReceipt(
   const inv = await getInvoiceRow(db, ctx.companyId, body.invoiceId);
   if (inv.status === "VOID") throw new LedgerError("Sales invoice is VOID", 400);
 
-  const receivable = dec(inv.total) + dec(inv.tax_amount);
+  const receivable = dec(inv.total) + dec(inv.tax_amount) - dec(inv.withholding_amount);
   const paid = await receivedAmountForInvoice(db, ctx.companyId, body.invoiceId);
   const deducted = await returnsAndAppliedForInvoice(db, ctx.companyId, body.invoiceId);
   const remaining = receivable - paid - deducted;

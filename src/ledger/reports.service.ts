@@ -27,10 +27,12 @@ export async function agingReceivable(db: Queryable, companyId: string, asOfRaw:
 
   const r = await db.query<{
     id: string; number: string; customer_name: string; date: string | Date; due_date: string | Date | null;
-    total: string; tax_amount: string; paid: string; returned: string; applied: string;
+    total: string; tax_amount: string; withholding_amount: string; paid: string; returned: string; applied: string;
   }>(
-    `SELECT si.id, si.number, si.customer_name, si.date, si.due_date, si.total, si.tax_amount,
-            COALESCE((SELECT SUM(sr.amount) FROM sales_receipts sr
+    `SELECT si.id, si.number, si.customer_name, si.date, si.due_date, si.total, si.tax_amount, si.withholding_amount,
+            COALESCE((SELECT SUM(CASE WHEN sr.currency_code = 'IDR' AND sr.base_amount = 0 AND sr.base_withholding = 0
+                                       THEN sr.amount ELSE sr.base_amount + sr.base_withholding END)
+                        FROM sales_receipts sr
                        WHERE sr.company_id = si.company_id AND sr.invoice_id = si.id
                          AND sr.status = 'POSTED'), 0) AS paid,
             COALESCE((SELECT SUM(srt.total + srt.tax_amount) FROM sales_returns srt
@@ -56,7 +58,7 @@ export async function agingReceivable(db: Queryable, companyId: string, asOfRaw:
     const dueDate = inv.due_date
       ? (inv.due_date instanceof Date ? inv.due_date.toISOString().slice(0, 10) : String(inv.due_date).slice(0, 10))
       : date;
-    const receivable = dec(inv.total) + dec(inv.tax_amount);
+    const receivable = dec(inv.total) + dec(inv.tax_amount) - dec(inv.withholding_amount);
     const paid = dec(inv.paid);
     const outstanding = receivable - paid - dec(inv.returned) - dec(inv.applied);
     if (outstanding <= 0n) continue;
