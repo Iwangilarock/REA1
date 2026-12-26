@@ -1492,6 +1492,25 @@
             <button class="ghost" data-adv="net-worth-chart">Grafik Harta Bersih</button>
             <button class="ghost" data-adv="sales-vs-profit">Selisih Penjualan vs Laba Rugi</button>
           </div>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Laporan Keuangan Lanjutan (F74)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Periode<input id="f74Period" type="month" /></label>
+            <label>Bulan proyeksi<input id="f74Months" type="number" min="1" max="12" value="12" style="width:70px" /></label>
+            <label>Tanggal s/d<input id="f74AsOf" type="date" /></label>
+            <button class="ghost" data-adv="balance-sheet-skontro">Neraca Skontro</button>
+            <button class="ghost" data-advcsv="balance-sheet-skontro">CSV Skontro</button>
+            <button class="ghost" data-adv="financial-ratios">Rasio Keuangan</button>
+            <button class="ghost" data-advcsv="financial-ratios">CSV Rasio</button>
+            <button class="ghost" data-adv="cash-projection">Proyeksi Kas</button>
+            <button class="ghost" data-advcsv="cash-projection">CSV Proyeksi Kas</button>
+            <button class="ghost" data-adv="financial-focus">Fokus Keuangan</button>
+            <button class="ghost" data-advcsv="financial-focus">CSV Fokus Keuangan</button>
+            <button class="ghost" data-adv="income-statement-budget">Laba Rugi vs Anggaran</button>
+            <button class="ghost" data-advcsv="income-statement-budget">CSV Laba Rugi vs Anggaran</button>
+            <button class="ghost" data-adv="financial-charts">Data Grafik Keuangan</button>
+            <button class="ghost" data-advcsv="financial-charts">CSV Grafik Keuangan</button>
+          </div>
           <p id="advMsg" class="msg"></p>
           <div id="advSummary" class="row" style="margin-bottom:8px;gap:16px"></div>
           <div style="overflow-x:auto"><table id="advTable"><thead id="advHead"></thead><tbody id="advBody"></tbody></table></div>
@@ -5972,9 +5991,93 @@
       }
       loadAdvBanks();
 
+      const F74_ADV = ["balance-sheet-skontro", "financial-ratios", "cash-projection", "financial-focus", "income-statement-budget", "financial-charts"];
+      function f74Query(name) {
+        const q = new URLSearchParams();
+        const today = new Date().toISOString().slice(0, 10);
+        if (name === "balance-sheet-skontro" || name === "financial-focus") {
+          q.set("asOf", $("f74AsOf").value || $("advTo").value || today);
+        } else if (name === "financial-ratios" || name === "financial-charts") {
+          if ($("advFrom").value) q.set("from", $("advFrom").value);
+          if ($("advTo").value) q.set("to", $("advTo").value);
+          q.set("granularity", $("advGran").value);
+        } else if (name === "cash-projection") {
+          q.set("asOf", $("f74AsOf").value || $("advTo").value || today);
+          q.set("months", $("f74Months").value || "12");
+        } else if (name === "income-statement-budget") {
+          const p = $("f74Period").value || ($("advFrom").value || today).slice(0, 7);
+          q.set("period", p);
+        }
+        return q;
+      }
+      document.querySelectorAll("[data-advcsv]").forEach((b) => {
+        b.onclick = async () => {
+          const name = b.dataset.advcsv;
+          try {
+            const headers = {};
+            if (state.token) headers.Authorization = "Bearer " + state.token;
+            if (state.companyId) headers["X-Company-Id"] = state.companyId;
+            const res = await fetch(`/api/v1/reports/${name}.csv?${f74Query(name).toString()}`, { headers });
+            if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.message || d.error || res.statusText); }
+            const cd = res.headers.get("Content-Disposition") || "";
+            const fname = (cd.match(/filename="([^"]+)"/) || [])[1] || name + ".csv";
+            const blob = await res.blob();
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(blob); a.download = fname; document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+            setMsg("advMsg", "CSV " + fname, "ok");
+          } catch (e) { setMsg("advMsg", e.message, "err"); }
+        };
+      });
       document.querySelectorAll("[data-adv]").forEach((b) => b.onclick = async () => {
         const name = b.dataset.adv;
         try {
+          if (F74_ADV.includes(name)) {
+            const r = await api(`/reports/${name}?${f74Query(name).toString()}`);
+            let rows, summary;
+            if (name === "balance-sheet-skontro") {
+              rows = [
+                ...(r.assets || []).map((x) => ({ Sisi: "ASET", Kelompok: "ASET", Kode: x.code, "Nama Akun": x.name, Saldo: x.balance })),
+                ...(r.liabilitiesEquity || []).map((x) => ({ Sisi: "PASIVA", Kelompok: x.group, Kode: x.code, "Nama Akun": x.name, Saldo: x.balance })),
+              ];
+              summary = `Total Aset: <b>${r.totals.assets}</b> · Total Liabilitas & Ekuitas: <b>${r.totals.liabilitiesEquity}</b> · ${r.balanced ? "Seimbang" : "TIDAK SEIMBANG"}`;
+            } else if (name === "financial-focus") {
+              rows = [
+                { Indikator: "Kas & Bank", Nilai: r.cashBank },
+                { Indikator: "Piutang Usaha", Nilai: r.receivables },
+                { Indikator: "Utang Usaha", Nilai: r.payables },
+                { Indikator: "Persediaan", Nilai: r.inventory },
+                { Indikator: "Total Aset", Nilai: r.totalAssets },
+                { Indikator: "Total Liabilitas", Nilai: r.totalLiabilities },
+                { Indikator: "Modal", Nilai: r.equity },
+                { Indikator: "Laba Ditahan", Nilai: r.retainedEarnings },
+                { Indikator: "Total Ekuitas", Nilai: r.totalEquity },
+                { Indikator: "Kekayaan Bersih", Nilai: r.netWorth },
+                { Indikator: `Pendapatan ${r.month.period}`, Nilai: r.month.revenue },
+                { Indikator: `Beban ${r.month.period}`, Nilai: r.month.expense },
+                { Indikator: `Laba Bersih ${r.month.period}`, Nilai: r.month.netIncome },
+                { Indikator: "Rasio Lancar", Nilai: r.ratios.currentRatio },
+                { Indikator: "Rasio Cepat", Nilai: r.ratios.quickRatio },
+                { Indikator: "Utang/Aset (%)", Nilai: r.ratios.debtToAssetPct },
+                { Indikator: "ROA (%)", Nilai: r.ratios.roaPct },
+                { Indikator: "ROE (%)", Nilai: r.ratios.roePct },
+              ];
+              summary = `Kekayaan bersih: <b>${r.netWorth}</b> · Kas & bank: <b>${r.cashBank}</b>`;
+            } else if (name === "financial-charts") {
+              rows = r.points || [];
+              summary = `Periode: <b>${(r.labels || []).join(", ")}</b>`;
+            } else {
+              rows = r.rows || [];
+              summary = Object.entries(r).filter(([, v]) => v !== null && typeof v !== "object").map(([k, v]) => `${k}: <b>${v}</b>`).join(" · ");
+            }
+            $("nwChart").style.display = "none";
+            const keys = rows.length ? Object.keys(rows[0]) : [];
+            $("advHead").innerHTML = `<tr>${keys.map((k) => `<th>${k}</th>`).join("")}</tr>`;
+            $("advBody").innerHTML = rows.map((x) => `<tr>${keys.map((k) => `<td>${x[k] === null || x[k] === undefined ? "" : x[k]}</td>`).join("")}</tr>`).join("");
+            $("advSummary").innerHTML = summary;
+            setMsg("advMsg", `${rows.length} baris`, "ok");
+            return;
+          }
           const q = new URLSearchParams();
           if ($("advFrom").value) q.set("from", $("advFrom").value);
           if ($("advTo").value) q.set("to", $("advTo").value);

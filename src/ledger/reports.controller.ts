@@ -31,10 +31,22 @@ import {
 import {
   apLedger,
   arLedger,
+  balanceSheetSkontro,
+  balanceSheetSkontroCsv,
   bankHistory,
   cashFlowMulti,
+  cashProjection,
+  cashProjectionCsv,
   downPaymentCard,
   equityChanges,
+  financialCharts,
+  financialChartsCsv,
+  financialFocus,
+  financialFocusCsv,
+  financialRatios,
+  financialRatiosCsv,
+  incomeStatementBudget,
+  incomeStatementBudgetCsv,
   paymentsReceipts,
   periodComparison,
   retainedEarnings,
@@ -470,5 +482,132 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return bankHistory(db, ctx.companyId, bankAccountId, from, to);
+  }
+
+  // F74: Neraca bentuk skontro (Aset kiri, Liabilitas & Ekuitas kanan).
+  @Get("reports/balance-sheet-skontro")
+  async balanceSheetSkontro(@Req() req: Request, @Query("asOf") asOf?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return balanceSheetSkontro(db, ctx.companyId, asOf);
+  }
+
+  @Get("reports/balance-sheet-skontro.csv")
+  async balanceSheetSkontroCsv(@Req() req: Request, @Res() res: Response, @Query("asOf") asOf?: string) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await balanceSheetSkontroCsv(db, ctx.companyId, asOf);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  // F74: Rasio keuangan (likuiditas, solvabilitas, aktivitas, profitabilitas).
+  @Get("reports/financial-ratios")
+  async financialRatios(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("granularity") granularity?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return financialRatios(db, ctx.companyId, from, to, granularity);
+  }
+
+  @Get("reports/financial-ratios.csv")
+  async financialRatiosCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("granularity") granularity?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await financialRatiosCsv(db, ctx.companyId, from, to, granularity);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  // F74: Proyeksi kas dari saldo kas/bank + piutang & utang jatuh tempo.
+  @Get("reports/cash-projection")
+  async cashProjection(
+    @Req() req: Request,
+    @Query("asOf") asOf?: string,
+    @Query("months") months?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return cashProjection(db, ctx.companyId, asOf, months);
+  }
+
+  @Get("reports/cash-projection.csv")
+  async cashProjectionCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("asOf") asOf?: string,
+    @Query("months") months?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await cashProjectionCsv(db, ctx.companyId, asOf, months);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  // F74: Fokus keuangan — ringkasan kondisi keuangan pada satu tanggal.
+  @Get("reports/financial-focus")
+  async financialFocus(@Req() req: Request, @Query("asOf") asOf?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return financialFocus(db, ctx.companyId, asOf);
+  }
+
+  @Get("reports/financial-focus.csv")
+  async financialFocusCsv(@Req() req: Request, @Res() res: Response, @Query("asOf") asOf?: string) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await financialFocusCsv(db, ctx.companyId, asOf);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  // F74: Laba/rugi perbandingan anggaran (realisasi beban vs anggaran per akun).
+  @Get("reports/income-statement-budget")
+  async incomeStatementBudget(@Req() req: Request, @Query("period") period?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return incomeStatementBudget(db, ctx.companyId, period);
+  }
+
+  @Get("reports/income-statement-budget.csv")
+  async incomeStatementBudgetCsv(@Req() req: Request, @Res() res: Response, @Query("period") period?: string) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await incomeStatementBudgetCsv(db, ctx.companyId, period);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  // F74: Data grafik keuangan (aset, liabilitas, kekayaan bersih, laba, rasio).
+  @Get("reports/financial-charts")
+  async financialCharts(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("granularity") granularity?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return financialCharts(db, ctx.companyId, from, to, granularity);
+  }
+
+  @Get("reports/financial-charts.csv")
+  async financialChartsCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("granularity") granularity?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await financialChartsCsv(db, ctx.companyId, from, to, granularity);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
   }
 }

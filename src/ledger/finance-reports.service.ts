@@ -3,6 +3,9 @@
 import type { Queryable } from "../db.js";
 import { dec, fmt, LedgerError } from "../ledger.js";
 import {
+  agingPayable,
+  agingReceivable,
+  balanceSheet,
   buildPeriodColumns,
   cashFlow,
   incomeStatement,
@@ -11,6 +14,7 @@ import {
   requireGranularity,
   requireRange,
 } from "./reports.service.js";
+import { budgetVariance } from "./misc.service.js";
 
 type EntryType = "INVOICE" | "RETURN" | "DP_APPLICATION" | "RECEIPT" | "PAYMENT";
 
@@ -1355,5 +1359,558 @@ export async function accountLedger(
     openingBalance: fmt(openingBalance),
     lines,
     closingBalance: fmt(running),
+  };
+}
+
+// -------------------------------------------------- F74: laporan keuangan lanjutan
+// Neraca skontro, rasio keuangan, proyeksi kas, fokus keuangan, laba/rugi vs anggaran, grafik keuangan.
+
+const MONTHS_ID = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function requireMonthPeriod(v: string | undefined | null): string {
+  if (!v) throw new LedgerError("period required (YYYY-MM)", 400);
+  if (!/^\d{4}-\d{2}$/.test(v)) throw new LedgerError("Invalid period (YYYY-MM)", 400);
+  const m = Number(v.slice(5, 7));
+  if (m < 1 || m > 12) throw new LedgerError("Invalid period (YYYY-MM)", 400);
+  return v;
+}
+
+function monthRangeOf(period: string): { from: string; to: string } {
+  const [y, m] = period.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return {
+    from: `${y}-${String(m).padStart(2, "0")}-01`,
+    to: `${y}-${String(m).padStart(2, "0")}-${String(last).padStart(2, "0")}`,
+  };
+}
+
+function addMonthKey(period: string, offset: number): string {
+  const [y, m] = period.split("-").map(Number);
+  const total = y * 12 + (m - 1) + offset;
+  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, "0")}`;
+}
+
+function monthLabel(key: string): string {
+  const [y, m] = key.split("-").map(Number);
+  return `${MONTHS_ID[m - 1]} ${y}`;
+}
+
+function ratioValue(num: bigint, den: bigint): string | null {
+  if (den === 0n) return null;
+  return fmt((num * 10000n) / den);
+}
+
+type RatioSnapshot = {
+  currentAssets: bigint;
+  currentLiabilities: bigint;
+  inventory: bigint;
+  cash: bigint;
+  receivables: bigint;
+  payables: bigint;
+  totalAssets: bigint;
+  totalLiabilities: bigint;
+  totalEquity: bigint;
+  revenue: bigint;
+  expense: bigint;
+  netIncome: bigint;
+  currentRatio: string | null;
+  quickRatio: string | null;
+  cashRatio: string | null;
+  debtToAssetPct: string | null;
+  debtToEquityPct: string | null;
+  receivableTurnover: string | null;
+  inventoryTurnover: string | null;
+  assetTurnover: string | null;
+  grossMarginPct: string | null;
+  netMarginPct: string | null;
+  roaPct: string | null;
+  roePct: string | null;
+};
+
+function buildRatioSnapshot(
+  bs: Awaited<ReturnType<typeof balanceSheet>>,
+  pl: Awaited<ReturnType<typeof incomeStatement>>,
+): RatioSnapshot {
+  let currentAssets = 0n;
+  let inventory = 0n;
+  let cash = 0n;
+  let receivables = 0n;
+  for (const l of bs.lines.ASSET) {
+    const bal = dec(l.balance);
+    const nm = l.name.toLowerCase();
+    const codeNum = Number(l.code);
+    if (!Number.isNaN(codeNum) && codeNum < 1500) currentAssets += bal;
+    if (l.code.startsWith("13") || nm.includes("persediaan")) inventory += bal;
+    if (nm.includes("kas") || nm.includes("bank")) cash += bal;
+    if (nm.includes("piutang")) receivables += bal;
+  }
+  let currentLiabilities = 0n;
+  let payables = 0n;
+  for (const l of bs.lines.LIABILITY) {
+    const bal = -dec(l.balance);
+    if (l.code.startsWith("21") || l.code.startsWith("22")) currentLiabilities += bal;
+    if (l.code === "2100" || l.name.toLowerCase().includes("utang usaha")) payables += bal;
+  }
+  const totalAssets = dec(bs.assets);
+  const totalLiabilities = dec(bs.liabilities);
+  const totalEquity = dec(bs.equity) + dec(bs.retainedEarnings);
+  const revenue = dec(pl.revenue);
+  const expense = dec(pl.expense);
+  const netIncome = dec(pl.netIncome);
+  const cogs = pl.lines.EXPENSE
+    .filter((l) => l.code.startsWith("51") || l.name.toLowerCase().includes("harga pokok"))
+    .reduce((acc, l) => acc + dec(l.balance), 0n);
+  const grossProfit = revenue - cogs;
+  return {
+    currentAssets,
+    currentLiabilities,
+    inventory,
+    cash,
+    receivables,
+    payables,
+    totalAssets,
+    totalLiabilities,
+    totalEquity,
+    revenue,
+    expense,
+    netIncome,
+    currentRatio: ratioValue(currentAssets, currentLiabilities),
+    quickRatio: ratioValue(currentAssets - inventory, currentLiabilities),
+    cashRatio: ratioValue(cash, currentLiabilities),
+    debtToAssetPct: pct2(totalLiabilities, totalAssets),
+    debtToEquityPct: pct2(totalLiabilities, totalEquity),
+    receivableTurnover: ratioValue(revenue, receivables),
+    inventoryTurnover: ratioValue(cogs, inventory),
+    assetTurnover: ratioValue(revenue, totalAssets),
+    grossMarginPct: pct2(grossProfit, revenue),
+    netMarginPct: pct2(netIncome, revenue),
+    roaPct: pct2(netIncome, totalAssets),
+    roePct: pct2(netIncome, totalEquity),
+  };
+}
+
+async function cashBalanceAt(db: Queryable, companyId: string, asOf: string): Promise<bigint> {
+  const r = await db.query<{ balance: string }>(
+    `SELECT COALESCE(SUM(x.bal),0) AS balance FROM (
+       SELECT COALESCE((SELECT SUM(jl.debit) - SUM(jl.credit)
+                          FROM journal_lines jl
+                          JOIN journals j ON j.id = jl.journal_id AND j.status = 'POSTED'
+                         WHERE jl.company_id = ba.company_id AND jl.account_id = ba.account_id
+                           AND j.date <= $2),0) AS bal
+         FROM bank_accounts ba WHERE ba.company_id = $1) x`,
+    [companyId, asOf],
+  );
+  return dec(r.rows[0]?.balance ?? "0");
+}
+
+export async function balanceSheetSkontro(db: Queryable, companyId: string, asOfRaw?: string) {
+  const bs = await balanceSheet(db, companyId, asOfRaw);
+  const assets = bs.lines.ASSET.map((l) => ({ code: l.code, name: l.name, balance: l.balance }));
+  const liabilitiesEquity: { group: string; code: string; name: string; balance: string }[] = [];
+  for (const l of bs.lines.LIABILITY) {
+    liabilitiesEquity.push({ group: "LIABILITY", code: l.code, name: l.name, balance: fmt(-dec(l.balance)) });
+  }
+  for (const l of bs.lines.EQUITY) {
+    liabilitiesEquity.push({ group: "EQUITY", code: l.code, name: l.name, balance: fmt(-dec(l.balance)) });
+  }
+  liabilitiesEquity.push({
+    group: "RETAINED_EARNINGS",
+    code: "",
+    name: "Laba (Rugi) Berjalan",
+    balance: bs.retainedEarnings,
+  });
+  return {
+    asOf: bs.asOf,
+    assets,
+    liabilitiesEquity,
+    totals: { assets: bs.assets, liabilitiesEquity: bs.totalLiabilitiesEquity },
+    balanced: bs.balanced,
+  };
+}
+
+export async function balanceSheetSkontroCsv(db: Queryable, companyId: string, asOfRaw?: string) {
+  const rep = await balanceSheetSkontro(db, companyId, asOfRaw);
+  const rows: string[][] = [];
+  for (const a of rep.assets) rows.push(["ASET", "ASSET", a.code, a.name, a.balance]);
+  rows.push(["ASET", "", "", "TOTAL ASET", rep.totals.assets]);
+  for (const l of rep.liabilitiesEquity) {
+    const group = l.group === "LIABILITY" ? "LIABILITAS" : l.group === "EQUITY" ? "EKUITAS" : "LABA BERJALAN";
+    rows.push(["PASIVA", group, l.code, l.name, l.balance]);
+  }
+  rows.push(["PASIVA", "", "", "TOTAL LIABILITAS & EKUITAS", rep.totals.liabilitiesEquity]);
+  const tag = (rep.asOf ?? "all").replace(/-/g, "");
+  return {
+    filename: `balance-sheet-skontro-${tag}.csv`,
+    header: ["Sisi", "Kelompok", "Kode Akun", "Nama Akun", "Saldo"],
+    rows,
+  };
+}
+
+export async function financialRatios(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  granularityRaw?: string,
+) {
+  const { from, to } = requireRange(fromRaw, toRaw);
+  const granularity = requireGranularity(granularityRaw);
+  const columns = buildPeriodColumns(from, to, granularity);
+  const rows: Record<string, string | null>[] = [];
+  for (const col of columns) {
+    const bs = await balanceSheet(db, companyId, col.to);
+    const pl = await incomeStatement(db, companyId, col.from, col.to);
+    const s = buildRatioSnapshot(bs, pl);
+    rows.push({
+      period: col.key,
+      label: col.label,
+      from: col.from,
+      to: col.to,
+      currentRatio: s.currentRatio,
+      quickRatio: s.quickRatio,
+      cashRatio: s.cashRatio,
+      debtToAssetPct: s.debtToAssetPct,
+      debtToEquityPct: s.debtToEquityPct,
+      receivableTurnover: s.receivableTurnover,
+      inventoryTurnover: s.inventoryTurnover,
+      assetTurnover: s.assetTurnover,
+      grossMarginPct: s.grossMarginPct,
+      netMarginPct: s.netMarginPct,
+      roaPct: s.roaPct,
+      roePct: s.roePct,
+      totalAssets: fmt(s.totalAssets),
+      totalLiabilities: fmt(s.totalLiabilities),
+      totalEquity: fmt(s.totalEquity),
+      currentAssets: fmt(s.currentAssets),
+      currentLiabilities: fmt(s.currentLiabilities),
+      inventory: fmt(s.inventory),
+      revenue: fmt(s.revenue),
+      netIncome: fmt(s.netIncome),
+    });
+  }
+  return {
+    from,
+    to,
+    granularity,
+    columns: columns.map((c) => ({ key: c.key, label: c.label, from: c.from, to: c.to })),
+    rows,
+  };
+}
+
+export async function financialRatiosCsv(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  granularityRaw?: string,
+) {
+  const rep = await financialRatios(db, companyId, fromRaw, toRaw, granularityRaw);
+  return {
+    filename: `financial-ratios-${rep.from}-${rep.to}.csv`,
+    header: [
+      "Periode", "Dari", "Sampai", "Rasio Lancar", "Rasio Cepat", "Rasio Kas",
+      "Utang/Aset (%)", "Utang/Ekuitas (%)", "Perputaran Piutang", "Perputaran Persediaan",
+      "Perputaran Aset", "Margin Kotor (%)", "Margin Bersih (%)", "ROA (%)", "ROE (%)",
+    ],
+    rows: rep.rows.map((r) => [
+      r.label ?? "", r.from ?? "", r.to ?? "", r.currentRatio ?? "", r.quickRatio ?? "", r.cashRatio ?? "",
+      r.debtToAssetPct ?? "", r.debtToEquityPct ?? "", r.receivableTurnover ?? "", r.inventoryTurnover ?? "",
+      r.assetTurnover ?? "", r.grossMarginPct ?? "", r.netMarginPct ?? "", r.roaPct ?? "", r.roePct ?? "",
+    ]),
+  };
+}
+
+export async function cashProjection(
+  db: Queryable,
+  companyId: string,
+  asOfRaw?: string,
+  monthsRaw?: string,
+) {
+  const asOf = requireDate(asOfRaw, "asOf");
+  const mRaw = monthsRaw === undefined || monthsRaw === "" ? "3" : monthsRaw;
+  if (!/^\d+$/.test(mRaw)) throw new LedgerError("Invalid months", 400);
+  const months = Number(mRaw);
+  if (months < 1 || months > 12) throw new LedgerError("Invalid months (1-12)", 400);
+  const firstMonth = asOf.slice(0, 7);
+  const keys = Array.from({ length: months }, (_, i) => addMonthKey(firstMonth, i));
+  const ar = await agingReceivable(db, companyId, asOf);
+  const ap = await agingPayable(db, companyId, asOf);
+  const arIn = new Map<string, bigint>();
+  const apOut = new Map<string, bigint>();
+  const arCount = new Map<string, number>();
+  const apCount = new Map<string, number>();
+  let beyondAr = 0n;
+  let beyondAp = 0n;
+  const bucketOf = (due: string): string | null => {
+    const k = due.slice(0, 7);
+    if (k <= firstMonth) return keys[0];
+    return keys.includes(k) ? k : null;
+  };
+  for (const r of ar.rows) {
+    const k = bucketOf(r.due_date);
+    if (!k) {
+      beyondAr += dec(r.outstanding);
+      continue;
+    }
+    arIn.set(k, (arIn.get(k) ?? 0n) + dec(r.outstanding));
+    arCount.set(k, (arCount.get(k) ?? 0) + 1);
+  }
+  for (const r of ap.rows) {
+    const k = bucketOf(r.due_date);
+    if (!k) {
+      beyondAp += dec(r.outstanding);
+      continue;
+    }
+    apOut.set(k, (apOut.get(k) ?? 0n) + dec(r.outstanding));
+    apCount.set(k, (apCount.get(k) ?? 0) + 1);
+  }
+  const opening = await cashBalanceAt(db, companyId, asOf);
+  let running = opening;
+  let totAr = 0n;
+  let totAp = 0n;
+  const rows = keys.map((key) => {
+    const inflow = arIn.get(key) ?? 0n;
+    const outflow = apOut.get(key) ?? 0n;
+    const net = inflow - outflow;
+    running += net;
+    totAr += inflow;
+    totAp += outflow;
+    return {
+      month: key,
+      label: monthLabel(key),
+      arIn: fmt(inflow),
+      apOut: fmt(outflow),
+      net: fmt(net),
+      closing: fmt(running),
+      arInvoices: arCount.get(key) ?? 0,
+      apInvoices: apCount.get(key) ?? 0,
+    };
+  });
+  return {
+    asOf,
+    months,
+    opening: fmt(opening),
+    rows,
+    totals: { arIn: fmt(totAr), apOut: fmt(totAp), net: fmt(totAr - totAp), closing: fmt(running) },
+    beyond: { ar: fmt(beyondAr), ap: fmt(beyondAp) },
+  };
+}
+
+export async function cashProjectionCsv(
+  db: Queryable,
+  companyId: string,
+  asOfRaw?: string,
+  monthsRaw?: string,
+) {
+  const rep = await cashProjection(db, companyId, asOfRaw, monthsRaw);
+  const rows: string[][] = rep.rows.map((r) => [
+    r.month, r.label, r.arIn, r.apOut, r.net, r.closing,
+    String(r.arInvoices), String(r.apInvoices),
+  ]);
+  rows.push(["TOTAL", "", rep.totals.arIn, rep.totals.apOut, rep.totals.net, rep.totals.closing, "", ""]);
+  return {
+    filename: `cash-projection-${rep.asOf.replace(/-/g, "")}.csv`,
+    header: [
+      "Bulan", "Label", "Piutang Masuk", "Utang Keluar", "Neto", "Saldo Kas & Bank Akhir",
+      "Jumlah Faktur Piutang", "Jumlah Faktur Utang",
+    ],
+    rows,
+  };
+}
+
+export async function financialFocus(db: Queryable, companyId: string, asOfRaw?: string) {
+  const asOf = requireDate(asOfRaw, "asOf");
+  const bs = await balanceSheet(db, companyId, asOf);
+  const monthPeriod = asOf.slice(0, 7);
+  const mr = monthRangeOf(monthPeriod);
+  const plMonth = await incomeStatement(db, companyId, mr.from, mr.to);
+  const ytdFrom = `${asOf.slice(0, 4)}-01-01`;
+  const plYtd = await incomeStatement(db, companyId, ytdFrom, asOf);
+  const s = buildRatioSnapshot(bs, plYtd);
+  return {
+    asOf,
+    cashBank: fmt(await cashBalanceAt(db, companyId, asOf)),
+    receivables: fmt(s.receivables),
+    payables: fmt(s.payables),
+    inventory: fmt(s.inventory),
+    totalAssets: fmt(s.totalAssets),
+    totalLiabilities: fmt(s.totalLiabilities),
+    equity: fmt(dec(bs.equity)),
+    retainedEarnings: bs.retainedEarnings,
+    totalEquity: fmt(s.totalEquity),
+    netWorth: fmt(s.totalAssets - s.totalLiabilities),
+    month: {
+      period: monthPeriod,
+      from: mr.from,
+      to: mr.to,
+      revenue: plMonth.revenue,
+      expense: plMonth.expense,
+      netIncome: plMonth.netIncome,
+    },
+    yearToDate: {
+      from: ytdFrom,
+      to: asOf,
+      revenue: plYtd.revenue,
+      expense: plYtd.expense,
+      netIncome: plYtd.netIncome,
+    },
+    ratios: {
+      currentRatio: s.currentRatio,
+      quickRatio: s.quickRatio,
+      debtToAssetPct: s.debtToAssetPct,
+      debtToEquityPct: s.debtToEquityPct,
+      netMarginPct: s.netMarginPct,
+      roaPct: s.roaPct,
+      roePct: s.roePct,
+    },
+  };
+}
+
+export async function financialFocusCsv(db: Queryable, companyId: string, asOfRaw?: string) {
+  const r = await financialFocus(db, companyId, asOfRaw);
+  return {
+    filename: `financial-focus-${r.asOf.replace(/-/g, "")}.csv`,
+    header: ["Indikator", "Nilai"],
+    rows: [
+      ["Per Tanggal", r.asOf],
+      ["Kas & Bank", r.cashBank],
+      ["Piutang Usaha", r.receivables],
+      ["Utang Usaha", r.payables],
+      ["Persediaan", r.inventory],
+      ["Total Aset", r.totalAssets],
+      ["Total Liabilitas", r.totalLiabilities],
+      ["Ekuitas (modal disetor)", r.equity],
+      ["Laba (Rugi) Berjalan", r.retainedEarnings],
+      ["Total Ekuitas", r.totalEquity],
+      ["Kekayaan Bersih", r.netWorth],
+      [`Pendapatan ${r.month.period}`, r.month.revenue],
+      [`Beban ${r.month.period}`, r.month.expense],
+      [`Laba Bersih ${r.month.period}`, r.month.netIncome],
+      [`Pendapatan YTD s/d ${r.asOf}`, r.yearToDate.revenue],
+      [`Beban YTD s/d ${r.asOf}`, r.yearToDate.expense],
+      [`Laba Bersih YTD s/d ${r.asOf}`, r.yearToDate.netIncome],
+      ["Rasio Lancar", r.ratios.currentRatio ?? ""],
+      ["Rasio Cepat", r.ratios.quickRatio ?? ""],
+      ["Utang/Aset (%)", r.ratios.debtToAssetPct ?? ""],
+      ["Utang/Ekuitas (%)", r.ratios.debtToEquityPct ?? ""],
+      ["Margin Bersih (%)", r.ratios.netMarginPct ?? ""],
+      ["ROA (%)", r.ratios.roaPct ?? ""],
+      ["ROE (%)", r.ratios.roePct ?? ""],
+    ],
+  };
+}
+
+export async function incomeStatementBudget(db: Queryable, companyId: string, periodRaw?: string) {
+  const period = requireMonthPeriod(periodRaw);
+  const { from, to } = monthRangeOf(period);
+  const bv = await budgetVariance(db, companyId, period);
+  const pl = await incomeStatement(db, companyId, from, to);
+  const actualExpense = dec(pl.expense);
+  const budgetExpense = dec(bv.totals.budget);
+  const varianceExpense = budgetExpense - actualExpense;
+  return {
+    period,
+    from,
+    to,
+    revenue: pl.revenue,
+    actualExpense: fmt(actualExpense),
+    budgetExpense: fmt(budgetExpense),
+    varianceExpense: fmt(varianceExpense),
+    varianceExpensePct: pct2(varianceExpense, actualExpense),
+    netIncome: pl.netIncome,
+    rows: bv.rows,
+    totals: bv.totals,
+  };
+}
+
+export async function incomeStatementBudgetCsv(db: Queryable, companyId: string, periodRaw?: string) {
+  const rep = await incomeStatementBudget(db, companyId, periodRaw);
+  const rows: string[][] = rep.rows.map((r) => [
+    r.accountCode ?? "",
+    r.accountName ?? "",
+    r.budget,
+    r.actual,
+    r.variance,
+    r.variancePct === null ? "" : String(r.variancePct),
+    r.overBudget ? "YA" : "TIDAK",
+  ]);
+  rows.push(["", `TOTAL ANGGARAN BEBAN ${rep.period}`, rep.totals.budget, rep.totals.actual, rep.totals.variance, dec(rep.totals.actual) === 0n ? "" : pct2(dec(rep.totals.variance), dec(rep.totals.actual)) ?? "", ""]);
+  rows.push(["", `PENDAPATAN ${rep.period}`, "", rep.revenue, "", "", ""]);
+  rows.push(["", `BEBAN ${rep.period}`, rep.budgetExpense, rep.actualExpense, rep.varianceExpense, rep.varianceExpensePct ?? "", ""]);
+  rows.push(["", `LABA BERSIH ${rep.period}`, "", rep.netIncome, "", "", ""]);
+  return {
+    filename: `income-statement-budget-${rep.period}.csv`,
+    header: ["Kode Akun", "Nama Akun", "Anggaran", "Realisasi", "Selisih", "Selisih (%)", "Melebihi Anggaran"],
+    rows,
+  };
+}
+
+export async function financialCharts(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  granularityRaw?: string,
+) {
+  const { from, to } = requireRange(fromRaw, toRaw);
+  const granularity = requireGranularity(granularityRaw);
+  const columns = buildPeriodColumns(from, to, granularity);
+  const points: Record<string, string | null>[] = [];
+  for (const col of columns) {
+    const bs = await balanceSheet(db, companyId, col.to);
+    const pl = await incomeStatement(db, companyId, col.from, col.to);
+    const s = buildRatioSnapshot(bs, pl);
+    points.push({
+      period: col.key,
+      label: col.label,
+      from: col.from,
+      to: col.to,
+      assets: fmt(s.totalAssets),
+      liabilities: fmt(s.totalLiabilities),
+      netWorth: fmt(s.totalAssets - s.totalLiabilities),
+      revenue: fmt(s.revenue),
+      expense: fmt(s.expense),
+      netIncome: fmt(s.netIncome),
+      currentRatio: s.currentRatio,
+      roaPct: s.roaPct,
+      roePct: s.roePct,
+    });
+  }
+  const pick = (k: string) => points.map((p) => p[k] ?? null);
+  return {
+    from,
+    to,
+    granularity,
+    labels: columns.map((c) => c.label),
+    series: {
+      assets: pick("assets"),
+      liabilities: pick("liabilities"),
+      netWorth: pick("netWorth"),
+      revenue: pick("revenue"),
+      expense: pick("expense"),
+      netIncome: pick("netIncome"),
+      currentRatio: pick("currentRatio"),
+      roaPct: pick("roaPct"),
+      roePct: pick("roePct"),
+    },
+    points,
+  };
+}
+
+export async function financialChartsCsv(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  granularityRaw?: string,
+) {
+  const rep = await financialCharts(db, companyId, fromRaw, toRaw, granularityRaw);
+  return {
+    filename: `financial-charts-${rep.from}-${rep.to}.csv`,
+    header: ["Periode", "Aset", "Liabilitas", "Kekayaan Bersih", "Pendapatan", "Beban", "Laba Bersih", "Rasio Lancar", "ROA (%)", "ROE (%)"],
+    rows: rep.points.map((p) => [
+      p.label ?? "", p.assets ?? "", p.liabilities ?? "", p.netWorth ?? "", p.revenue ?? "",
+      p.expense ?? "", p.netIncome ?? "", p.currentRatio ?? "", p.roaPct ?? "", p.roePct ?? "",
+    ]),
   };
 }
