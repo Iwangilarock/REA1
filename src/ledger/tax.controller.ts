@@ -69,6 +69,12 @@ import {
   voidPph21Withholding,
 } from "./pph21-nonemployee.service.js";
 import {
+  epph1771,
+  epph1771Csv,
+  epph2326,
+  epph2326Csv,
+} from "./epph.service.js";
+import {
   buildCoretaxXml,
   generateCoretaxExport,
   getCoretaxExportXml,
@@ -246,6 +252,40 @@ export class TaxController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
     const table = await pph23BupotCsv(db, ctx.companyId, month);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/epph-2326")
+  async epph2326Report(@Req() req: Request, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return epph2326(db, ctx.companyId, month || "");
+  }
+
+  @Get("reports/epph-2326.csv")
+  async epph2326ReportCsv(@Req() req: Request, @Res() res: Response, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await epph2326Csv(db, ctx.companyId, month || "");
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/epph-1771")
+  async epph1771Report(@Req() req: Request, @Query("year") year?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return epph1771(db, ctx.companyId, year || "");
+  }
+
+  @Get("reports/epph-1771.csv")
+  async epph1771ReportCsv(@Req() req: Request, @Res() res: Response, @Query("year") year?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await epph1771Csv(db, ctx.companyId, year || "");
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));

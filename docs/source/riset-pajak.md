@@ -454,8 +454,12 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   15% untuk sewa dan dividen/bunga/royalti (royalti 2% untuk non-pemegang hak paten sesuai aturan saat ini),
   4% bunga; jasa yang tidak punya NPWP dikenakan 100% lebih tinggi (tarif ×2); objek PPh 23 harus jelas kode
   objek pajaknya; pemotong wajib menerbitkan bukti potong.
-- **Status di accurate-replica**: **BELUM**. Tidak ada rekap PPh 23, bukti potong, jurnal utang PPh 23, maupun
-  ekspor CSV ePPh 2326/1771.
+- **Status di accurate-replica**: **ADA** (F55) — ekspor CSV ePPh 2326 (`GET /reports/epph-2326`,
+  `GET /reports/epph-2326.csv?month=YYYY-MM`, `src/ledger/epph.service.ts`) dan ePPh 1771
+  (`GET /reports/epph-1771`, `GET /reports/epph-1771.csv?year=YYYY`), UI tab Pajak bagian
+  "ePPh 2326 dan ePPh 1771". Keterbatasan: kode objek pajak PPh 23 kosong (kolom tidak ada di
+  `pph23_withholdings`), NTPN kosong, lampiran selain PPh 23 belum diisi; header mengikuti format
+  impor DJP yang terdokumentasi publik, belum diverifikasi terhadap template resmi terbaru.
 
 ### 2.20 SPT PPh 15
 
@@ -511,7 +515,7 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
 | Rekonsiliasi PPN lebih/kurang bayar | BELUM | **SEBAGIAN** — `payable = output − input` dari faktur pajak, bukan dari GL |
 | Pencatatan gaji + PPh 21 | BELUM | **SEBAGIAN** — karyawan + payroll, tarif % sederhana, tanpa TER/PTKP SB |
 | SPT PPh 21 / 1721 / 1721-A1 / 1721-VI / bukti potong / e-PPh 2126 | BELUM | **BELUM** |
-| SPT PPh 23 / 15 / ePPh 2326 / 1771 | BELUM | **BELUM** |
+| SPT PPh 23 / 15 / ePPh 2326 / 1771 | BELUM | **SEBAGIAN** — PPh 23 ADA (F55: ekspor CSV ePPh 2326 PPh 23/26 + ePPh 1771 Lampiran III PPh 23, `src/ledger/epph.service.ts`); PPh 15 belum |
 | PPh Final UMKM 0,5%, PPh 22, PPh 26, PPh 4(2) | BELUM | **BELUM** |
 
 Catatan: `docs/FITUR-ACCURATE.md` perlu diperbarui agar status Pajak/Pencatatan Gaji/SmartLink tidak lagi

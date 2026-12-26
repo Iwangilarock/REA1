@@ -1924,6 +1924,23 @@
           <p id="sptSummary"></p>
           <table><thead><tr><th>Uraian</th><th class="num">Jumlah</th></tr></thead><tbody id="sptBody"></tbody></table>
 
+          <h4 style="font-size:13px;color:var(--mut);margin-top:14px">ePPh 2326 dan ePPh 1771</h4>
+          <div class="row" style="margin-bottom:8px">
+            <label>Bulan (YYYY-MM)<input id="epphMonth" placeholder="2026-01" /></label>
+            <button id="epph2326Load">Tampilkan ePPh 2326</button>
+            <button id="epph2326Csv" class="ghost">CSV ePPh 2326</button>
+          </div>
+          <p id="epph2326Summary"></p>
+          <table><thead><tr><th>No</th><th>Jenis</th><th>Tanggal</th><th>NPWP</th><th>Lawan</th><th>Objek</th><th class="num">Bruto</th><th class="num">Tarif %</th><th class="num">PPh</th></tr></thead><tbody id="epph2326Body"></tbody></table>
+          <div class="row" style="margin-bottom:8px;margin-top:8px">
+            <label>Tahun Pajak<input id="epphYear" type="number" min="2000" max="2100" /></label>
+            <button id="epph1771Load">Tampilkan ePPh 1771</button>
+            <button id="epph1771Csv" class="ghost">CSV ePPh 1771</button>
+          </div>
+          <p id="epph1771Summary"></p>
+          <table><thead><tr><th>No</th><th>Pemotong</th><th>NPWP</th><th>Jenis Penghasilan</th><th class="num">Objek Potput</th><th class="num">PPh Potput</th><th>No Bukti</th><th>Tanggal Bukti</th><th>Alamat</th></tr></thead><tbody id="epph1771Body"></tbody></table>
+          <p id="epphMsg" class="msg"></p>
+
           <h4 style="font-size:13px;color:var(--mut);margin-top:14px">SPT Masa PPh Unifikasi / e-Bupot Unifikasi</h4>
           <div class="row" style="margin-bottom:8px">
             <label>Bulan (YYYY-MM)<input id="unMonth" placeholder="2026-01" /></label>
@@ -6598,6 +6615,32 @@
         } catch (e) { setMsg("sptMsg", e.message, "err"); }
       };
       $("sptCsv").onclick = () => downloadAuthed(`/reports/pph-body-return.csv?${sptQuery()}`, "sptMsg");
+      $("epph2326Load").onclick = async () => {
+        try {
+          const m = $("epphMonth").value;
+          const r = await api(`/reports/epph-2326${m ? `?month=${encodeURIComponent(m)}` : ""}`);
+          $("epph2326Summary").innerHTML = `ePPh 2326 ${r.month} · Bukti <b>${r.totals.count}</b> · Bruto <b>${money(r.totals.grossAmount)}</b> · PPh 23 <b>${money(r.totals.pph23Amount)}</b> · PPh 26 <b>${money(r.totals.pph26Amount)}</b>`;
+          $("epph2326Body").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.no}</td><td>${x.taxType}</td><td>${x.date}</td><td>${x.npwp || ""}</td><td>${x.counterpartName}</td><td>${x.objectName}</td><td class="num">${money(x.grossAmount)}</td><td class="num">${money(x.rate)}</td><td class="num">${money(x.amount)}</td></tr>`).join("");
+          setMsg("epphMsg", `ePPh 2326 ${r.month} dimuat`, "ok");
+        } catch (e) { setMsg("epphMsg", e.message, "err"); }
+      };
+      $("epph2326Csv").onclick = () => {
+        const m = $("epphMonth").value;
+        downloadAuthed(`/reports/epph-2326.csv${m ? `?month=${encodeURIComponent(m)}` : ""}`, "epphMsg");
+      };
+      $("epph1771Load").onclick = async () => {
+        try {
+          const y = $("epphYear").value;
+          const r = await api(`/reports/epph-1771${y ? `?year=${encodeURIComponent(y)}` : ""}`);
+          $("epph1771Summary").innerHTML = `ePPh 1771 ${r.year} · Bukti <b>${r.totals.count}</b> · Objek Potput <b>${money(r.totals.objectAmount)}</b> · PPh Potput <b>${money(r.totals.amount)}</b>`;
+          $("epph1771Body").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.no}</td><td>${x.name}</td><td>${x.npwp || ""}</td><td>${x.incomeType}</td><td class="num">${money(x.objectAmount)}</td><td class="num">${money(x.amount)}</td><td>${x.receiptNumber}</td><td>${x.receiptDate}</td><td>${x.address || ""}</td></tr>`).join("");
+          setMsg("epphMsg", `ePPh 1771 ${r.year} dimuat`, "ok");
+        } catch (e) { setMsg("epphMsg", e.message, "err"); }
+      };
+      $("epph1771Csv").onclick = () => {
+        const y = $("epphYear").value;
+        downloadAuthed(`/reports/epph-1771.csv${y ? `?year=${encodeURIComponent(y)}` : ""}`, "epphMsg");
+      };
       $("unLoad").onclick = async () => {
         try {
           const m = $("unMonth").value;
