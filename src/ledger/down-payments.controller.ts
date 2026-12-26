@@ -37,6 +37,7 @@ interface ReturnLineBody {
   description?: string;
   qty: string | number;
   unitPrice: string | number;
+  accountId?: string;
 }
 
 interface ReturnBody {

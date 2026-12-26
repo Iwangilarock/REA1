@@ -95,9 +95,9 @@ Status: **ADA** — kartu ringkasan Kas & Bank, Piutang, Utang, Pendapatan/Beban
 - Pesanan Pembelian (PO) — **ADA**.
 - Penerimaan Barang — **ADA**.
 - Uang Muka Pembelian (DP, partial, dari PO, barang, saldo awal) — **ADA** (F12: `purchase-down-payments` + `apply` + void; F25.4 refund DP `purchase-down-payments/:id/refund`; F33: `opening: true` (saldo awal, Dr `1250` / Cr `3200`) dan `items` (DP dengan barang, Dr `1250` / Cr `1300` Persediaan).).
-- Faktur Pembelian (termasuk pembulatan, alokasi biaya tambahan ke HPP, dilunasi pihak ketiga, PPN impor valas) — **ADA** (dasar + F29 biaya tambahan `extraCosts` + `roundingAmount` + `paymentTermId`/`dueDate`; F39 dilunasi pihak ketiga `third-party-payments` dan PPN impor valas `purchase-import-vats`).
+- Faktur Pembelian (termasuk pembulatan, alokasi biaya tambahan ke HPP, dilunasi pihak ketiga, PPN impor valas) — **ADA** (dasar + F29 biaya tambahan `extraCosts` + `roundingAmount` + `paymentTermId`/`dueDate`; F39 dilunasi pihak ketiga `third-party-payments` dan PPN impor valas `purchase-import-vats`; F62 faktur biaya/jasa: `accountId` per baris ke akun EXPENSE, `kind` INVENTORY/EXPENSE/MIXED).
 - Pembayaran Pembelian (termasuk kelebihan bayar) — **ADA**.
-- Retur Pembelian (dari faktur, sebagian, faktur lunas, dimuka, biaya, jasa) — **SEBAGIAN** (F12: `purchase-returns` + void; F25.4: tukar barang, potong faktur lain, settlement NONE/CREDIT/CHARGE/REFUND, refund DP; retur biaya/jasa BELUM).
+- Retur Pembelian (dari faktur, sebagian, faktur lunas, dimuka, biaya, jasa) — **ADA** (F12: `purchase-returns` + void; F25.4: tukar barang, potong faktur lain, settlement NONE/CREDIT/CHARGE/REFUND, refund DP; F62 retur biaya/jasa: `accountId` per baris mengkredit akun beban, `returnType` GOODS/EXPENSE/MIXED, retur tukar biaya/jasa).
 - Perintah Pembayaran, Transfer Pemasok, Harga Pemasok, Klaim Pemasok — **ADA** (Harga Pemasok via harga bertingkat tipe PURCHASE `price-tiers` F29; F39 Perintah Pembayaran `payment-orders`, Transfer Pemasok `supplier-transfers`, Klaim Pemasok `supplier-claims`).
 
 ### 8. Persediaan — SEBAGIAN

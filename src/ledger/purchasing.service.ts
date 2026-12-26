@@ -77,10 +77,11 @@ export interface PurchaseLineInput {
   qty: string | number;
   unitPrice: string | number;
   itemId?: string;
+  accountId?: string;
 }
 
 function normalizeLines(lines: PurchaseLineInput[] | undefined): {
-  description: string; qty: bigint; unitPrice: bigint; amount: bigint; itemId: string | null;
+  description: string; qty: bigint; unitPrice: bigint; amount: bigint; itemId: string | null; accountId: string | null;
 }[] {
   if (!Array.isArray(lines) || lines.length === 0) throw new LedgerError("lines required", 400);
   return lines.map((l, i) => {
@@ -89,7 +90,8 @@ function normalizeLines(lines: PurchaseLineInput[] | undefined): {
     const unitPrice = positive(l.unitPrice, "unitPrice");
     const amount = mulAmount(qty, unitPrice);
     const itemId = typeof l.itemId === "string" && l.itemId ? l.itemId : null;
-    return { description: String(l.description ?? ""), qty, unitPrice, amount, itemId };
+    const accountId = typeof l.accountId === "string" && l.accountId ? l.accountId : null;
+    return { description: String(l.description ?? ""), qty, unitPrice, amount, itemId, accountId };
   });
 }
 
@@ -571,10 +573,10 @@ async function getInvoiceRow(db: Queryable, companyId: string, id: string) {
   const r = await db.query<{
     id: string; number: string; date: string; supplier_name: string; contact_id: string | null; po_id: string | null;
     status: string; tax_amount: string; total: string; journal_id: string; memo: string; created_at: string;
-    due_date: string | null; payment_term_id: string | null;
+    due_date: string | null; payment_term_id: string | null; kind: string;
   }>(
     `SELECT id, number, date, supplier_name, contact_id, po_id, status, tax_amount, total, journal_id, memo, created_at,
-            due_date, payment_term_id
+            due_date, payment_term_id, kind
        FROM purchase_invoices WHERE id = $1 AND company_id = $2`,
     [id, companyId],
   );
@@ -609,6 +611,17 @@ export async function createPurchaseInvoice(
   const due = await resolveDueDate(db, ctx.companyId, body.date, body.paymentTermId, body.dueDate);
   const lines = normalizeLines(body.lines);
   for (const l of lines) l.itemId = await resolveItemId(db, ctx.companyId, l.itemId);
+  const expenseAccountIds = [...new Set(lines.map((l) => l.accountId).filter((x): x is string => !!x))];
+  for (const accountId of expenseAccountIds) {
+    const acc = await db.query<{ id: string; type: string }>(
+      `SELECT id, type FROM accounts WHERE id = $1 AND company_id = $2`,
+      [accountId, ctx.companyId],
+    );
+    if (!acc.rows[0]) throw new LedgerError("accountId not found", 404);
+    if (acc.rows[0].type !== "EXPENSE") throw new LedgerError("accountId must be an EXPENSE account", 400);
+  }
+  const kind =
+    expenseAccountIds.length === 0 ? "INVENTORY" : lines.every((l) => l.accountId) ? "EXPENSE" : "MIXED";
   const linesTotal = lines.reduce((acc, l) => acc + l.amount, 0n);
   const extraCosts = (Array.isArray(body.extraCosts) ? body.extraCosts : []).map((c, i) => {
     if (!c) throw new LedgerError(`extra cost ${i + 1} invalid`, 400);
@@ -637,6 +650,10 @@ export async function createPurchaseInvoice(
   const apAccount = await accountIdByCode(db, ctx.companyId, "2100");
   const roundingAccount = await accountIdByCode(db, ctx.companyId, "6900");
 
+  if (body.poId && expenseAccountIds.length > 0) {
+    throw new LedgerError("Expense lines cannot be used with a purchase order", 400);
+  }
+
   let debitAccount = inventoryAccount;
   if (body.poId) {
     const po = await getPoRow(db, ctx.companyId, body.poId);
@@ -651,12 +668,20 @@ export async function createPurchaseInvoice(
     debitAccount = accruedAccount;
   }
 
-  const journalLines: { accountId: string; debit?: string; credit?: string }[] = [
-    { accountId: debitAccount, debit: fmt(linesTotal) },
-  ];
+  const goodsTotal = lines.filter((l) => !l.accountId).reduce((acc, l) => acc + l.amount, 0n);
+  const expenseByAccount = new Map<string, bigint>();
+  for (const l of lines) {
+    if (!l.accountId) continue;
+    expenseByAccount.set(l.accountId, (expenseByAccount.get(l.accountId) ?? 0n) + l.amount);
+  }
+  const journalLines: { accountId: string; debit?: string; credit?: string }[] = [];
+  if (goodsTotal > 0n) journalLines.push({ accountId: debitAccount, debit: fmt(goodsTotal) });
+  for (const [accountId, amount] of expenseByAccount) {
+    journalLines.push({ accountId, debit: fmt(amount) });
+  }
   if (extraTotal > 0n) {
     // landed cost: biaya tambahan dikapitalisasi ke persediaan (masuk HPP saat barang terjual)
-    if (debitAccount === inventoryAccount) journalLines[0].debit = fmt(linesTotal + extraTotal);
+    if (debitAccount === inventoryAccount && goodsTotal > 0n) journalLines[0].debit = fmt(goodsTotal + extraTotal);
     else journalLines.push({ accountId: inventoryAccount, debit: fmt(extraTotal) });
   }
   if (rounding > 0n) journalLines.push({ accountId: roundingAccount, debit: fmt(rounding) });
@@ -679,22 +704,22 @@ export async function createPurchaseInvoice(
   await db.query(
     `INSERT INTO purchase_invoices
        (id, company_id, number, date, supplier_name, contact_id, po_id, status, tax_amount, total, journal_id, memo,
-        due_date, payment_term_id, extra_costs, extra_cost_total, rounding_amount)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,'POSTED',$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+        due_date, payment_term_id, extra_costs, extra_cost_total, rounding_amount, kind)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,'POSTED',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
     [
       id, ctx.companyId, number, body.date, supplierName, contactId,
       body.poId ?? null, fmt(tax), fmt(total), journal.id, memo,
       due.dueDate, due.paymentTermId,
       JSON.stringify(extraCosts.map((c) => ({ name: c.name, amount: fmt(c.amount) }))),
-      fmt(extraTotal), fmt(rounding),
+      fmt(extraTotal), fmt(rounding), kind,
     ],
   );
   for (const l of lines) {
     await db.query(
       `INSERT INTO purchase_invoice_lines
-         (id, company_id, invoice_id, description, qty, unit_price, amount, item_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-      [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount), l.itemId],
+         (id, company_id, invoice_id, description, qty, unit_price, amount, item_id, account_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount), l.itemId, l.accountId],
     );
   }
   await audit(db, {
@@ -712,6 +737,7 @@ export async function createPurchaseInvoice(
     contactId,
     date: body.date,
     poId: body.poId ?? null,
+    kind,
     status: "POSTED",
     dueDate: due.dueDate,
     paymentTermId: due.paymentTermId,
@@ -732,7 +758,7 @@ export async function listPurchaseInvoices(db: Queryable, companyId: string) {
     status: string; tax_amount: string; total: string; journal_id: string; memo: string; created_at: string;
   }>(
     `SELECT id, number, date, supplier_name, contact_id, po_id, status, tax_amount, total, journal_id, memo, created_at,
-            due_date, payment_term_id, extra_costs, extra_cost_total, rounding_amount
+            due_date, payment_term_id, extra_costs, extra_cost_total, rounding_amount, kind
        FROM purchase_invoices WHERE company_id = $1
       ORDER BY date DESC, number DESC`,
     [companyId],
@@ -757,8 +783,11 @@ export async function listPurchaseInvoices(db: Queryable, companyId: string) {
 export async function getPurchaseInvoice(db: Queryable, companyId: string, id: string) {
   const inv = await getInvoiceRow(db, companyId, id);
   const lines = await db.query(
-    `SELECT id, description, qty, unit_price, amount
-       FROM purchase_invoice_lines WHERE invoice_id = $1 AND company_id = $2 ORDER BY id`,
+    `SELECT l.id, l.description, l.qty, l.unit_price, l.amount, l.account_id,
+            a.code AS account_code, a.name AS account_name
+       FROM purchase_invoice_lines l
+       LEFT JOIN accounts a ON a.id = l.account_id
+      WHERE l.invoice_id = $1 AND l.company_id = $2 ORDER BY l.id`,
     [id, companyId],
   );
   const payments = await db.query(

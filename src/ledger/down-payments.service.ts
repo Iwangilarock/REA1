@@ -667,6 +667,7 @@ interface ReturnLineInput {
   description?: string;
   qty: string | number;
   unitPrice: string | number;
+  accountId?: string;
 }
 
 function normalizeReturnLines(lines: ReturnLineInput[] | undefined) {
@@ -676,8 +677,20 @@ function normalizeReturnLines(lines: ReturnLineInput[] | undefined) {
     const qty = positive(l.qty, "qty");
     const unitPrice = positive(l.unitPrice, "unitPrice");
     const amount = mulAmount(qty, unitPrice);
-    return { description: String(l.description ?? ""), qty, unitPrice, amount };
+    const accountId = typeof l.accountId === "string" && l.accountId ? l.accountId : null;
+    return { description: String(l.description ?? ""), qty, unitPrice, amount, accountId };
   });
+}
+
+function classifyPurchaseReturnType(
+  lines: { accountId: string | null }[],
+  exchangeLines: { accountId: string | null }[],
+): "GOODS" | "EXPENSE" | "MIXED" {
+  const all = [...lines, ...exchangeLines];
+  const expenseCount = all.filter((l) => l.accountId).length;
+  if (expenseCount === 0) return "GOODS";
+  if (expenseCount === all.length) return "EXPENSE";
+  return "MIXED";
 }
 
 async function applyReturnCredit(
@@ -795,6 +808,37 @@ async function createReturn(
     throw new LedgerError("exchangeLines total must be greater than 0", 400);
   }
 
+  let returnType: "GOODS" | "EXPENSE" | "MIXED" = "GOODS";
+  if (kind === "PURCHASE") {
+    const invExpense = await db.query<{ account_id: string }>(
+      `SELECT DISTINCT account_id FROM purchase_invoice_lines
+        WHERE company_id = $1 AND invoice_id = $2 AND account_id IS NOT NULL`,
+      [ctx.companyId, body.invoiceId],
+    );
+    const allowedAccounts = new Set(invExpense.rows.map((r) => r.account_id));
+    for (const l of lines) {
+      if (l.accountId && !allowedAccounts.has(l.accountId)) {
+        throw new LedgerError("accountId is not an expense account on this purchase invoice", 400);
+      }
+    }
+    const exchangeAccounts = new Set<string>();
+    for (const l of exchangeLines) {
+      if (!l.accountId) continue;
+      if (!exchangeAccounts.has(l.accountId)) {
+        const acc = await db.query<{ id: string; type: string }>(
+          `SELECT id, type FROM accounts WHERE id = $1 AND company_id = $2`,
+          [l.accountId, ctx.companyId],
+        );
+        if (!acc.rows[0]) throw new LedgerError("accountId not found", 404);
+        if (acc.rows[0].type !== "EXPENSE") throw new LedgerError("accountId must be an EXPENSE account", 400);
+        exchangeAccounts.add(l.accountId);
+      }
+    }
+    returnType = classifyPurchaseReturnType(lines, exchangeLines);
+  } else if ([...lines, ...exchangeLines].some((l) => l.accountId)) {
+    throw new LedgerError("accountId is only supported for purchase returns", 400);
+  }
+
   const remaining =
     kind === "SALES"
       ? await salesInvoiceRemaining(db, ctx.companyId, body.invoiceId)
@@ -866,15 +910,29 @@ async function createReturn(
     const inventory = await accountIdByCode(db, ctx.companyId, "1300");
     const vatIn = await accountIdByCode(db, ctx.companyId, "1150");
     const ap = await accountIdByCode(db, ctx.companyId, "2100");
+    const byAccount = (src: typeof lines) => {
+      const m = new Map<string, bigint>();
+      for (const l of src) {
+        const acc = l.accountId ?? inventory;
+        m.set(acc, (m.get(acc) ?? 0n) + l.amount);
+      }
+      return m;
+    };
     if (!hasExchange) {
       const debitAccount = refund ? refund.accountId : ap;
       journalLines.push({ accountId: debitAccount, debit: fmt(returnGross) });
-      journalLines.push({ accountId: inventory, credit: fmt(total) });
+      for (const [acc, amount] of byAccount(lines)) {
+        journalLines.push({ accountId: acc, credit: fmt(amount) });
+      }
       if (tax > 0n) journalLines.push({ accountId: vatIn, credit: fmt(tax) });
     } else {
-      journalLines.push({ accountId: inventory, debit: fmt(exchangeTotal) });
+      for (const [acc, amount] of byAccount(exchangeLines)) {
+        journalLines.push({ accountId: acc, debit: fmt(amount) });
+      }
       if (exchangeTax > 0n) journalLines.push({ accountId: vatIn, debit: fmt(exchangeTax) });
-      journalLines.push({ accountId: inventory, credit: fmt(total) });
+      for (const [acc, amount] of byAccount(lines)) {
+        journalLines.push({ accountId: acc, credit: fmt(amount) });
+      }
       if (tax > 0n) journalLines.push({ accountId: vatIn, credit: fmt(tax) });
       if (diff > 0n) {
         journalLines.push({ accountId: refund ? refund.accountId : ap, debit: fmt(diff) });
@@ -912,19 +970,37 @@ async function createReturn(
   );
   const lineTable = kind === "SALES" ? "sales_return_lines" : "purchase_return_lines";
   for (const l of lines) {
-    await db.query(
-      `INSERT INTO ${lineTable} (id, company_id, return_id, description, qty, unit_price, amount)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-      [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount)],
-    );
+    if (kind === "PURCHASE") {
+      await db.query(
+        `INSERT INTO purchase_return_lines
+           (id, company_id, return_id, description, qty, unit_price, amount, account_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount), l.accountId],
+      );
+    } else {
+      await db.query(
+        `INSERT INTO ${lineTable} (id, company_id, return_id, description, qty, unit_price, amount)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount)],
+      );
+    }
   }
   const exLineTable = kind === "SALES" ? "sales_return_exchange_lines" : "purchase_return_exchange_lines";
   for (const l of exchangeLines) {
-    await db.query(
-      `INSERT INTO ${exLineTable} (id, company_id, return_id, description, qty, unit_price, amount)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-      [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount)],
-    );
+    if (kind === "PURCHASE") {
+      await db.query(
+        `INSERT INTO purchase_return_exchange_lines
+           (id, company_id, return_id, description, qty, unit_price, amount, account_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount), l.accountId],
+      );
+    } else {
+      await db.query(
+        `INSERT INTO ${exLineTable} (id, company_id, return_id, description, qty, unit_price, amount)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount)],
+      );
+    }
   }
 
   let application: { id: string; invoiceId: string; invoiceNumber: string; amount: string; journalId: string; journalNumber: string } | null = null;
@@ -969,6 +1045,7 @@ async function createReturn(
     refundBankAccountId: refund?.id ?? null,
     memo: body.memo ?? "",
     status: "POSTED",
+    ...(kind === "PURCHASE" ? { returnType } : {}),
     journalId: journal.id,
     journalNumber: journal.number,
     lines: lines.map((l) => ({
@@ -976,12 +1053,14 @@ async function createReturn(
       qty: fmt(l.qty),
       unit_price: fmt(l.unitPrice),
       amount: fmt(l.amount),
+      ...(kind === "PURCHASE" ? { account_id: l.accountId } : {}),
     })),
     exchangeLines: exchangeLines.map((l) => ({
       description: l.description,
       qty: fmt(l.qty),
       unit_price: fmt(l.unitPrice),
       amount: fmt(l.amount),
+      ...(kind === "PURCHASE" ? { account_id: l.accountId } : {}),
     })),
     application,
   };
@@ -1027,12 +1106,33 @@ async function listReturns(
     params.push(invoiceId);
     where += ` AND r.invoice_id = $${params.length}`;
   }
+  const returnTypeExpr =
+    kind === "PURCHASE"
+      ? `,
+            CASE
+              WHEN NOT EXISTS (
+                SELECT 1 FROM purchase_return_lines rl
+                 WHERE rl.company_id = r.company_id AND rl.return_id = r.id AND rl.account_id IS NOT NULL)
+               AND NOT EXISTS (
+                SELECT 1 FROM purchase_return_exchange_lines ex
+                 WHERE ex.company_id = r.company_id AND ex.return_id = r.id AND ex.account_id IS NOT NULL)
+              THEN 'GOODS'
+              WHEN NOT EXISTS (
+                SELECT 1 FROM purchase_return_lines rl
+                 WHERE rl.company_id = r.company_id AND rl.return_id = r.id AND rl.account_id IS NULL)
+               AND NOT EXISTS (
+                SELECT 1 FROM purchase_return_exchange_lines ex
+                 WHERE ex.company_id = r.company_id AND ex.return_id = r.id AND ex.account_id IS NULL)
+              THEN 'EXPENSE'
+              ELSE 'MIXED'
+            END AS return_type`
+      : "";
   const r = await db.query(
     `SELECT r.id, r.number, r.date, r.invoice_id, i.number AS invoice_number,
             r.${kind === "SALES" ? "customer_name" : "supplier_name"}, r.ref_no,
             r.total, r.tax_amount, r.refund_bank_account_id, r.journal_id, r.status,
             r.memo, r.created_at, r.exchange_total, r.exchange_tax_amount,
-            r.settlement_type, r.settlement_amount
+            r.settlement_type, r.settlement_amount${returnTypeExpr}
        FROM ${table} r
        LEFT JOIN ${invTable} i ON i.id = r.invoice_id
       WHERE ${where}
@@ -1066,15 +1166,20 @@ async function getReturnDetail(
   if (!row) {
     throw new LedgerError(kind === "SALES" ? "Sales return not found" : "Purchase return not found", 404);
   }
+  const lineCols =
+    kind === "PURCHASE"
+      ? `l.id, l.description, l.qty, l.unit_price, l.amount, l.account_id, a.code AS account_code, a.name AS account_name`
+      : `l.id, l.description, l.qty, l.unit_price, l.amount`;
+  const lineJoin = kind === "PURCHASE" ? `LEFT JOIN accounts a ON a.id = l.account_id` : "";
   const lines = await db.query(
-    `SELECT id, description, qty, unit_price, amount FROM ${lineTable}
-      WHERE return_id = $1 AND company_id = $2 ORDER BY id`,
+    `SELECT ${lineCols} FROM ${lineTable} l ${lineJoin}
+      WHERE l.return_id = $1 AND l.company_id = $2 ORDER BY l.id`,
     [id, companyId],
   );
   const exTable = kind === "SALES" ? "sales_return_exchange_lines" : "purchase_return_exchange_lines";
   const exchangeLines = await db.query(
-    `SELECT id, description, qty, unit_price, amount FROM ${exTable}
-      WHERE return_id = $1 AND company_id = $2 ORDER BY id`,
+    `SELECT ${lineCols} FROM ${exTable} l ${lineJoin}
+      WHERE l.return_id = $1 AND l.company_id = $2 ORDER BY l.id`,
     [id, companyId],
   );
   const applications = await db.query(
@@ -1087,7 +1192,20 @@ async function getReturnDetail(
       ORDER BY ra.created_at`,
     [companyId, kind, id],
   );
-  return { ...row, lines: lines.rows, exchangeLines: exchangeLines.rows, applications: applications.rows };
+  const returnType =
+    kind === "PURCHASE"
+      ? classifyPurchaseReturnType(
+          lines.rows.map((l) => ({ accountId: (l as { account_id: string | null }).account_id ?? null })),
+          exchangeLines.rows.map((l) => ({ accountId: (l as { account_id: string | null }).account_id ?? null })),
+        )
+      : undefined;
+  return {
+    ...row,
+    ...(kind === "PURCHASE" ? { returnType } : {}),
+    lines: lines.rows,
+    exchangeLines: exchangeLines.rows,
+    applications: applications.rows,
+  };
 }
 
 export async function getSalesReturn(db: Queryable, companyId: string, id: string) {
