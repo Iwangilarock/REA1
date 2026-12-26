@@ -23,6 +23,7 @@ import {
   createPayroll,
   listEmployees,
   listPayrolls,
+  payPayroll,
   payrollSummary,
   updateEmployee,
   voidPayroll,
@@ -538,6 +539,8 @@ export class TaxController {
       name: string; npwp?: string; position?: string; ptkpStatus?: string;
       baseSalary?: string | number; allowance?: string | number;
       pensionContribution?: string | number; bpjsHealth?: string | number;
+      taxable?: boolean; pphStartDate?: string | null;
+      priorGross?: string | number; priorPph21?: string | number;
     },
   ) {
     const { db, ctx } = await ctxOf(req);
@@ -555,6 +558,8 @@ export class TaxController {
       name?: string; npwp?: string; position?: string; ptkpStatus?: string;
       baseSalary?: string | number; allowance?: string | number; isActive?: boolean;
       pensionContribution?: string | number; bpjsHealth?: string | number;
+      taxable?: boolean; pphStartDate?: string | null;
+      priorGross?: string | number; priorPph21?: string | number;
     },
   ) {
     const { db, ctx } = await ctxOf(req);
@@ -568,9 +573,11 @@ export class TaxController {
     @Req() req: Request,
     @Body()
     body: {
-      employeeId: string; date: string; period: string; bankAccountId: string;
+      employeeId: string; date: string; period: string; bankAccountId?: string;
       gross?: string | number; pph21Rate?: string | number; calculation?: string;
       pensionContribution?: string | number; bpjsHealth?: string | number; kind?: string;
+      salaryAccountId?: string; pph21AccountId?: string; pph21DueDate?: string;
+      paymentMethod?: string;
     },
   ) {
     const { db, ctx } = await ctxOf(req);
@@ -592,6 +599,18 @@ export class TaxController {
     await requireModulePermission(db, ctx, "payroll");
     requireWrite(ctx);
     return voidPayroll(db, ctx, id);
+  }
+
+  @Post("payrolls/:id/pay")
+  async payPayroll(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() body: { date?: string; bankAccountId?: string },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
+    requireWrite(ctx);
+    return payPayroll(db, ctx, id, body);
   }
 
   @Get("reports/payroll-summary")
