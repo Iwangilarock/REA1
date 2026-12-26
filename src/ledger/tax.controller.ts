@@ -21,11 +21,15 @@ import {
 import {
   createEmployee,
   createPayroll,
+  createSalaryComponent,
+  deleteSalaryComponent,
   listEmployees,
   listPayrolls,
+  listSalaryComponents,
   payPayroll,
   payrollSummary,
   updateEmployee,
+  updateSalaryComponent,
   voidPayroll,
 } from "./payroll.service.js";
 import {
@@ -541,6 +545,9 @@ export class TaxController {
       pensionContribution?: string | number; bpjsHealth?: string | number;
       taxable?: boolean; pphStartDate?: string | null;
       priorGross?: string | number; priorPph21?: string | number;
+      address?: string; idNumber?: string; employmentStatus?: string;
+      isSalesperson?: boolean; loginEnabled?: boolean;
+      bankName?: string; bankAccountNumber?: string; bankAccountName?: string;
     },
   ) {
     const { db, ctx } = await ctxOf(req);
@@ -560,12 +567,59 @@ export class TaxController {
       pensionContribution?: string | number; bpjsHealth?: string | number;
       taxable?: boolean; pphStartDate?: string | null;
       priorGross?: string | number; priorPph21?: string | number;
+      address?: string; idNumber?: string; employmentStatus?: string;
+      isSalesperson?: boolean; loginEnabled?: boolean;
+      bankName?: string; bankAccountNumber?: string; bankAccountName?: string;
     },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "payroll");
     requireWrite(ctx);
     return updateEmployee(db, ctx, id, body);
+  }
+
+  @Get("salary-components")
+  async salaryComponents(@Req() req: Request) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
+    return listSalaryComponents(db, ctx.companyId);
+  }
+
+  @Post("salary-components")
+  async createSalaryComponent(
+    @Req() req: Request,
+    @Body() body: {
+      code: string; name: string; type?: string; accountId?: string | null;
+      isTaxable?: boolean; isActive?: boolean;
+    },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
+    requireWrite(ctx);
+    return createSalaryComponent(db, ctx, body);
+  }
+
+  @Put("salary-components/:id")
+  async updateSalaryComponent(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() body: {
+      code?: string; name?: string; type?: string; accountId?: string | null;
+      isTaxable?: boolean; isActive?: boolean;
+    },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
+    requireWrite(ctx);
+    return updateSalaryComponent(db, ctx, id, body);
+  }
+
+  @Delete("salary-components/:id")
+  async deleteSalaryComponent(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
+    requireWrite(ctx);
+    return deleteSalaryComponent(db, ctx, id);
   }
 
   @Post("payrolls")
@@ -577,7 +631,7 @@ export class TaxController {
       gross?: string | number; pph21Rate?: string | number; calculation?: string;
       pensionContribution?: string | number; bpjsHealth?: string | number; kind?: string;
       salaryAccountId?: string; pph21AccountId?: string; pph21DueDate?: string;
-      paymentMethod?: string;
+      paymentMethod?: string; components?: { componentId?: string; amount?: string | number }[];
     },
   ) {
     const { db, ctx } = await ctxOf(req);

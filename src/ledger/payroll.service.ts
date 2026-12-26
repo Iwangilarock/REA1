@@ -75,14 +75,22 @@ async function payableAccount(db: Queryable, companyId: string): Promise<string>
 
 // ------------------------------------------------------------ employees
 
+const EMPLOYMENT_STATUSES = ["PERMANENT", "CONTRACT", "PART_TIME", "INTERN"];
+
+function validateEmploymentStatus(status: string): void {
+  if (!EMPLOYMENT_STATUSES.includes(status)) throw new LedgerError("Invalid employment status", 400);
+}
+
 type EmployeeRow = {
   id: string; name: string; npwp: string; position: string; ptkp_status: string;
   base_salary: string; allowance: string; pension_contribution: string; bpjs_health: string; is_active: boolean;
   taxable: boolean; pph_start_date: string | Date | null; prior_gross: string; prior_pph21: string;
+  address: string; id_number: string; employment_status: string; is_salesperson: boolean; login_enabled: boolean;
+  bank_name: string; bank_account_number: string; bank_account_name: string;
 };
 
 const EMPLOYEE_COLS =
-  "id, name, npwp, position, ptkp_status, base_salary, allowance, pension_contribution, bpjs_health, is_active, taxable, pph_start_date, prior_gross, prior_pph21";
+  "id, name, npwp, position, ptkp_status, base_salary, allowance, pension_contribution, bpjs_health, is_active, taxable, pph_start_date, prior_gross, prior_pph21, address, id_number, employment_status, is_salesperson, login_enabled, bank_name, bank_account_number, bank_account_name";
 
 function employeeJson(row: EmployeeRow) {
   return {
@@ -100,6 +108,14 @@ function employeeJson(row: EmployeeRow) {
     pph_start_date: row.pph_start_date ? dateOnly(row.pph_start_date) : null,
     prior_gross: fmt(dec(row.prior_gross)),
     prior_pph21: fmt(dec(row.prior_pph21)),
+    address: row.address,
+    id_number: row.id_number,
+    employment_status: row.employment_status,
+    is_salesperson: Boolean(row.is_salesperson),
+    login_enabled: Boolean(row.login_enabled),
+    bank_name: row.bank_name,
+    bank_account_number: row.bank_account_number,
+    bank_account_name: row.bank_account_name,
   };
 }
 
@@ -137,6 +153,9 @@ export async function createEmployee(
     pensionContribution?: string | number; bpjsHealth?: string | number;
     taxable?: boolean; pphStartDate?: string | null;
     priorGross?: string | number; priorPph21?: string | number;
+    address?: string; idNumber?: string; employmentStatus?: string;
+    isSalesperson?: boolean; loginEnabled?: boolean;
+    bankName?: string; bankAccountNumber?: string; bankAccountName?: string;
   },
 ) {
   if (!body?.name) throw new LedgerError("name required", 400);
@@ -150,16 +169,22 @@ export async function createEmployee(
   const pphStartDate = normalizeStartDate(body.pphStartDate);
   const priorGross = nonNeg(body.priorGross, "priorGross");
   const priorPph21 = nonNeg(body.priorPph21, "priorPph21");
+  const employmentStatus = body.employmentStatus ?? "PERMANENT";
+  validateEmploymentStatus(employmentStatus);
   const id = randomUUID();
   await db.query(
     `INSERT INTO employees
        (id, company_id, name, npwp, position, ptkp_status, base_salary, allowance, pension_contribution, bpjs_health,
-        taxable, pph_start_date, prior_gross, prior_pph21)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+        taxable, pph_start_date, prior_gross, prior_pph21,
+        address, id_number, employment_status, is_salesperson, login_enabled, bank_name, bank_account_number, bank_account_name)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
     [
       id, ctx.companyId, body.name, body.npwp ?? "", body.position ?? "", ptkpStatus,
       fmt(baseSalary), fmt(allowance), fmt(pension), fmt(bpjs),
       taxable, pphStartDate, fmt(priorGross), fmt(priorPph21),
+      body.address ?? "", body.idNumber ?? "", employmentStatus,
+      Boolean(body.isSalesperson), Boolean(body.loginEnabled),
+      body.bankName ?? "", body.bankAccountNumber ?? "", body.bankAccountName ?? "",
     ],
   );
   await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "CREATE", entity: "employee", entityId: id, detail: { name: body.name } });
@@ -177,6 +202,9 @@ export async function updateEmployee(
     pensionContribution?: string | number; bpjsHealth?: string | number; isActive?: boolean;
     taxable?: boolean; pphStartDate?: string | null;
     priorGross?: string | number; priorPph21?: string | number;
+    address?: string; idNumber?: string; employmentStatus?: string;
+    isSalesperson?: boolean; loginEnabled?: boolean;
+    bankName?: string; bankAccountNumber?: string; bankAccountName?: string;
   },
 ) {
   const r = await db.query<EmployeeRow>(
@@ -201,19 +229,179 @@ export async function updateEmployee(
     : normalizeStartDate(body.pphStartDate);
   const priorGross = body.priorGross === undefined ? dec(cur.prior_gross) : nonNeg(body.priorGross, "priorGross");
   const priorPph21 = body.priorPph21 === undefined ? dec(cur.prior_pph21) : nonNeg(body.priorPph21, "priorPph21");
+  const employmentStatus = body.employmentStatus ?? cur.employment_status;
+  validateEmploymentStatus(employmentStatus);
+  const address = body.address ?? cur.address;
+  const idNumber = body.idNumber ?? cur.id_number;
+  const isSalesperson = body.isSalesperson === undefined ? Boolean(cur.is_salesperson) : Boolean(body.isSalesperson);
+  const loginEnabled = body.loginEnabled === undefined ? Boolean(cur.login_enabled) : Boolean(body.loginEnabled);
+  const bankName = body.bankName ?? cur.bank_name;
+  const bankAccountNumber = body.bankAccountNumber ?? cur.bank_account_number;
+  const bankAccountName = body.bankAccountName ?? cur.bank_account_name;
   await db.query(
     `UPDATE employees SET name=$1, npwp=$2, position=$3, ptkp_status=$4, base_salary=$5, allowance=$6,
             pension_contribution=$7, bpjs_health=$8, is_active=$9,
-            taxable=$10, pph_start_date=$11, prior_gross=$12, prior_pph21=$13
-      WHERE id = $14 AND company_id = $15`,
+            taxable=$10, pph_start_date=$11, prior_gross=$12, prior_pph21=$13,
+            address=$14, id_number=$15, employment_status=$16, is_salesperson=$17, login_enabled=$18,
+            bank_name=$19, bank_account_number=$20, bank_account_name=$21
+      WHERE id = $22 AND company_id = $23`,
     [
       name, npwp, position, ptkp, fmt(baseSalary), fmt(allowance), fmt(pension), fmt(bpjs), isActive,
-      taxable, pphStartDate, fmt(priorGross), fmt(priorPph21), id, ctx.companyId,
+      taxable, pphStartDate, fmt(priorGross), fmt(priorPph21),
+      address, idNumber, employmentStatus, isSalesperson, loginEnabled,
+      bankName, bankAccountNumber, bankAccountName, id, ctx.companyId,
     ],
   );
   await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "UPDATE", entity: "employee", entityId: id, detail: { name } });
   const updated = await db.query<EmployeeRow>(`SELECT ${EMPLOYEE_COLS} FROM employees WHERE id = $1`, [id]);
   return employeeJson(updated.rows[0]);
+}
+
+// ------------------------------------------------------------ salary components
+
+const COMPONENT_TYPES = ["EARNING", "DEDUCTION"];
+
+type ComponentRow = {
+  id: string; code: string; name: string; type: string; account_id: string | null;
+  account_code: string | null; account_name: string | null; is_taxable: boolean; is_active: boolean;
+};
+
+function componentJson(row: ComponentRow) {
+  return {
+    id: row.id,
+    code: row.code,
+    name: row.name,
+    type: row.type,
+    account_id: row.account_id,
+    account_code: row.account_code,
+    account_name: row.account_name,
+    is_taxable: Boolean(row.is_taxable),
+    is_active: Boolean(row.is_active),
+  };
+}
+
+export async function listSalaryComponents(db: Queryable, companyId: string) {
+  const r = await db.query<ComponentRow>(
+    `SELECT sc.id, sc.code, sc.name, sc.type, sc.account_id, a.code AS account_code, a.name AS account_name,
+            sc.is_taxable, sc.is_active
+       FROM salary_components sc
+       LEFT JOIN accounts a ON a.id = sc.account_id
+      WHERE sc.company_id = $1
+      ORDER BY sc.code`,
+    [companyId],
+  );
+  return { data: r.rows.map(componentJson) };
+}
+
+export async function createSalaryComponent(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  body: {
+    code?: string; name?: string; type?: string; accountId?: string | null;
+    isTaxable?: boolean; isActive?: boolean;
+  },
+) {
+  const code = (body?.code ?? "").trim().toUpperCase();
+  if (!code) throw new LedgerError("code required", 400);
+  const name = (body?.name ?? "").trim();
+  if (!name) throw new LedgerError("name required", 400);
+  const type = body.type ?? "EARNING";
+  if (!COMPONENT_TYPES.includes(type)) throw new LedgerError("Invalid component type", 400);
+  const accountId = await findAccount(db, ctx.companyId, body.accountId ?? undefined, "Account");
+  const dup = await db.query<{ id: string }>(
+    `SELECT id FROM salary_components WHERE company_id = $1 AND code = $2`,
+    [ctx.companyId, code],
+  );
+  if (dup.rows.length) throw new LedgerError("Salary component code already exists", 400);
+  const isTaxable = body.isTaxable === undefined ? true : Boolean(body.isTaxable);
+  const isActive = body.isActive === undefined ? true : Boolean(body.isActive);
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO salary_components (id, company_id, code, name, type, account_id, is_taxable, is_active)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [id, ctx.companyId, code, name, type, accountId, isTaxable, isActive],
+  );
+  await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "CREATE", entity: "salary_component", entityId: id, detail: { code, name } });
+  const r = await db.query<ComponentRow>(
+    `SELECT sc.id, sc.code, sc.name, sc.type, sc.account_id, a.code AS account_code, a.name AS account_name,
+            sc.is_taxable, sc.is_active
+       FROM salary_components sc
+       LEFT JOIN accounts a ON a.id = sc.account_id
+      WHERE sc.id = $1`,
+    [id],
+  );
+  return componentJson(r.rows[0]);
+}
+
+export async function updateSalaryComponent(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+  body: {
+    code?: string; name?: string; type?: string; accountId?: string | null;
+    isTaxable?: boolean; isActive?: boolean;
+  },
+) {
+  const cur = await db.query<ComponentRow>(
+    `SELECT sc.id, sc.code, sc.name, sc.type, sc.account_id, a.code AS account_code, a.name AS account_name,
+            sc.is_taxable, sc.is_active
+       FROM salary_components sc
+       LEFT JOIN accounts a ON a.id = sc.account_id
+      WHERE sc.id = $1 AND sc.company_id = $2`,
+    [id, ctx.companyId],
+  );
+  const row = cur.rows[0];
+  if (!row) throw new LedgerError("Salary component not found", 404);
+  const code = body.code === undefined ? row.code : body.code.trim().toUpperCase();
+  if (!code) throw new LedgerError("code required", 400);
+  const name = body.name === undefined ? row.name : body.name.trim();
+  if (!name) throw new LedgerError("name required", 400);
+  const type = body.type ?? row.type;
+  if (!COMPONENT_TYPES.includes(type)) throw new LedgerError("Invalid component type", 400);
+  const accountId = body.accountId === undefined
+    ? row.account_id
+    : await findAccount(db, ctx.companyId, body.accountId ?? "", "Account");
+  if (code !== row.code) {
+    const dup = await db.query<{ id: string }>(
+      `SELECT id FROM salary_components WHERE company_id = $1 AND code = $2 AND id <> $3`,
+      [ctx.companyId, code, id],
+    );
+    if (dup.rows.length) throw new LedgerError("Salary component code already exists", 400);
+  }
+  const isTaxable = body.isTaxable === undefined ? Boolean(row.is_taxable) : Boolean(body.isTaxable);
+  const isActive = body.isActive === undefined ? Boolean(row.is_active) : Boolean(body.isActive);
+  await db.query(
+    `UPDATE salary_components
+        SET code = $1, name = $2, type = $3, account_id = $4, is_taxable = $5, is_active = $6
+      WHERE id = $7 AND company_id = $8`,
+    [code, name, type, accountId, isTaxable, isActive, id, ctx.companyId],
+  );
+  await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "UPDATE", entity: "salary_component", entityId: id, detail: { code, name } });
+  const r = await db.query<ComponentRow>(
+    `SELECT sc.id, sc.code, sc.name, sc.type, sc.account_id, a.code AS account_code, a.name AS account_name,
+            sc.is_taxable, sc.is_active
+       FROM salary_components sc
+       LEFT JOIN accounts a ON a.id = sc.account_id
+      WHERE sc.id = $1`,
+    [id],
+  );
+  return componentJson(r.rows[0]);
+}
+
+export async function deleteSalaryComponent(db: Queryable, ctx: { companyId: string; userId: string }, id: string) {
+  const cur = await db.query<{ id: string }>(
+    `SELECT id FROM salary_components WHERE id = $1 AND company_id = $2`,
+    [id, ctx.companyId],
+  );
+  if (!cur.rows.length) throw new LedgerError("Salary component not found", 404);
+  const used = await db.query<{ id: string }>(
+    `SELECT id FROM payroll_components WHERE company_id = $1 AND component_id = $2 LIMIT 1`,
+    [ctx.companyId, id],
+  );
+  if (used.rows.length) throw new LedgerError("Salary component is in use", 400);
+  await db.query(`DELETE FROM salary_components WHERE id = $1 AND company_id = $2`, [id, ctx.companyId]);
+  await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "DELETE", entity: "salary_component", entityId: id, detail: {} });
+  return { id, deleted: true };
 }
 
 // ------------------------------------------------------------ payrolls
@@ -236,6 +424,7 @@ export async function createPayroll(
     pph21AccountId?: string;
     pph21DueDate?: string;
     paymentMethod?: string;
+    components?: { componentId?: string; amount?: string | number }[];
   },
 ) {
   if (!body?.employeeId || !body?.date || !body?.period) {
@@ -284,6 +473,48 @@ export async function createPayroll(
   }
   if (paymentMethod === "BANK" && !bankRow) throw new LedgerError("Bank account not found", 400);
 
+  type ResolvedComponent = {
+    component_id: string; code: string; name: string; type: string;
+    amount: bigint; account_id: string | null; is_taxable: boolean;
+  };
+  const components: ResolvedComponent[] = [];
+  const rawComponents = Array.isArray(body.components) ? body.components : [];
+  for (const input of rawComponents) {
+    if (!input || !input.componentId) throw new LedgerError("componentId required", 400);
+    const cr = await db.query<{
+      id: string; code: string; name: string; type: string; account_id: string | null;
+      is_active: boolean; is_taxable: boolean;
+    }>(
+      `SELECT id, code, name, type, account_id, is_active, is_taxable
+         FROM salary_components WHERE id = $1 AND company_id = $2`,
+      [input.componentId, ctx.companyId],
+    );
+    const comp = cr.rows[0];
+    if (!comp || !comp.is_active) throw new LedgerError("Salary component not found or inactive", 400);
+    if (!COMPONENT_TYPES.includes(comp.type)) throw new LedgerError("Invalid component type", 400);
+    const amount = nonNeg(input.amount, "component amount");
+    if (amount <= 0n) throw new LedgerError("Component amount must be positive", 400);
+    components.push({
+      component_id: comp.id,
+      code: comp.code,
+      name: comp.name,
+      type: comp.type,
+      amount,
+      account_id: comp.account_id,
+      is_taxable: Boolean(comp.is_taxable),
+    });
+  }
+  const hasComponents = components.length > 0;
+  const earningTotal = components
+    .filter((c) => c.type === "EARNING")
+    .reduce((sum, c) => sum + c.amount, 0n);
+  const taxableEarning = components
+    .filter((c) => c.type === "EARNING" && c.is_taxable)
+    .reduce((sum, c) => sum + c.amount, 0n);
+  const componentDeductions = components
+    .filter((c) => c.type === "DEDUCTION")
+    .reduce((sum, c) => sum + c.amount, 0n);
+
   const month = body.period.slice(5, 7);
   // Default: Desember → TRUE_UP, THR/Bonus → INCREMENTAL (marginal), Regular → RATE.
   const calculation = body.calculation && body.calculation !== ""
@@ -296,6 +527,7 @@ export async function createPayroll(
 
   let gross = dec(employee.base_salary) + dec(employee.allowance);
   if (body.gross !== undefined && body.gross !== null && body.gross !== "") gross = dec(body.gross);
+  if (hasComponents) gross = earningTotal;
   if (gross <= 0n) throw new LedgerError("Gross salary must be positive", 400);
 
   const pension = body.pensionContribution === undefined || body.pensionContribution === null || body.pensionContribution === ""
@@ -304,8 +536,10 @@ export async function createPayroll(
   const bpjs = body.bpjsHealth === undefined || body.bpjsHealth === null || body.bpjsHealth === ""
     ? dec(employee.bpjs_health)
     : nonNeg(body.bpjsHealth, "bpjsHealth");
-  const deductions = pension + bpjs;
+  const deductions = pension + bpjs + componentDeductions;
   if (deductions > gross) throw new LedgerError("Deductions exceed gross salary", 400);
+  // Gaji kena PPh 21: hanya komponen EARNING yang kena pajak (default: seluruh bruto).
+  const pphBase = hasComponents ? taxableEarning : gross;
 
   const priorGross = dec(employee.prior_gross);
   const priorPph21 = dec(employee.prior_pph21);
@@ -315,7 +549,7 @@ export async function createPayroll(
     pph21 = 0n;
     pph21Info = { calculation, ptkpStatus: employee.ptkp_status, taxable: false };
   } else if (calculation === "TER") {
-    const grossStr = fmt(gross);
+    const grossStr = fmt(pphBase);
     const taxRupiah = pph21Ter(grossStr, employee.ptkp_status);
     pph21 = BigInt(taxRupiah) * 10000n;
     pph21Info = {
@@ -329,7 +563,7 @@ export async function createPayroll(
     const months = startPeriod && startPeriod.slice(0, 4) === body.period.slice(0, 4)
       ? 13 - Number(startPeriod.slice(5, 7))
       : 12;
-    const annualGross = gross * BigInt(months) + priorGross;
+    const annualGross = pphBase * BigInt(months) + priorGross;
     const annual = pph21Annual(fmt(annualGross), employee.ptkp_status, fmt(pension * BigInt(months)));
     const monthlyRupiah = BigInt(annual.tax) / BigInt(months);
     pph21 = monthlyRupiah * 10000n;
@@ -355,7 +589,7 @@ export async function createPayroll(
     );
     const ytdGross = dec(ytd.rows[0].gross);
     const ytdPph = dec(ytd.rows[0].pph21);
-    const annualGross = ytdGross + gross + priorGross;
+    const annualGross = ytdGross + pphBase + priorGross;
     const annualPension = dec(ytd.rows[0].pension) + pension;
     const annual = pph21Annual(fmt(annualGross), employee.ptkp_status, fmt(annualPension));
     const annualTax = BigInt(annual.tax) * 10000n;
@@ -386,7 +620,7 @@ export async function createPayroll(
     const baseGross = dec(ytd.rows[0].gross) + priorGross;
     const basePension = dec(ytd.rows[0].pension);
     const base = pph21Annual(fmt(baseGross), employee.ptkp_status, fmt(basePension));
-    const withExtra = pph21Annual(fmt(baseGross + gross), employee.ptkp_status, fmt(basePension + pension));
+    const withExtra = pph21Annual(fmt(baseGross + pphBase), employee.ptkp_status, fmt(basePension + pension));
     const marginalTax = withExtra.tax - base.tax;
     pph21 = BigInt(marginalTax) * 10000n;
     pph21Info = {
@@ -394,7 +628,7 @@ export async function createPayroll(
       kind,
       ptkpStatus: employee.ptkp_status,
       baseGross: Number(fmt(baseGross)),
-      annualGross: Number(fmt(baseGross + gross)),
+      annualGross: Number(fmt(baseGross + pphBase)),
       baseAnnualTax: base.tax,
       annualTax: withExtra.tax,
       marginalTax,
@@ -413,7 +647,7 @@ export async function createPayroll(
       );
       if (t.rows.length) ratePct = dec(t.rows[0].rate);
     }
-    pph21 = (gross * ratePct) / (100n * 10000n);
+    pph21 = (pphBase * ratePct) / (100n * 10000n);
     pph21Info = { calculation: "RATE", ptkpStatus: employee.ptkp_status };
   }
   const net = gross - pph21 - deductions;
@@ -422,14 +656,27 @@ export async function createPayroll(
     ?? (await accountByCode(db, ctx.companyId, "6100"));
   const taxAccount = (await findAccount(db, ctx.companyId, body.pph21AccountId, "PPh 21 account"))
     ?? (await accountByCode(db, ctx.companyId, "2200"));
-  const lines: { accountId: string; debit?: string; credit?: string }[] = [
-    { accountId: salaryAccount, debit: fmt(gross) },
-  ];
+  let deductionAcc: string | null = null;
+  const getDeductionAcc = async (): Promise<string> => (deductionAcc ??= await deductionAccount(db, ctx.companyId));
+  const lines: { accountId: string; debit?: string; credit?: string }[] = [];
+  if (hasComponents) {
+    const earningByAcc = new Map<string, bigint>();
+    const deductionByAcc = new Map<string, bigint>();
+    for (const c of components) {
+      const acc = c.account_id ?? (c.type === "EARNING" ? salaryAccount : await getDeductionAcc());
+      const bucket = c.type === "EARNING" ? earningByAcc : deductionByAcc;
+      bucket.set(acc, (bucket.get(acc) ?? 0n) + c.amount);
+    }
+    for (const [acc, amount] of earningByAcc) lines.push({ accountId: acc, debit: fmt(amount) });
+    for (const [acc, amount] of deductionByAcc) lines.push({ accountId: acc, credit: fmt(amount) });
+  } else {
+    lines.push({ accountId: salaryAccount, debit: fmt(gross) });
+  }
   if (pph21 > 0n) lines.push({ accountId: taxAccount, credit: fmt(pph21) });
   else if (pph21 < 0n) lines.push({ accountId: taxAccount, debit: fmt(-pph21) });
-  if (deductions > 0n) {
-    const deductionAcc = await deductionAccount(db, ctx.companyId);
-    lines.push({ accountId: deductionAcc, credit: fmt(deductions) });
+  const payrollDeductions = pension + bpjs;
+  if (payrollDeductions > 0n) {
+    lines.push({ accountId: await getDeductionAcc(), credit: fmt(payrollDeductions) });
   }
   if (paymentMethod === "PAYABLE") {
     if (net <= 0n) throw new LedgerError("Payroll net must be positive for PAYABLE", 400);
@@ -466,6 +713,17 @@ export async function createPayroll(
     ],
   );
   await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "POST", entity: "payroll", entityId: id, detail: { number, journal: journal.number } });
+  const componentRows = [];
+  for (const c of components) {
+    const acc = c.account_id ?? (c.type === "EARNING" ? salaryAccount : await getDeductionAcc());
+    const cid = randomUUID();
+    await db.query(
+      `INSERT INTO payroll_components (id, company_id, payroll_id, component_id, code, name, type, amount, account_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [cid, ctx.companyId, id, c.component_id, c.code, c.name, c.type, fmt(c.amount), acc],
+    );
+    componentRows.push({ id: cid, component_id: c.component_id, code: c.code, name: c.name, type: c.type, amount: fmt(c.amount), account_id: acc });
+  }
   return {
     id,
     number,
@@ -483,6 +741,7 @@ export async function createPayroll(
     total_deductions: fmt(deductions),
     net: fmt(net),
     pph21_info: pph21Info,
+    components: componentRows,
     bank_account_id: bankRow?.id ?? null,
     journal_id: journal.id,
     journal_number: journal.number,
@@ -521,6 +780,35 @@ export async function listPayrolls(db: Queryable, companyId: string, period?: st
       ORDER BY p.date DESC, p.number DESC`,
     params,
   );
+  const payrollIds = r.rows.map((row) => row.id);
+  const compMap = new Map<string, {
+    id: string; component_id: string | null; code: string; name: string; type: string; amount: string; account_id: string | null;
+  }[]>();
+  if (payrollIds.length) {
+    const comps = await db.query<{
+      id: string; payroll_id: string; component_id: string | null; code: string; name: string;
+      type: string; amount: string; account_id: string | null;
+    }>(
+      `SELECT id, payroll_id, component_id, code, name, type, amount, account_id
+         FROM payroll_components
+        WHERE company_id = $1 AND payroll_id = ANY($2::uuid[])
+        ORDER BY created_at, name`,
+      [companyId, payrollIds],
+    );
+    for (const c of comps.rows) {
+      const list = compMap.get(c.payroll_id) ?? [];
+      list.push({
+        id: c.id,
+        component_id: c.component_id,
+        code: c.code,
+        name: c.name,
+        type: c.type,
+        amount: fmt(dec(c.amount)),
+        account_id: c.account_id,
+      });
+      compMap.set(c.payroll_id, list);
+    }
+  }
   return {
     data: r.rows.map((row) => ({
       ...row,
@@ -532,6 +820,7 @@ export async function listPayrolls(db: Queryable, companyId: string, period?: st
       pension_contribution: fmt(dec(row.pension_contribution)),
       bpjs_health: fmt(dec(row.bpjs_health)),
       net: fmt(dec(row.net)),
+      components: compMap.get(row.id) ?? [],
       pph21_info: typeof row.pph21_info === "string" ? JSON.parse(row.pph21_info) : row.pph21_info,
     })),
   };
