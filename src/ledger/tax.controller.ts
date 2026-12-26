@@ -75,6 +75,12 @@ import {
   epph2326Csv,
 } from "./epph.service.js";
 import {
+  epph2126,
+  epph2126Csv,
+  form1721vi,
+  form1721viCsv,
+} from "./epph2126.service.js";
+import {
   buildCoretaxXml,
   generateCoretaxExport,
   getCoretaxExportXml,
@@ -286,6 +292,45 @@ export class TaxController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
     const table = await epph1771Csv(db, ctx.companyId, year || "");
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/epph-2126")
+  async epph2126Report(@Req() req: Request, @Query("month") month?: string, @Query("sheet") sheet?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return epph2126(db, ctx.companyId, month || "", sheet);
+  }
+
+  @Get("reports/epph-2126.csv")
+  async epph2126ReportCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("month") month?: string,
+    @Query("sheet") sheet?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await epph2126Csv(db, ctx.companyId, month || "", sheet);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/form-1721-vi")
+  async form1721viReport(@Req() req: Request, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return form1721vi(db, ctx.companyId, month || "");
+  }
+
+  @Get("reports/form-1721-vi.csv")
+  async form1721viReportCsv(@Req() req: Request, @Res() res: Response, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await form1721viCsv(db, ctx.companyId, month || "");
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));

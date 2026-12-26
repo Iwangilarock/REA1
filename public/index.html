@@ -1941,6 +1941,24 @@
           <table><thead><tr><th>No</th><th>Pemotong</th><th>NPWP</th><th>Jenis Penghasilan</th><th class="num">Objek Potput</th><th class="num">PPh Potput</th><th>No Bukti</th><th>Tanggal Bukti</th><th>Alamat</th></tr></thead><tbody id="epph1771Body"></tbody></table>
           <p id="epphMsg" class="msg"></p>
 
+          <h4 style="font-size:13px;color:var(--mut);margin-top:14px">e-PPh 2126 dan Formulir 1721-VI</h4>
+          <div class="row" style="margin-bottom:8px">
+            <label>Bulan (YYYY-MM)<input id="epph2126Month" placeholder="2026-01" /></label>
+            <label>Sheet<select id="epph2126Sheet"><option value="21">21 (PPh 21)</option><option value="26">26 (PPh 26)</option></select></label>
+            <button id="epph2126Load">Tampilkan e-PPh 2126</button>
+            <button id="epph2126Csv" class="ghost">CSV e-PPh 2126</button>
+          </div>
+          <p id="epph2126Summary"></p>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>Penerima</th><th>Identitas</th><th>NPWP/NIK</th><th>Kode Objek</th><th>Objek</th><th class="num">Bruto</th><th>Fasilitas</th><th class="num">PPh</th></tr></thead><tbody id="epph2126Body"></tbody></table>
+          <div class="row" style="margin-bottom:8px;margin-top:8px">
+            <label>Bulan (YYYY-MM)<input id="f1721viMonth" placeholder="2026-01" /></label>
+            <button id="f1721viLoad">Tampilkan Formulir 1721-VI</button>
+            <button id="f1721viCsv" class="ghost">CSV Formulir 1721-VI</button>
+          </div>
+          <p id="f1721viSummary"></p>
+          <table><thead><tr><th>No</th><th>No Bukti Potong</th><th>Tanggal</th><th>Jenis PPh</th><th>Kode Objek</th><th>Nama</th><th>Identitas</th><th>NPWP/NIK</th><th>Jenis Penghasilan</th><th class="num">Bruto</th><th class="num">DPP</th><th class="num">PPh</th><th>Fasilitas</th></tr></thead><tbody id="f1721viBody"></tbody></table>
+          <p id="epph2126Msg" class="msg"></p>
+
           <h4 style="font-size:13px;color:var(--mut);margin-top:14px">SPT Masa PPh Unifikasi / e-Bupot Unifikasi</h4>
           <div class="row" style="margin-bottom:8px">
             <label>Bulan (YYYY-MM)<input id="unMonth" placeholder="2026-01" /></label>
@@ -6640,6 +6658,34 @@
       $("epph1771Csv").onclick = () => {
         const y = $("epphYear").value;
         downloadAuthed(`/reports/epph-1771.csv${y ? `?year=${encodeURIComponent(y)}` : ""}`, "epphMsg");
+      };
+      const epph2126Query = () => {
+        const q = new URLSearchParams();
+        q.set("month", $("epph2126Month").value);
+        q.set("sheet", $("epph2126Sheet").value);
+        return q.toString();
+      };
+      $("epph2126Load").onclick = async () => {
+        try {
+          const r = await api(`/reports/epph-2126?${epph2126Query()}`);
+          $("epph2126Summary").innerHTML = `e-PPh 2126 sheet ${r.sheet} ${r.month} · Baris <b>${r.totals.count}</b> · Payroll <b>${r.totals.payrollCount}</b> · Bukti potong <b>${r.totals.withholdingCount}</b> · Bruto <b>${money(r.totals.grossAmount)}</b> · PPh <b>${money(r.totals.pphAmount)}</b>${(r.warnings || []).length ? ` · <span style="color:#b45309">${r.warnings.join("; ")}</span>` : ""}`;
+          $("epph2126Body").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.no}</td><td>${x.date}</td><td>${x.name}</td><td>${x.recipientType || x.country || ""}</td><td>${x.recipientType === "NIK" ? x.nik : (x.npwp || x.tin || "")}</td><td>${x.objectCode}</td><td>${x.objectName}</td><td class="num">${money(x.grossAmount)}</td><td>${x.facility || ""}</td><td class="num">${money(x.pphAmount)}</td></tr>`).join("");
+          setMsg("epph2126Msg", `e-PPh 2126 sheet ${r.sheet} ${r.month} dimuat`, "ok");
+        } catch (e) { setMsg("epph2126Msg", e.message, "err"); }
+      };
+      $("epph2126Csv").onclick = () => downloadAuthed(`/reports/epph-2126.csv?${epph2126Query()}`, "epph2126Msg");
+      $("f1721viLoad").onclick = async () => {
+        try {
+          const m = $("f1721viMonth").value;
+          const r = await api(`/reports/form-1721-vi${m ? `?month=${encodeURIComponent(m)}` : ""}`);
+          $("f1721viSummary").innerHTML = `Formulir 1721-VI ${r.month} · Baris <b>${r.totals.count}</b> · Bruto <b>${money(r.totals.grossAmount)}</b> · DPP <b>${money(r.totals.baseAmount)}</b> · PPh <b>${money(r.totals.pphAmount)}</b> · Dikecualikan: pegawai tetap ${r.excluded.permanent}, final ${r.excluded.final}${(r.warnings || []).length ? ` · <span style="color:#b45309">${r.warnings.join("; ")}</span>` : ""}`;
+          $("f1721viBody").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.no}</td><td>${x.number}</td><td>${x.date}</td><td>${x.taxKind}</td><td>${x.objectCode}</td><td>${x.name}</td><td>${x.recipientType || ""}</td><td>${x.recipientType === "NIK" ? x.nik : (x.npwp || x.tin || "")}</td><td>${x.objectName}</td><td class="num">${money(x.grossAmount)}</td><td class="num">${money(x.baseAmount)}</td><td class="num">${money(x.pphAmount)}</td><td>${x.fasilitas}${x.certificate ? ` ${x.certificate}` : ""}</td></tr>`).join("");
+          setMsg("epph2126Msg", `Formulir 1721-VI ${r.month} dimuat`, "ok");
+        } catch (e) { setMsg("epph2126Msg", e.message, "err"); }
+      };
+      $("f1721viCsv").onclick = () => {
+        const m = $("f1721viMonth").value;
+        downloadAuthed(`/reports/form-1721-vi.csv${m ? `?month=${encodeURIComponent(m)}` : ""}`, "epph2126Msg");
       };
       $("unLoad").onclick = async () => {
         try {

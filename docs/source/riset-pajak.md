@@ -434,8 +434,35 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   journal) + `POST /payrolls` (PPh 21 = gross × rate dari master PPH21 pertama aktif, atau input manual
   `pph21Rate` 0–100), jurnal `Beban Gaji (6100) D gross; Utang PPh (2200) K pph21; Bank K net`; `POST
   /payrolls/:id/void`; `GET /reports/payroll-summary`. UI tab "Pajak & Payroll" (Karyawan, Payroll & PPh 21).
-  **Belum ada** perhitungan TER/progresif, PTKP/biaya jabatan, masa mulai, THR, SPT PPh 21, 1721/1721-A1/
-  1721-VI, bukti potong, e-PPh 2126, ekspor CSV.
+  Perhitungan TER/progresif sudah ada di `payroll.service.ts` (lihat test payroll); **belum ada** SPT PPh 21
+  resmi, Formulir 1721-A1, bukti potong 21 pegawai tetap. **Sejak F56**: ekspor e-PPh 2126 (sheet 21 & 26)
+  dan Formulir 1721-VI tersedia di `GET /reports/epph-2126(.csv)`, `GET /reports/form-1721-vi(.csv)`
+  (`src/ledger/epph2126.service.ts`), UI tab Pajak bagian "e-PPh 2126 dan Formulir 1721-VI".
+- **Format e-PPh 2126 (F56)**: mengikuti templat resmi DJP `FORMAT_UPLOAD_EBUPOT21.xlsx`
+  (`https://static.pajak.go.id/download/bupot21/FORMAT_UPLOAD_EBUPOT21.xlsx`), sheet **21** (PPh 21) 19 kolom:
+  `No`, `Tanggal Pemotongan (dd/mm/yyyy)`, `Penerima Penghasilan? (NPWP/NIK)`, `NPWP (Tanpa format/Tanda Baca)`,
+  `NIK (Tanpa format/Tanda Baca)`, `Nama Penerima Penghasilan Sesuai NIK`, `Alamat Penerima Penghasilan Sesuai NIK`,
+  `Kode Objek Pajak`, `Penandatangan Menggunakan? (NIK/NPWP)`, `NPWP Penandatangan (Tanpa format/Tanda Baca)`,
+  `NIK Penandatangan (Tanpa format/Tanda Baca)`, `Kode PTKP`, `Pegawai Harian? (Ya/Tidak)`,
+  `Menggunakan Gross Up? (Ya/Tidak)`, `Penghasilan Bruto`, `Terdapat Akumulasi Penghasilan Bruto Sebelumnya? (Ya/Tidak)`,
+  `Akumulasi Penghasilan Bruto Sebelumnya`, `Mendapatkan Fasilitas? (N/SKB/DTP)`, `Nomor SKB/DTP`; sheet **26** (PPh 26)
+  14 kolom: `No`, `Tanggal Pemotongan (dd/mm/yyyy)`, `TIN (dengan format/tanda baca)`, `Nama Penerima Penghasilan`,
+  `Alamat Penerima Penghasilan`, `Nomor Passpor Penerima Penghasilan`, `Kode Negara`, `Penandatangan Menggunakan? (NIK/NPWP)`,
+  `NPWP Penandatangan (Tanpa format/Tanda Baca)`, `NIK Penandatangan (Tanpa format/Tanda Baca)`, `Penghasilan Bruto`,
+  `Mendapatkan Fasilitas? (N/SKD)`, `Nomor Tanda Terima SKD`, `Tarif SKD`. NPWP = tepat 15 digit; NIK = tepat 16 digit
+  (wajib diisi nama + alamat sesuai KTP). Penandatangan diambil dari `company_settings.npwp` (15 digit → NPWP, 16 digit → NIK).
+  Baris sheet 21 = payroll pegawai tetap (satu baris per pegawai per masa, KOP `21-100-01`, PTKP dari master karyawan,
+  PPh 21 = 0 dilewati) + semua bukti potong `pph21_withholdings` `type='WITHHELD'`, `status='POSTED'`, `tax_kind='PPH_21'`
+  di bulan berjalan. Sheet 26 = bukti potong `tax_kind='PPH_26'` di bulan berjalan. Manual e-Bupot 21/26 DJP
+  (`User_Manual_Ebupot2126.pdf`) tidak memuat instruksi impor CSV — templat XLSX adalah acuan header.
+- **Formulir 1721-VI (F56)**: daftar bukti pemotongan PPh 21 **tidak final** atas pegawai tidak tetap/tenaga kerja lepas/
+  bukan pegawai + bukti potong PPh 26 dalam satu masa, satu baris per bukti potong `pph21_withholdings`
+  (`type='WITHHELD'`, `status='POSTED'`, `date` di bulan berjalan). Dikecualikan: KOP `21-100-01` (pegawai tetap) dan
+  `21-100-02` (pensiun berkala) → bukti potong tahunan 1721-A1/A2, serta KOP final `21-401-*` (pesangon/UPMK/UPMT/UPTJ).
+  Kolom CSV (19): `No`, `Nomor Bukti Potong`, `Tanggal Bukti Potong`, `Masa Pajak`, `Jenis PPh`, `Kode Objek Pajak`,
+  `Jenis Penghasilan`, `Jenis Identitas`, `NPWP/NIK`, `Nama Penerima`, `Alamat Penerima`, `Penghasilan Bruto`,
+  `Dasar Pemotongan (%)`, `Dasar Pengenaan`, `Tarif (%)`, `PPh Dipotong`, `Fasilitas`, `Nomor SKB/SKD`, `Keterangan`.
+  Dasar Pengenaan = Bruto × Dasar Pemotongan / 100 (pembulatan ke rupiah terdekat).
 
 ### 2.19 SPT PPh 23 & ekspor ePPh 2326 / ePPh 1771
 

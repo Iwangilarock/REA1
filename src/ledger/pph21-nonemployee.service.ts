@@ -453,7 +453,7 @@ export async function pph21NonemployeeReturnCsv(db: Queryable, companyId: string
       "Kode Objek Pajak", "Objek Pajak", "Bruto", "Penghitungan (%)", "Dasar Pemotongan", "Tarif (%)", "PPh 21/26",
     ],
     rows: rep.rows.map((row) => {
-      const base = (dec(row.grossAmount) * dec(row.deemed)) / 10_000n;
+      const base = (dec(row.grossAmount) * dec(row.deemed) + 500_000n) / 1_000_000n;
       return [
         rep.month,
         row.taxKind === "PPH_26" ? "PPh 26" : "PPh 21",
