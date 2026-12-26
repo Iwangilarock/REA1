@@ -81,6 +81,13 @@ import {
   form1721viCsv,
 } from "./epph2126.service.js";
 import {
+  spt1721,
+  spt1721IndukCsv,
+  spt1721LampiranICsv,
+  spt1721LampiranIICsv,
+  spt1721LampiranIIICsv,
+} from "./spt1721.service.js";
+import {
   buildCoretaxXml,
   generateCoretaxExport,
   getCoretaxExportXml,
@@ -331,6 +338,53 @@ export class TaxController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
     const table = await form1721viCsv(db, ctx.companyId, month || "");
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/spt-1721")
+  async spt1721Report(@Req() req: Request, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return spt1721(db, ctx.companyId, month || "");
+  }
+
+  @Get("reports/spt-1721-induk.csv")
+  async spt1721IndukCsvReport(@Req() req: Request, @Res() res: Response, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await spt1721IndukCsv(db, ctx.companyId, month || "");
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/spt-1721-i.csv")
+  async spt1721LampiranICsvReport(@Req() req: Request, @Res() res: Response, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await spt1721LampiranICsv(db, ctx.companyId, month || "");
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/spt-1721-ii.csv")
+  async spt1721LampiranIICsvReport(@Req() req: Request, @Res() res: Response, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await spt1721LampiranIICsv(db, ctx.companyId, month || "");
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/spt-1721-iii.csv")
+  async spt1721LampiranIIICsvReport(@Req() req: Request, @Res() res: Response, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await spt1721LampiranIIICsv(db, ctx.companyId, month || "");
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));

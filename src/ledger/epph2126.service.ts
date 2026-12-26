@@ -4,28 +4,28 @@ import { dec, fmt, LedgerError } from "../ledger.js";
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-function digits(v: unknown): string {
+export function digits(v: unknown): string {
   return String(v ?? "").replace(/\D/g, "");
 }
 
-function dateOn(v: unknown): string {
+export function dateOn(v: unknown): string {
   if (v === null || v === undefined) return "";
   return v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10);
 }
 
-function ddmmyyyy(v: unknown): string {
+export function ddmmyyyy(v: unknown): string {
   const s = String(v ?? "").slice(0, 10);
   return /^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : "";
 }
 
 // angka tanpa pemisah ribuan/desimal untuk berkas impor DJP
-function rupiah(v: unknown): string {
+export function rupiah(v: unknown): string {
   return fmt(dec(v as string)).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
 }
 
 // Klasifikasi identitas penerima sesuai template impor e-Bupot 21/26:
 // NPWP = tepat 15 digit; NIK = tepat 16 digit (wajib nama + alamat sesuai KTP).
-function classifyTin(v: unknown): { type: "" | "NPWP" | "NIK"; npwp: string; nik: string } {
+export function classifyTin(v: unknown): { type: "" | "NPWP" | "NIK"; npwp: string; nik: string } {
   const d = digits(v);
   if (d.length === 15) return { type: "NPWP", npwp: d, nik: "" };
   if (d.length === 16) return { type: "NIK", npwp: "", nik: d };
@@ -38,7 +38,7 @@ function certificateNo(v: unknown): string {
 }
 
 // Nama objek pajak resmi (sheet "Ref Daftar Objek Pajak" template e-Bupot 21/26)
-const KOP_NAMES: Record<string, string> = {
+export const KOP_NAMES: Record<string, string> = {
   "21-100-01": "Pegawai Tetap",
   "21-100-02": "Penerima Pensiun Berkala",
   "21-100-03": "Pegawai Tidak Tetap",
@@ -56,7 +56,7 @@ const KOP_NAMES: Record<string, string> = {
 };
 
 // Kop yang bukti potongnya bukan Formulir 1721-VI: pegawai tetap/pensiun berkala (1721-A1/A2) dan final (21-401-*)
-const PERMANENT_KOP = new Set(["21-100-01", "21-100-02"]);
+export const PERMANENT_KOP = new Set(["21-100-01", "21-100-02"]);
 
 export const EPPH2126_SHEET21_HEADER = [
   "No",
@@ -119,16 +119,17 @@ export const FORM1721VI_HEADER = [
   "Keterangan",
 ];
 
-interface CompanySigner {
+export interface CompanySigner {
   name: string;
+  address: string;
   signerType: "" | "NPWP" | "NIK";
   signerNpwp: string;
   signerNik: string;
 }
 
-async function companySigner(db: Queryable, companyId: string): Promise<CompanySigner> {
-  const r = await db.query<{ name: string; npwp: string }>(
-    `SELECT c.name, COALESCE(s.npwp, '') AS npwp
+export async function companySigner(db: Queryable, companyId: string): Promise<CompanySigner> {
+  const r = await db.query<{ name: string; npwp: string; address: string }>(
+    `SELECT c.name, COALESCE(s.npwp, '') AS npwp, COALESCE(s.address, '') AS address
        FROM companies c
        LEFT JOIN company_settings s ON s.company_id = c.id
       WHERE c.id = $1`,
@@ -137,6 +138,7 @@ async function companySigner(db: Queryable, companyId: string): Promise<CompanyS
   const t = classifyTin(r.rows[0]?.npwp);
   return {
     name: r.rows[0]?.name ?? "",
+    address: r.rows[0]?.address ?? "",
     signerType: t.type,
     signerNpwp: t.npwp,
     signerNik: t.nik,

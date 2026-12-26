@@ -1964,6 +1964,25 @@
           <table><thead><tr><th>No</th><th>No Bukti Potong</th><th>Tanggal</th><th>Jenis PPh</th><th>Kode Objek</th><th>Nama</th><th>Identitas</th><th>NPWP/NIK</th><th>Jenis Penghasilan</th><th class="num">Bruto</th><th class="num">DPP</th><th class="num">PPh</th><th>Fasilitas</th></tr></thead><tbody id="f1721viBody"></tbody></table>
           <p id="epph2126Msg" class="msg"></p>
 
+          <h4 style="font-size:13px;color:var(--mut);margin-top:14px">SPT Masa PPh 21/26 — Formulir 1721 (Induk, Lampiran I/II/III)</h4>
+          <div class="row" style="margin-bottom:8px">
+            <label>Bulan (YYYY-MM)<input id="spt1721Month" placeholder="2026-01" /></label>
+            <button id="spt1721Load">Tampilkan SPT 1721</button>
+            <button id="spt1721IndukCsv" class="ghost">CSV 1721 Induk</button>
+            <button id="spt1721ICsv" class="ghost">CSV Lampiran I</button>
+            <button id="spt1721IICsv" class="ghost">CSV Lampiran II</button>
+            <button id="spt1721IIICsv" class="ghost">CSV Lampiran III</button>
+          </div>
+          <p id="spt1721Summary"></p>
+          <p id="spt1721Msg" class="msg"></p>
+          <table><thead><tr><th>No</th><th>Uraian</th><th class="num">Jumlah</th><th>Keterangan</th></tr></thead><tbody id="spt1721IndukBody"></tbody></table>
+          <p id="spt1721ISummary" style="margin-top:8px"></p>
+          <table><thead><tr><th>No</th><th>Sumber</th><th>No Bukti Potong</th><th>Jenis Identitas</th><th>NPWP/NIK</th><th>Nama Pegawai</th><th>PTKP</th><th class="num">Jumlah Bruto</th><th class="num">PPh 21 Dipotong</th></tr></thead><tbody id="spt1721IBody"></tbody></table>
+          <p id="spt1721IISummary" style="margin-top:8px"></p>
+          <table><thead><tr><th>No</th><th>No Bukti Potong</th><th>Tanggal</th><th>Jenis PPh</th><th>Kode Objek</th><th>Jenis Penghasilan</th><th>Jenis Identitas</th><th>NPWP/NIK</th><th>Nama Penerima</th><th class="num">Bruto</th><th class="num">DPP</th><th class="num">PPh</th></tr></thead><tbody id="spt1721IIBody"></tbody></table>
+          <p id="spt1721IIISummary" style="margin-top:8px"></p>
+          <table><thead><tr><th>No</th><th>No Bukti Potong</th><th>Tanggal</th><th>Kode Objek</th><th>Jenis Penghasilan</th><th>Jenis Identitas</th><th>NPWP/NIK</th><th>Nama Penerima</th><th class="num">Bruto</th><th class="num">Tarif %</th><th class="num">PPh</th></tr></thead><tbody id="spt1721IIIBody"></tbody></table>
+
           <h4 style="font-size:13px;color:var(--mut);margin-top:14px">SPT Masa PPh Unifikasi / e-Bupot Unifikasi</h4>
           <div class="row" style="margin-bottom:8px">
             <label>Bulan (YYYY-MM)<input id="unMonth" placeholder="2026-01" /></label>
@@ -6701,6 +6720,29 @@
         const m = $("f1721viMonth").value;
         downloadAuthed(`/reports/form-1721-vi.csv${m ? `?month=${encodeURIComponent(m)}` : ""}`, "epph2126Msg");
       };
+      $("spt1721Load").onclick = async () => {
+        try {
+          const m = $("spt1721Month").value;
+          const r = await api(`/reports/spt-1721${m ? `?month=${encodeURIComponent(m)}` : ""}`);
+          const t = r.induk.totals;
+          $("spt1721Summary").innerHTML = `SPT Masa 1721 ${r.month} · ${r.company.name || ""} ${r.company.signerType ? `(${r.company.signerType} ${r.company.signerType === "NIK" ? r.company.signerNik : r.company.signerNpwp})` : ""} · Bukti potong: tetap <b>${r.induk.bupotCount.pegawaiTetap}</b>, tidak final <b>${r.induk.bupotCount.tidakFinal}</b>, final <b>${r.induk.bupotCount.final}</b> · Dipotong <b>${money(t.jumlahDipotong)}</b> · Kurang bayar <b>${money(t.kurangBayar)}</b> · Status <b>${t.status}</b>${(r.warnings || []).length ? ` · <span style="color:#b45309">${r.warnings.join("; ")}</span>` : ""}`;
+          $("spt1721IndukBody").innerHTML = (r.induk.items || []).map((x) => `<tr><td>${x.no}</td><td>${x.label}</td><td class="num">${money(x.amount)}</td><td>${x.note}</td></tr>`).join("");
+          const li = r.lampiranI;
+          $("spt1721ISummary").innerHTML = `Lampiran I (1721-I) · Baris <b>${li.totals.count}</b> · Bruto <b>${money(li.totals.grossAmount)}</b> · PPh 21 <b>${money(li.totals.pph21)}</b> · Tanpa potongan: ${li.totals.zeroTax}`;
+          $("spt1721IBody").innerHTML = (li.rows || []).map((x) => `<tr><td>${x.no}</td><td>${x.source}</td><td>${x.number}</td><td>${x.identityType || ""}</td><td>${x.identityType === "NIK" ? x.nik : x.npwp}</td><td>${x.name}</td><td>${x.ptkp}</td><td class="num">${money(x.grossAmount)}</td><td class="num">${money(x.pph21)}</td></tr>`).join("");
+          const lii = r.lampiranII;
+          $("spt1721IISummary").innerHTML = `Lampiran II (1721-II) · Baris <b>${lii.totals.count}</b> · Bruto <b>${money(lii.totals.grossAmount)}</b> · PPh 21 <b>${money(lii.totals.pph21)}</b> · PPh 26 <b>${money(lii.totals.pph26)}</b>`;
+          $("spt1721IIBody").innerHTML = (lii.rows || []).map((x) => `<tr><td>${x.no}</td><td>${x.number}</td><td>${x.date}</td><td>${x.taxKind}</td><td>${x.objectCode}</td><td>${x.objectName}</td><td>${x.recipientType || ""}</td><td>${x.recipientType === "NIK" ? x.nik : (x.npwp || x.tin || "")}</td><td>${x.name}</td><td class="num">${money(x.grossAmount)}</td><td class="num">${money(x.baseAmount)}</td><td class="num">${money(x.pphAmount)}</td></tr>`).join("");
+          const liii = r.lampiranIII;
+          $("spt1721IIISummary").innerHTML = `Lampiran III (1721-III, final) · Baris <b>${liii.totals.count}</b> · Bruto <b>${money(liii.totals.grossAmount)}</b> · PPh 21 final <b>${money(liii.totals.pphAmount)}</b>`;
+          $("spt1721IIIBody").innerHTML = (liii.rows || []).map((x) => `<tr><td>${x.no}</td><td>${x.number}</td><td>${x.date}</td><td>${x.objectCode}</td><td>${x.objectName}</td><td>${x.identityType || ""}</td><td>${x.identityType === "NIK" ? x.nik : (x.npwp || x.tin || "")}</td><td>${x.name}</td><td class="num">${money(x.grossAmount)}</td><td class="num">${x.rate}</td><td class="num">${money(x.pphAmount)}</td></tr>`).join("");
+          setMsg("spt1721Msg", `SPT Masa 1721 ${r.month} dimuat`, "ok");
+        } catch (e) { setMsg("spt1721Msg", e.message, "err"); }
+      };
+      $("spt1721IndukCsv").onclick = () => { const m = $("spt1721Month").value; downloadAuthed(`/reports/spt-1721-induk.csv${m ? `?month=${encodeURIComponent(m)}` : ""}`, "spt1721Msg"); };
+      $("spt1721ICsv").onclick = () => { const m = $("spt1721Month").value; downloadAuthed(`/reports/spt-1721-i.csv${m ? `?month=${encodeURIComponent(m)}` : ""}`, "spt1721Msg"); };
+      $("spt1721IICsv").onclick = () => { const m = $("spt1721Month").value; downloadAuthed(`/reports/spt-1721-ii.csv${m ? `?month=${encodeURIComponent(m)}` : ""}`, "spt1721Msg"); };
+      $("spt1721IIICsv").onclick = () => { const m = $("spt1721Month").value; downloadAuthed(`/reports/spt-1721-iii.csv${m ? `?month=${encodeURIComponent(m)}` : ""}`, "spt1721Msg"); };
       $("unLoad").onclick = async () => {
         try {
           const m = $("unMonth").value;
