@@ -60,6 +60,22 @@ import {
   pphUnifikasiReturn,
   pphUnifikasiReturnCsv,
 } from "./unifikasi.service.js";
+import {
+  createPph21Withholding,
+  getPph21Withholding,
+  listPph21Withholdings,
+  pph21NonemployeeReturn,
+  pph21NonemployeeReturnCsv,
+  voidPph21Withholding,
+} from "./pph21-nonemployee.service.js";
+import {
+  buildCoretaxXml,
+  generateCoretaxExport,
+  getCoretaxExportXml,
+  listCoretaxExports,
+  markCoretaxUploaded,
+  parseCoretaxXml,
+} from "./coretax.service.js";
 
 async function ctxOf(req: Request) {
   const db = await getDb();
@@ -616,5 +632,138 @@ export class TaxController {
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  // ---- PPh 21/26 non-pegawai (e-Bupot selain payroll) ----
+
+  @Get("pph21-withholdings")
+  async listPph21(
+    @Req() req: Request,
+    @Query("month") month?: string,
+    @Query("type") type?: string,
+    @Query("kind") kind?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return listPph21Withholdings(db, ctx.companyId, { month, type, kind });
+  }
+
+  @Get("pph21-withholdings/:id")
+  async getPph21(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return getPph21Withholding(db, ctx.companyId, id);
+  }
+
+  @Post("pph21-withholdings")
+  async createPph21(
+    @Req() req: Request,
+    @Body()
+    body: {
+      date?: string; taxKind?: string; type?: string; counterpartName?: string; counterpartTin?: string;
+      counterpartCountry?: string; counterpartAddress?: string; counterpartDob?: string | null;
+      counterpartBirthCity?: string; counterpartPassport?: string; counterpartKitas?: string;
+      counterpartReceiptNumber?: string; statusTaxExemption?: string; taxCertificate?: string;
+      taxObjectCode?: string; taxObject?: string; grossAmount?: string | number;
+      deemed?: string | number; rate?: string | number; documentType?: string;
+      documentNumber?: string; documentDate?: string | null; contactId?: string | null;
+      expenseAccountId?: string | null; revenueAccountId?: string | null;
+      bankAccountId?: string; note?: string;
+    },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    return createPph21Withholding(db, ctx, body);
+  }
+
+  @Post("pph21-withholdings/:id/void")
+  @HttpCode(200)
+  async voidPph21(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    return voidPph21Withholding(db, ctx, id);
+  }
+
+  @Get("reports/pph21-26-nonpegawai")
+  async pph21Nonemployee(@Req() req: Request, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return pph21NonemployeeReturn(db, ctx.companyId, month);
+  }
+
+  @Get("reports/pph21-26-nonpegawai.csv")
+  async pph21NonemployeeCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("month") month?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await pph21NonemployeeReturnCsv(db, ctx.companyId, month);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  // ---- Coretax XML (BPPUXML/BPNRXML + ePPh 23/26) ----
+
+  @Get("coretax-xml")
+  async listCoretax(@Req() req: Request, @Query("kind") kind?: string, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return listCoretaxExports(db, ctx.companyId, kind, month);
+  }
+
+  @Get("coretax-xml/preview")
+  async previewCoretax(@Req() req: Request, @Query("kind") kind?: string, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    if (!kind || !month) throw new Error("kind and month required");
+    const built = await buildCoretaxXml(db, ctx.companyId, kind, month);
+    return { kind, month, xml: built.xml, recordCount: built.count };
+  }
+
+  @Post("coretax-xml/generate")
+  async generateCoretax(
+    @Req() req: Request,
+    @Body() body: { kind?: string; month?: string },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    if (!body?.kind || !body?.month) return { error: "kind and month required" };
+    return generateCoretaxExport(db, ctx, body.kind, body.month);
+  }
+
+  @Post("coretax-xml/import")
+  async importCoretax(
+    @Req() req: Request,
+    @Body() body: { xml?: string; filename?: string },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    return parseCoretaxXml(db, ctx, body ?? {});
+  }
+
+  @Get("coretax-xml/:id/download")
+  async downloadCoretax(@Req() req: Request, @Param("id") id: string, @Res() res: Response) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const row = await getCoretaxExportXml(db, ctx.companyId, id);
+    res.setHeader("Content-Type", "application/xml; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${row.filename}"`);
+    res.status(200).send(row.xml);
+  }
+
+  @Post("coretax-xml/:id/uploaded")
+  @HttpCode(200)
+  async markUploaded(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    return markCoretaxUploaded(db, ctx, id);
   }
 }

@@ -28,6 +28,11 @@ interface SettingsRow {
   smtp_user: string;
   smtp_pass: string;
   smtp_from: string;
+  default_warehouse_id: string | null;
+  default_asset_life_months: number;
+  default_asset_method: string;
+  default_pph21_rate: string;
+  default_pph26_rate: string;
   updated_at: string | Date;
 }
 
@@ -56,6 +61,11 @@ export interface SettingsInput {
   smtpUser?: string;
   smtpPass?: string;
   smtpFrom?: string;
+  defaultWarehouseId?: string;
+  defaultAssetLifeMonths?: number | string;
+  defaultAssetMethod?: string;
+  defaultPph21Rate?: string | number;
+  defaultPph26Rate?: string | number;
 }
 
 async function ensureRow(db: Queryable, companyId: string): Promise<SettingsRow> {
@@ -69,6 +79,8 @@ async function ensureRow(db: Queryable, companyId: string): Promise<SettingsRow>
             default_payment_term_days, negative_stock_allowed, quantity_decimals,
             default_sales_account, default_purchase_account, sales_invoice_memo, purchase_invoice_memo,
             smtp_host, smtp_port, smtp_secure, smtp_user, smtp_pass, smtp_from,
+            default_warehouse_id, default_asset_life_months, default_asset_method,
+            default_pph21_rate, default_pph26_rate,
             updated_at
        FROM company_settings WHERE company_id = $1`,
     [companyId],
@@ -104,6 +116,11 @@ async function toJson(db: Queryable, companyId: string, row: SettingsRow) {
     smtpUser: row.smtp_user ?? "",
     smtpPasswordSet: Boolean(row.smtp_pass),
     smtpFrom: row.smtp_from ?? "",
+    defaultWarehouseId: row.default_warehouse_id ?? "",
+    defaultAssetLifeMonths: Number(row.default_asset_life_months ?? 60),
+    defaultAssetMethod: row.default_asset_method ?? "SL",
+    defaultPph21Rate: fmt(dec(String(row.default_pph21_rate ?? "5"))),
+    defaultPph26Rate: fmt(dec(String(row.default_pph26_rate ?? "20"))),
   };
 }
 
@@ -206,6 +223,41 @@ export async function updateSettings(
     throw new LedgerError("Invalid SMTP from address", 400);
   }
 
+  let defaultWarehouseId = cur.default_warehouse_id ?? "";
+  if (b.defaultWarehouseId !== undefined) {
+    const w = String(b.defaultWarehouseId ?? "").trim();
+    if (w) {
+      const wh = await db.query(`SELECT 1 FROM warehouses WHERE id = $1 AND company_id = $2`, [w, ctx.companyId]);
+      if (!wh.rows.length) throw new LedgerError("Warehouse not found", 400);
+    }
+    defaultWarehouseId = w;
+  }
+  let defaultAssetLifeMonths = Number(cur.default_asset_life_months ?? 60);
+  if (b.defaultAssetLifeMonths !== undefined && b.defaultAssetLifeMonths !== null && (b.defaultAssetLifeMonths as unknown) !== "") {
+    const n = Number(b.defaultAssetLifeMonths);
+    if (!Number.isInteger(n) || n < 1 || n > 1200) throw new LedgerError("Invalid default asset life months", 400);
+    defaultAssetLifeMonths = n;
+  }
+  const defaultAssetMethod =
+    b.defaultAssetMethod === undefined ? cur.default_asset_method : String(b.defaultAssetMethod ?? "").trim();
+  if (defaultAssetMethod !== "SL" && defaultAssetMethod !== "DDB") {
+    throw new LedgerError("Invalid default asset method", 400);
+  }
+  let defaultPph21Rate = dec(String(cur.default_pph21_rate ?? "5"));
+  if (b.defaultPph21Rate !== undefined && b.defaultPph21Rate !== null && (b.defaultPph21Rate as unknown) !== "") {
+    let n: bigint;
+    try { n = dec(b.defaultPph21Rate as string | number); } catch { throw new LedgerError("Invalid default PPh 21 rate", 400); }
+    if (n <= 0n || n > dec("100")) throw new LedgerError("Invalid default PPh 21 rate", 400);
+    defaultPph21Rate = n;
+  }
+  let defaultPph26Rate = dec(String(cur.default_pph26_rate ?? "20"));
+  if (b.defaultPph26Rate !== undefined && b.defaultPph26Rate !== null && (b.defaultPph26Rate as unknown) !== "") {
+    let n: bigint;
+    try { n = dec(b.defaultPph26Rate as string | number); } catch { throw new LedgerError("Invalid default PPh 26 rate", 400); }
+    if (n <= 0n || n > dec("100")) throw new LedgerError("Invalid default PPh 26 rate", 400);
+    defaultPph26Rate = n;
+  }
+
   await db.query(
     `UPDATE company_settings
         SET address = $1, phone = $2, email = $3, npwp = $4,
@@ -216,12 +268,16 @@ export async function updateSettings(
             default_sales_account = $15, default_purchase_account = $16,
             sales_invoice_memo = $17, purchase_invoice_memo = $18,
             smtp_host = $19, smtp_port = $20, smtp_secure = $21,
-            smtp_user = $22, smtp_pass = $23, smtp_from = $24
+            smtp_user = $22, smtp_pass = $23, smtp_from = $24,
+            default_warehouse_id = $26, default_asset_life_months = $27,
+            default_asset_method = $28, default_pph21_rate = $29, default_pph26_rate = $30
       WHERE company_id = $25`,
     [address, phone, email, npwp, fiscalYearStartMonth, taxEnabled, fmt(taxRate), invoiceFooter, dateFormat,
      defaultUnit, defaultBrand, defaultPaymentTermDays, negativeStockAllowed, quantityDecimals,
      defaultSalesAccount, defaultPurchaseAccount, salesInvoiceMemo, purchaseInvoiceMemo,
-     smtpHost, smtpPort, smtpSecure, smtpUser, smtpPass, smtpFrom, ctx.companyId],
+     smtpHost, smtpPort, smtpSecure, smtpUser, smtpPass, smtpFrom, ctx.companyId,
+     defaultWarehouseId || null, defaultAssetLifeMonths, defaultAssetMethod,
+     fmt(defaultPph21Rate), fmt(defaultPph26Rate)],
   );
   await audit(db, {
     companyId: ctx.companyId,

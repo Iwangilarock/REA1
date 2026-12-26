@@ -714,6 +714,9 @@ export interface AssetCategoryRow {
   accum_account_id: string | null;
   depr_account_id: string | null;
   is_active: boolean;
+  tax_asset_group: string;
+  tax_useful_life_months: number | null;
+  tax_method: string | null;
   created_at: string;
 }
 
@@ -727,6 +730,9 @@ function categoryJson(c: AssetCategoryRow) {
     assetAccountId: c.asset_account_id,
     accumAccountId: c.accum_account_id,
     deprAccountId: c.depr_account_id,
+    taxAssetGroup: c.tax_asset_group ?? "",
+    taxUsefulLifeMonths: c.tax_useful_life_months ?? null,
+    taxMethod: c.tax_method ?? null,
     isActive: c.is_active,
     createdAt: c.created_at,
   };
@@ -735,7 +741,8 @@ function categoryJson(c: AssetCategoryRow) {
 async function getAssetCategoryRow(db: Queryable, companyId: string, id: string): Promise<AssetCategoryRow> {
   const r = await db.query<AssetCategoryRow>(
     `SELECT id, company_id, name, asset_type, method, useful_life_months,
-            asset_account_id, accum_account_id, depr_account_id, is_active, created_at
+            asset_account_id, accum_account_id, depr_account_id,
+            tax_asset_group, tax_useful_life_months, tax_method, is_active, created_at
        FROM asset_categories WHERE id = $1 AND company_id = $2`,
     [id, companyId],
   );
@@ -755,6 +762,26 @@ function normalizeAssetMethod(v: unknown): string {
   return m;
 }
 
+function normalizeTaxAssetGroup(v: unknown): string {
+  const g = String(v ?? "").trim();
+  if (g.length > 30) throw new LedgerError("taxAssetGroup too long", 400);
+  return g;
+}
+
+function normalizeTaxUsefulLife(v: unknown): number | null {
+  if (v === undefined || v === null || v === "") return null;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1 || n > 1200) throw new LedgerError("taxUsefulLifeMonths must be positive integer", 400);
+  return n;
+}
+
+function normalizeTaxMethod(v: unknown): string | null {
+  if (v === undefined || v === null || v === "") return null;
+  const m = String(v).trim().toUpperCase();
+  if (m !== "SL" && m !== "DDB") throw new LedgerError("taxMethod must be SL or DDB", 400);
+  return m;
+}
+
 async function optionalAccount(db: Queryable, companyId: string, id: unknown): Promise<string | null> {
   if (id === undefined || id === null || id === "") return null;
   return accountById(db, companyId, String(id));
@@ -763,7 +790,8 @@ async function optionalAccount(db: Queryable, companyId: string, id: unknown): P
 export async function listAssetCategories(db: Queryable, companyId: string) {
   const r = await db.query<AssetCategoryRow>(
     `SELECT id, company_id, name, asset_type, method, useful_life_months,
-            asset_account_id, accum_account_id, depr_account_id, is_active, created_at
+            asset_account_id, accum_account_id, depr_account_id,
+            tax_asset_group, tax_useful_life_months, tax_method, is_active, created_at
        FROM asset_categories WHERE company_id = $1 ORDER BY name`,
     [companyId],
   );
@@ -781,6 +809,9 @@ export async function createAssetCategory(
     assetAccountId?: string;
     accumAccountId?: string;
     deprAccountId?: string;
+    taxAssetGroup?: string;
+    taxUsefulLifeMonths?: number | string | null;
+    taxMethod?: string | null;
   },
 ) {
   const name = String(body?.name ?? "").trim();
@@ -788,6 +819,9 @@ export async function createAssetCategory(
   const usefulLifeMonths = positiveInt(body.usefulLifeMonths, "usefulLifeMonths");
   const assetType = normalizeAssetType(body.assetType);
   const method = normalizeAssetMethod(body.method);
+  const taxAssetGroup = normalizeTaxAssetGroup(body.taxAssetGroup);
+  const taxUsefulLifeMonths = normalizeTaxUsefulLife(body.taxUsefulLifeMonths);
+  const taxMethod = normalizeTaxMethod(body.taxMethod);
   const dup = await db.query(`SELECT 1 FROM asset_categories WHERE company_id = $1 AND name = $2`, [ctx.companyId, name]);
   if (dup.rows.length) throw new LedgerError("Asset category name already exists", 400);
   const assetAccountId = await optionalAccount(db, ctx.companyId, body.assetAccountId);
@@ -796,9 +830,11 @@ export async function createAssetCategory(
   const id = randomUUID();
   await db.query(
     `INSERT INTO asset_categories
-       (id, company_id, name, asset_type, method, useful_life_months, asset_account_id, accum_account_id, depr_account_id, is_active)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,true)`,
-    [id, ctx.companyId, name, assetType, method, usefulLifeMonths, assetAccountId, accumAccountId, deprAccountId],
+       (id, company_id, name, asset_type, method, useful_life_months, asset_account_id, accum_account_id,
+        depr_account_id, tax_asset_group, tax_useful_life_months, tax_method, is_active)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,true)`,
+    [id, ctx.companyId, name, assetType, method, usefulLifeMonths, assetAccountId, accumAccountId, deprAccountId,
+     taxAssetGroup, taxUsefulLifeMonths, taxMethod],
   );
   await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "CREATE", entity: "asset_category", entityId: id, detail: { name } });
   return categoryJson(await getAssetCategoryRow(db, ctx.companyId, id));
@@ -816,6 +852,9 @@ export async function updateAssetCategory(
     assetAccountId?: string | null;
     accumAccountId?: string | null;
     deprAccountId?: string | null;
+    taxAssetGroup?: string;
+    taxUsefulLifeMonths?: number | string | null;
+    taxMethod?: string | null;
     isActive?: boolean;
   },
 ) {
@@ -832,13 +871,18 @@ export async function updateAssetCategory(
   const assetAccountId = body.assetAccountId === undefined ? cur.asset_account_id : await optionalAccount(db, ctx.companyId, body.assetAccountId);
   const accumAccountId = body.accumAccountId === undefined ? cur.accum_account_id : await optionalAccount(db, ctx.companyId, body.accumAccountId);
   const deprAccountId = body.deprAccountId === undefined ? cur.depr_account_id : await optionalAccount(db, ctx.companyId, body.deprAccountId);
+  const taxAssetGroup = body.taxAssetGroup === undefined ? cur.tax_asset_group : normalizeTaxAssetGroup(body.taxAssetGroup);
+  const taxUsefulLifeMonths = body.taxUsefulLifeMonths === undefined ? cur.tax_useful_life_months : normalizeTaxUsefulLife(body.taxUsefulLifeMonths);
+  const taxMethod = body.taxMethod === undefined ? cur.tax_method : normalizeTaxMethod(body.taxMethod);
   const isActive = body.isActive === undefined ? cur.is_active : body.isActive === true;
   await db.query(
     `UPDATE asset_categories
         SET name = $1, asset_type = $2, method = $3, useful_life_months = $4,
-            asset_account_id = $5, accum_account_id = $6, depr_account_id = $7, is_active = $8
+            asset_account_id = $5, accum_account_id = $6, depr_account_id = $7,
+            tax_asset_group = $11, tax_useful_life_months = $12, tax_method = $13, is_active = $8
       WHERE id = $9 AND company_id = $10`,
-    [name, assetType, method, usefulLifeMonths, assetAccountId, accumAccountId, deprAccountId, isActive, id, ctx.companyId],
+    [name, assetType, method, usefulLifeMonths, assetAccountId, accumAccountId, deprAccountId, isActive, id, ctx.companyId,
+     taxAssetGroup, taxUsefulLifeMonths, taxMethod],
   );
   await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "UPDATE", entity: "asset_category", entityId: id, detail: { name } });
   return categoryJson(await getAssetCategoryRow(db, ctx.companyId, id));

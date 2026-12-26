@@ -1117,13 +1117,16 @@
             <label>Jenis<select id="facType"><option value="TANGIBLE">Berwujud</option><option value="INTANGIBLE">Tak Berwujud</option></select></label>
             <label>Metode<select id="facMethod"><option value="SL">SL</option><option value="DDB">DDB</option><option value="SYD">SYD</option></select></label>
             <label>Umur (bulan)<input id="facLife" type="number" step="1" value="12" /></label>
+            <label>Grup Pajak<input id="facTaxGroup" placeholder="mis. Kelompok 2" maxlength="30" /></label>
+            <label>Umur Pajak (bulan)<input id="facTaxLife" type="number" step="1" min="1" max="1200" /></label>
+            <label>Metode Pajak<select id="facTaxMethod"><option value="">— ikut metode —</option><option value="SL">SL</option><option value="DDB">DDB</option></select></label>
             <label>Akun Aset<select id="facAssetAcc"></select></label>
             <label>Akun Akumulasi<select id="facAccumAcc"></select></label>
             <label>Akun Beban<select id="facDeprAcc"></select></label>
             <button id="facSave">Simpan Kategori</button>
           </div>
           <p id="facMsg" class="msg"></p>
-          <table><thead><tr><th>Nama</th><th>Jenis</th><th>Metode</th><th class="num">Umur (bln)</th><th>Akun Aset</th><th>Akun Akumulasi</th><th>Akun Beban</th><th>Status</th><th></th></tr></thead><tbody id="facBody"></tbody></table>
+          <table><thead><tr><th>Nama</th><th>Jenis</th><th>Metode</th><th class="num">Umur (bln)</th><th>Grup Pajak</th><th class="num">Umur Pajak</th><th>Metode Pajak</th><th>Akun Aset</th><th>Akun Akumulasi</th><th>Akun Beban</th><th>Status</th><th></th></tr></thead><tbody id="facBody"></tbody></table>
 
           <h3 style="font-size:14px;color:var(--mut)">Master Aset Tetap</h3>
           <div class="row" style="margin-bottom:8px">
@@ -1447,6 +1450,11 @@
             <label>Akun Default Pembelian<input id="setPrefPurchaseAcc" placeholder="1300" /></label>
             <label style="flex:1 1 40%">Catatan Default Faktur Penjualan<input id="setPrefSalesMemo" /></label>
             <label style="flex:1 1 40%">Catatan Default Faktur Pembelian<input id="setPrefPurchaseMemo" /></label>
+            <label>Gudang Default<select id="setDefaultWarehouse"></select></label>
+            <label>Umur Aset Default (bulan)<input id="setDefaultAssetLife" type="number" min="1" max="1200" step="1" /></label>
+            <label>Metode Aset Default<select id="setDefaultAssetMethod"><option value="SL">SL (Garis Lurus)</option><option value="DDB">DDB (Saldo Menurun Ganda)</option></select></label>
+            <label>Tarif Default PPh 21 (%)<input id="setDefaultPph21Rate" type="number" step="0.01" /></label>
+            <label>Tarif Default PPh 26 (%)<input id="setDefaultPph26Rate" type="number" step="0.01" /></label>
             <button id="setSave">Simpan</button>
           </div>
           <p id="setMsg" class="msg"></p>
@@ -1844,6 +1852,62 @@
           <p id="pfRepMsg" class="msg"></p>
           <p id="pfRepSummary"></p>
           <table><thead><tr><th>Jenis Pajak</th><th>Jenis</th><th>Lawan</th><th>Objek</th><th class="num">Jml</th><th class="num">Dasar</th><th class="num">PPh Final</th></tr></thead><tbody id="pfRepBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">e-Bupot PPh 21/26 Non-Pegawai (Bukti Potong Selain Payroll)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Jenis Pajak<select id="p21Kind"><option value="PPH_21">PPh 21</option><option value="PPH_26">PPh 26</option></select></label>
+            <label>Jenis<select id="p21Type"><option value="WITHHELD">Kita Potong (bayar)</option><option value="RECEIVED">Kita Dipotong (terima)</option></select></label>
+            <label>Tanggal<input id="p21Date" type="date" /></label>
+            <label>Nama Lawan<input id="p21Name" /></label>
+            <label>NPWP/NIK Lawan<input id="p21Tin" /></label>
+            <label>Negara<input id="p21Country" value="IDN" /></label>
+            <label style="flex:1 1 40%">Alamat<input id="p21Address" /></label>
+            <label>Tanggal Lahir<input id="p21Dob" type="date" /></label>
+            <label>Kota Lahir<input id="p21BirthCity" /></label>
+            <label>No Paspor<input id="p21Passport" /></label>
+            <label>No KITAS<input id="p21Kitas" /></label>
+            <label>No Tanda Terima Lawan<input id="p21Receipt" /></label>
+            <label>Status Bebas Pajak<input id="p21Exemption" placeholder="mis. N/A" /></label>
+            <label>Sertifikat Pajak<input id="p21Certificate" value="N/A" /></label>
+            <label>Kode Objek Pajak<input id="p21ObjectCode" placeholder="21-100-01" /></label>
+            <label>Objek Pajak<input id="p21Object" placeholder="Imbalan jasa tenaga ahli" /></label>
+            <label>Bruto<input id="p21Gross" type="number" step="0.01" /></label>
+            <label>Deemed %<input id="p21Deemed" type="number" step="0.01" value="100" /></label>
+            <label>Tarif %<input id="p21Rate" type="number" step="0.01" placeholder="default" /></label>
+            <label>Jenis Dokumen<input id="p21DocType" value="CommercialInvoice" /></label>
+            <label>No Dokumen<input id="p21DocNumber" /></label>
+            <label>Tanggal Dokumen<input id="p21DocDate" type="date" /></label>
+            <label>Akun Beban<select id="p21ExpAcc"></select></label>
+            <label>Akun Pendapatan<select id="p21RevAcc"></select></label>
+            <label>Bank<select id="p21Bank"></select></label>
+            <label>Catatan<input id="p21Note" /></label>
+            <button id="p21Save">Terbitkan Bukti Potong 21/26</button>
+          </div>
+          <p id="p21Msg" class="msg"></p>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>Jenis Pajak</th><th>Jenis</th><th>Lawan</th><th>NPWP/NIK</th><th>Kode Objek</th><th class="num">Bruto</th><th class="num">Tarif %</th><th class="num">PPh</th><th>Status</th><th></th></tr></thead><tbody id="p21Body"></tbody></table>
+
+          <h4 style="font-size:13px;color:var(--mut);margin-top:14px">SPT Masa PPh 21/26 Non-Pegawai</h4>
+          <div class="row" style="margin-bottom:8px">
+            <label>Bulan (YYYY-MM)<input id="p21Month" placeholder="2026-01" /></label>
+            <button id="p21RepLoad">Tampilkan SPT</button>
+            <button id="p21RepCsv" class="ghost">CSV SPT</button>
+          </div>
+          <p id="p21RepMsg" class="msg"></p>
+          <p id="p21RepSummary"></p>
+          <table><thead><tr><th>Jenis Pajak</th><th>Jenis</th><th>Lawan</th><th>Kode Objek</th><th class="num">Bruto</th><th class="num">Deemed %</th><th class="num">Tarif %</th><th class="num">PPh</th></tr></thead><tbody id="p21nRepBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Upload XML Coretax (BPPUXML / BPNRXML / ePPh 21-26)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Jenis XML<select id="ctKind"><option value="BP21">BP21 (e-Bupot 21)</option><option value="BP26">BP26 (e-Bupot 26)</option><option value="BPPU">BPPU (Unifikasi PPh 23/4(2)/15/22/24)</option><option value="BPNR">BPNR (PPh 26 Non-Residen)</option></select></label>
+            <label>Masa (YYYY-MM)<input id="ctMonth" placeholder="2026-01" /></label>
+            <button id="ctPreview" class="ghost">Pratinjau XML</button>
+            <button id="ctGenerate">Generate &amp; Unduh XML</button>
+            <label>File XML<input id="ctFile" type="file" accept=".xml,text/xml" /></label>
+            <button id="ctImport" class="ghost">Upload XML</button>
+          </div>
+          <p id="ctXmlMsg" class="msg"></p>
+          <textarea id="ctPreviewBox" rows="6" style="width:100%;display:none;font-family:monospace;font-size:11px"></textarea>
+          <table><thead><tr><th>File</th><th>Jenis</th><th>Masa</th><th class="num">Baris</th><th>Status</th><th>Dibuat</th><th></th></tr></thead><tbody id="ctXmlBody"></tbody></table>
 
           <h4 style="font-size:13px;color:var(--mut);margin-top:14px">SPT Tahunan PPh Badan (1771)</h4>
           <div class="row" style="margin-bottom:8px">
@@ -4973,7 +5037,7 @@
           const accLabel = (aid) => { const ac = state.accounts.find((x) => x.id === aid); return ac ? `${ac.code} ${ac.name}` : "—"; };
           $("facBody").innerHTML = faState.categories.map((x) => `<tr>
             <td>${x.name}</td><td>${x.assetType === "INTANGIBLE" ? "Tak berwujud" : "Berwujud"}</td><td>${x.method}</td>
-            <td class="num">${x.usefulLifeMonths}</td><td>${accLabel(x.assetAccountId)}</td><td>${accLabel(x.accumAccountId)}</td><td>${accLabel(x.deprAccountId)}</td>
+            <td class="num">${x.usefulLifeMonths}</td><td>${x.taxAssetGroup || ""}</td><td class="num">${x.taxUsefulLifeMonths ?? ""}</td><td>${x.taxMethod || ""}</td><td>${accLabel(x.assetAccountId)}</td><td>${accLabel(x.accumAccountId)}</td><td>${accLabel(x.deprAccountId)}</td>
             <td>${x.isActive === false ? "Nonaktif" : "Aktif"}</td>
             <td><button class="ghost facEdit" data-id="${x.id}">Edit</button> <button class="ghost facDel" data-id="${x.id}">Hapus</button></td></tr>`).join("");
           $("facBody").querySelectorAll(".facEdit").forEach((b) => b.onclick = async () => {
@@ -4981,9 +5045,12 @@
             const name = prompt("Nama kategori", c2.name); if (name === null) return;
             const life = prompt("Umur (bulan)", c2.usefulLifeMonths); if (life === null) return;
             const method = prompt("Metode SL/DDB/SYD", c2.method); if (method === null) return;
+            const taxGroup = prompt("Grup pajak (kosongkan bila tidak ada)", c2.taxAssetGroup || ""); if (taxGroup === null) return;
+            const taxLife = prompt("Umur pajak (bulan, kosongkan bila ikut umur akuntansi)", c2.taxUsefulLifeMonths ?? ""); if (taxLife === null) return;
+            const taxMethod = prompt("Metode pajak SL/DDB (kosongkan bila ikut metode akuntansi)", c2.taxMethod || ""); if (taxMethod === null) return;
             const active = confirm(`Kategori ${c2.name} aktif? OK=aktif, Cancel=nonaktif`);
             try {
-              await api(`/asset-categories/${c2.id}`, { method: "PATCH", body: JSON.stringify({ name, usefulLifeMonths: Number(life), method: method.trim().toUpperCase(), isActive: active }) });
+              await api(`/asset-categories/${c2.id}`, { method: "PATCH", body: JSON.stringify({ name, usefulLifeMonths: Number(life), method: method.trim().toUpperCase(), taxAssetGroup: taxGroup, taxUsefulLifeMonths: taxLife.trim() === "" ? null : Number(taxLife), taxMethod: taxMethod.trim() ? taxMethod.trim().toUpperCase() : null, isActive: active }) });
               setMsg("facMsg", `Kategori ${name} diperbarui`, "ok");
               await loadFixedAssetsTab();
             } catch (e) { setMsg("facMsg", e.message, "err"); }
@@ -5037,9 +5104,12 @@
           if ($("facAssetAcc").value) body.assetAccountId = $("facAssetAcc").value;
           if ($("facAccumAcc").value) body.accumAccountId = $("facAccumAcc").value;
           if ($("facDeprAcc").value) body.deprAccountId = $("facDeprAcc").value;
+          if ($("facTaxGroup").value.trim()) body.taxAssetGroup = $("facTaxGroup").value.trim();
+          if ($("facTaxLife").value) body.taxUsefulLifeMonths = Number($("facTaxLife").value);
+          if ($("facTaxMethod").value) body.taxMethod = $("facTaxMethod").value;
           const r = await api("/asset-categories", { method: "POST", body: JSON.stringify(body) });
           setMsg("facMsg", `Kategori ${r.name} disimpan`, "ok");
-          $("facName").value = "";
+          $("facName").value = ""; $("facTaxGroup").value = ""; $("facTaxLife").value = ""; $("facTaxMethod").value = "";
           await loadFixedAssetsTab();
         } catch (e) { setMsg("facMsg", e.message, "err"); }
       };
@@ -5729,6 +5799,16 @@
           $("setSmtpPass").value = "";
           $("setSmtpPass").placeholder = s.smtpPasswordSet ? "tersimpan (kosongkan bila tidak diubah)" : "kosongkan bila tidak diubah";
           $("setSmtpFrom").value = s.smtpFrom || "";
+          $("setDefaultAssetLife").value = String(s.defaultAssetLifeMonths ?? 60);
+          $("setDefaultAssetMethod").value = s.defaultAssetMethod || "SL";
+          $("setDefaultPph21Rate").value = String(s.defaultPph21Rate ?? "5");
+          $("setDefaultPph26Rate").value = String(s.defaultPph26Rate ?? "20");
+          try {
+            const w = await api("/warehouses");
+            $("setDefaultWarehouse").innerHTML = `<option value="">— tanpa gudang default —</option>` +
+              (w.data || []).map((x) => `<option value="${x.id}">${x.name}</option>`).join("");
+            $("setDefaultWarehouse").value = s.defaultWarehouseId || "";
+          } catch (e) { /* opsional */ }
         } catch (e) { setMsg("setMsg", e.message, "err"); }
         await loadDeliveryTerms();
         await loadPrintTemplates();
@@ -5750,6 +5830,11 @@
             defaultPurchaseAccount: $("setPrefPurchaseAcc").value,
             salesInvoiceMemo: $("setPrefSalesMemo").value,
             purchaseInvoiceMemo: $("setPrefPurchaseMemo").value,
+            defaultWarehouseId: $("setDefaultWarehouse").value || null,
+            defaultAssetLifeMonths: Number($("setDefaultAssetLife").value || 60),
+            defaultAssetMethod: $("setDefaultAssetMethod").value,
+            defaultPph21Rate: String($("setDefaultPph21Rate").value || "5"),
+            defaultPph26Rate: String($("setDefaultPph26Rate").value || "20"),
             smtpHost: $("setSmtpHost").value, smtpPort: $("setSmtpPort").value,
             smtpSecure: $("setSmtpSecure").checked, smtpUser: $("setSmtpUser").value,
             smtpFrom: $("setSmtpFrom").value,
@@ -5774,9 +5859,13 @@
           $("prBank").innerHTML = bankOptions($("prBank").value, true);
           $("p23Bank").innerHTML = bankOptions($("p23Bank").value, true);
           $("pfBank").innerHTML = bankOptions($("pfBank").value, true);
+          $("p21Bank").innerHTML = bankOptions($("p21Bank").value, true);
           $("elBank").innerHTML = bankOptions($("elBank").value, true);
         } catch (e) { setMsg("prMsg", e.message, "err"); }
         if (!$("p23Date").value) $("p23Date").value = today;
+        if (!$("p21Date").value) $("p21Date").value = today;
+        if (!$("p21Month").value) $("p21Month").value = today.slice(0, 7);
+        if (!$("ctMonth").value) $("ctMonth").value = today.slice(0, 7);
         if (!$("pfDate").value) $("pfDate").value = today;
         if (!$("p23Month").value) $("p23Month").value = today.slice(0, 7);
         if (!$("pfMonth").value) $("pfMonth").value = today.slice(0, 7);
@@ -5793,6 +5882,8 @@
           fill("p23Acc", $("p23Type").value === "WITHHELD" ? "EXPENSE" : "REVENUE");
           fill("pfExpAcc", "EXPENSE");
           fill("pfRevAcc", "REVENUE");
+          fill("p21ExpAcc", "EXPENSE");
+          fill("p21RevAcc", "REVENUE");
         } catch (e) { setMsg("p23Msg", e.message, "err"); }
         try {
           const r = await api("/pph23-withholdings");
@@ -5816,6 +5907,28 @@
             catch (e2) { setMsg("pfMsg", e2.message, "err"); }
           });
         } catch (e) { setMsg("pfMsg", e.message, "err"); }
+        try {
+          const r = await api("/pph21-withholdings");
+          $("p21Body").innerHTML = (r.data || []).map((x) => `<tr><td>${x.number}</td><td>${x.date}</td><td>${x.taxKind}</td>
+            <td>${x.type === "WITHHELD" ? "Potong" : "Diterima"}</td><td>${x.counterpartName}</td><td>${x.counterpartTin || ""}</td><td>${x.taxObjectCode || ""}</td>
+            <td class="num">${money(x.grossAmount)}</td><td class="num">${money(x.rate)}</td><td class="num">${money(x.amount)}</td><td>${x.status}</td>
+            <td>${x.status === "POSTED" ? `<button class="ghost p21Void" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
+          $("p21Body").querySelectorAll(".p21Void").forEach((b) => b.onclick = async () => {
+            try { await api(`/pph21-withholdings/${b.dataset.id}/void`, { method: "POST", body: "{}" }); setMsg("p21Msg", "Bukti potong di-void", "ok"); await loadTaxTab(); }
+            catch (e2) { setMsg("p21Msg", e2.message, "err"); }
+          });
+        } catch (e) { setMsg("p21Msg", e.message, "err"); }
+        try {
+          const c = await api("/coretax-xml");
+          $("ctXmlBody").innerHTML = (c.data || []).map((x) => `<tr><td>${x.filename}</td><td>${x.kind}</td><td>${x.month}</td>
+            <td class="num">${x.recordCount}</td><td>${x.status}</td><td>${String(x.createdAt || "").slice(0, 10)}</td>
+            <td><button class="ghost ctDl" data-id="${x.id}">Unduh</button>${x.status !== "IMPORTED" ? ` <button class="ghost ctUp" data-id="${x.id}">Tandai Terupload</button>` : ""}</td></tr>`).join("");
+          $("ctXmlBody").querySelectorAll(".ctDl").forEach((b) => b.onclick = () => downloadAuthed(`/coretax-xml/${b.dataset.id}/download`, "ctXmlMsg"));
+          $("ctXmlBody").querySelectorAll(".ctUp").forEach((b) => b.onclick = async () => {
+            try { await api(`/coretax-xml/${b.dataset.id}/uploaded`, { method: "POST", body: "{}" }); setMsg("ctXmlMsg", "Ditandai terupload", "ok"); await loadTaxTab(); }
+            catch (e2) { setMsg("ctXmlMsg", e2.message, "err"); }
+          });
+        } catch (e) { setMsg("ctXmlMsg", e.message, "err"); }
         try {
           const t = await api("/taxes");
           $("taxBody").innerHTML = (t.data || []).map((x) => `<tr><td>${x.code}</td><td>${x.name}</td><td>${x.kind}</td>
@@ -6384,6 +6497,65 @@
         } catch (e) { setMsg("pfRepMsg", e.message, "err"); }
       };
       $("pfRepCsv").onclick = () => downloadAuthed(`/reports/pph-final-return.csv?month=${encodeURIComponent($("pfMonth").value)}`, "pfRepMsg");
+      $("p21Save").onclick = async () => {
+        try {
+          const body = {
+            date: $("p21Date").value, taxKind: $("p21Kind").value, type: $("p21Type").value,
+            counterpartName: $("p21Name").value, counterpartTin: $("p21Tin").value, counterpartCountry: $("p21Country").value || "IDN",
+            counterpartAddress: $("p21Address").value, counterpartDob: $("p21Dob").value || null,
+            counterpartBirthCity: $("p21BirthCity").value, counterpartPassport: $("p21Passport").value,
+            counterpartKitas: $("p21Kitas").value, counterpartReceiptNumber: $("p21Receipt").value,
+            statusTaxExemption: $("p21Exemption").value, taxCertificate: $("p21Certificate").value || "N/A",
+            taxObjectCode: $("p21ObjectCode").value, taxObject: $("p21Object").value,
+            grossAmount: $("p21Gross").value, deemed: $("p21Deemed").value || "100",
+            documentType: $("p21DocType").value, documentNumber: $("p21DocNumber").value,
+            documentDate: $("p21DocDate").value || null, bankAccountId: $("p21Bank").value, note: $("p21Note").value,
+          };
+          if ($("p21Rate").value) body.rate = $("p21Rate").value;
+          if (body.type === "WITHHELD") body.expenseAccountId = $("p21ExpAcc").value; else body.revenueAccountId = $("p21RevAcc").value;
+          const r = await api("/pph21-withholdings", { method: "POST", body: JSON.stringify(body) });
+          setMsg("p21Msg", `${r.number} terbit · PPh ${money(r.amount)}`, "ok");
+          $("p21Name").value = ""; $("p21Gross").value = ""; $("p21Object").value = "";
+          await loadTaxTab();
+        } catch (e) { setMsg("p21Msg", e.message, "err"); }
+      };
+      $("p21RepLoad").onclick = async () => {
+        try {
+          const r = await api(`/reports/pph21-26-nonpegawai?month=${encodeURIComponent($("p21Month").value)}`);
+          const t = r.totals || {};
+          $("p21RepSummary").innerHTML = `SPT Masa PPh 21/26 Non-Pegawai ${r.month} · Bruto <b>${money(t.grossAmount || 0)}</b> · PPh <b>${money(t.amount || 0)}</b> · <b>${r.status || ""}</b>`;
+          $("p21nRepBody").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.taxKind}</td><td>${x.type === "WITHHELD" ? "Potong" : "Diterima"}</td><td>${x.counterpartName}</td><td>${x.taxObjectCode || ""}</td><td class="num">${money(x.grossAmount)}</td><td class="num">${x.deemed}</td><td class="num">${x.rate}</td><td class="num">${money(x.amount)}</td></tr>`).join("");
+          setMsg("p21RepMsg", "Laporan dimuat", "ok");
+        } catch (e) { setMsg("p21RepMsg", e.message, "err"); }
+      };
+      $("p21RepCsv").onclick = () => downloadAuthed(`/reports/pph21-26-nonpegawai.csv?month=${encodeURIComponent($("p21Month").value)}`, "p21RepMsg");
+      $("ctPreview").onclick = async () => {
+        try {
+          const r = await api(`/coretax-xml/preview?kind=${encodeURIComponent($("ctKind").value)}&month=${encodeURIComponent($("ctMonth").value)}`);
+          $("ctPreviewBox").style.display = "block";
+          $("ctPreviewBox").value = r.xml || "";
+          setMsg("ctXmlMsg", `Pratinjau ${r.kind} ${r.month} · ${r.recordCount} baris`, "ok");
+        } catch (e) { setMsg("ctXmlMsg", e.message, "err"); }
+      };
+      $("ctGenerate").onclick = async () => {
+        try {
+          await api("/coretax-xml/generate", { method: "POST", body: JSON.stringify({ kind: $("ctKind").value, month: $("ctMonth").value }) });
+          const c = await api(`/coretax-xml?kind=${encodeURIComponent($("ctKind").value)}&month=${encodeURIComponent($("ctMonth").value)}`);
+          const id = (c.data || [])[0]?.id;
+          if (id) await downloadAuthed(`/coretax-xml/${id}/download`, "ctXmlMsg");
+          await loadTaxTab();
+        } catch (e) { setMsg("ctXmlMsg", e.message, "err"); }
+      };
+      $("ctImport").onclick = async () => {
+        const f = $("ctFile").files && $("ctFile").files[0];
+        if (!f) { setMsg("ctXmlMsg", "Pilih file XML dulu", "err"); return; }
+        try {
+          const xml = await f.text();
+          await api("/coretax-xml/import", { method: "POST", body: JSON.stringify({ xml, filename: f.name }) });
+          setMsg("ctXmlMsg", "XML Coretax diunggah", "ok");
+          await loadTaxTab();
+        } catch (e) { setMsg("ctXmlMsg", e.message, "err"); }
+      };
       const sptQuery = () => {
         const q = new URLSearchParams({ year: $("sptYear").value });
         if ($("sptPos").value) q.set("fiscalCorrectionPositive", $("sptPos").value);
