@@ -521,3 +521,8 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - `print.controller.ts`: teruskan `{ userId: ctx.userId, role: ctx.role }` ke daftar dan cetak.
   - `public/index.html`: select multi "Akses Pengguna" (`#ptAllowedUsers`) dimuat dari `/companies/:id/users`, kolom "Akses" di tabel desain cetakan.
   - Test `test/f86-print-template-access.test.ts` (1 tes: validasi, daftar per peran, 403, default fallback, PATCH buka akses).
+
+- **F88**: Penegakan preferensi cegah stok minus:
+  - `inventory.service.ts`: `negativeStockAllowed` membaca preferensi perusahaan dan `assertStockAvailable` menyediakan validasi stok terpusat.
+  - `sales.service.ts`: proses Pengiriman menolak kuantitas melebihi stok; helper preferensi tersedia untuk modul transaksi yang akan mengizinkan stok negatif secara eksplisit.
+  - Test `test/f88-negative-stock-preference.test.ts` memverifikasi kedua perilaku preferensi.

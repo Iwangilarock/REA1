@@ -487,7 +487,7 @@ Legenda status (dicek ke kode `src/ledger`, `src/auth`, `db/migrations`, `docs/F
 - Penyusutan: **ADA** tapi terpisah — `POST depreciation-runs`, `GET depreciation-runs`, `POST depreciation-runs/:id/void` (F7), bukan bagian dari satu proses akhir bulan.
 - Selisih kurs: **ADA** sebagai modul terpisah (`fx_revaluations`, `fx_revaluation_lines`) — belum digabung ke satu proses; *cek kode* apakah revaluasi terikat period-closing.
 - Selisih biaya produksi: **BELUM**.
-- Cegah stok minus: **BELUM** (tidak ada centang preferensi/pemeriksaan stok minus saat closing).
+- Cegah stok minus: **ADA** (Pengiriman menolak kuantitas melebihi stok; helper `negativeStockAllowed` tersedia untuk kebijakan modul).
 
 ---
 

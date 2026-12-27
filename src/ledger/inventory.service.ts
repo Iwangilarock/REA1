@@ -162,6 +162,35 @@ export async function resolveItemId(
   return item.id;
 }
 
+export async function assertStockAvailable(
+  db: Queryable,
+  companyId: string,
+  itemId: string,
+  warehouseId: string,
+  requested: bigint,
+  label: string,
+): Promise<void> {
+  const pref = await db.query<{ negative_stock_allowed: boolean }>(
+    `SELECT negative_stock_allowed FROM company_settings WHERE company_id = $1`,
+    [companyId],
+  );
+  if (Boolean(pref.rows[0]?.negative_stock_allowed)) return;
+  const state = await getStockState(db, companyId, itemId, warehouseId);
+  if (requested > state.qty) {
+    throw new LedgerError(
+      `Insufficient stock for item ${label}; available ${fmt(state.qty)}, requested ${fmt(requested)}`,
+      400,
+    );
+  }
+}
+
+export async function negativeStockAllowed(db: Queryable, companyId: string): Promise<boolean> {
+  const r = await db.query<{ negative_stock_allowed: boolean }>(
+    `SELECT negative_stock_allowed FROM company_settings WHERE company_id = $1`, [companyId],
+  );
+  return Boolean(r.rows[0]?.negative_stock_allowed);
+}
+
 export async function getStockState(
   db: Queryable,
   companyId: string,

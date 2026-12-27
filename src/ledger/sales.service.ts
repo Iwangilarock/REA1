@@ -432,6 +432,7 @@ export async function createDelivery(
   const stockCache = new Map<string, { qty: bigint; value: bigint }>();
   const fifoCache = new Map<string, { qty: bigint; cost: bigint }>();
 
+
   for (const l of body.lines) {
     if (!l?.soLineId) throw new LedgerError("soLineId required per line", 400);
     const pl = await db.query<{
