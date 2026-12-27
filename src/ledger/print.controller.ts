@@ -60,7 +60,7 @@ export class PrintController {
   async listPrintTemplates(@Req() req: Request, @Query("docType") docType?: string) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "settings");
-    return listPrintTemplates(db, ctx.companyId, docType);
+    return listPrintTemplates(db, ctx.companyId, docType, { userId: ctx.userId, role: ctx.role });
   }
 
   @Post("print-templates")
@@ -110,7 +110,7 @@ export class PrintController {
     const { db, ctx } = await ctxOf(req);
     const isPurchase = String(docType ?? "").toUpperCase().startsWith("PURCHASE");
     await requireModulePermission(db, ctx, isPurchase ? "purchasing" : "sales");
-    const result = await renderDocument(db, ctx.companyId, docType, id, templateId);
+    const result = await renderDocument(db, ctx.companyId, docType, id, templateId, { userId: ctx.userId, role: ctx.role });
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.send(result.html);
   }

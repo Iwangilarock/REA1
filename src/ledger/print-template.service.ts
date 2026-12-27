@@ -58,6 +58,7 @@ interface PrintTemplateRow {
   show_signature: boolean;
   is_default: boolean;
   layout: PrintLayoutElement[] | string | null;
+  allowed_user_ids?: string[] | string | null;
   created_at: string | Date;
   updated_at: string | Date;
 }
@@ -74,6 +75,7 @@ export interface PrintTemplateJson {
   showSignature: boolean;
   isDefault: boolean;
   layout: PrintLayoutElement[];
+  allowedUserIds: string[];
   updatedAt: string | Date;
 }
 
@@ -88,6 +90,20 @@ export interface PrintTemplateInput {
   showSignature?: boolean;
   isDefault?: boolean;
   layout?: unknown;
+  allowedUserIds?: unknown;
+}
+
+function allowedUsersOf(r: PrintTemplateRow): string[] {
+  if (Array.isArray(r.allowed_user_ids)) return r.allowed_user_ids.map(String);
+  if (typeof r.allowed_user_ids === "string") {
+    try {
+      const parsed = JSON.parse(r.allowed_user_ids);
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
 }
 
 function layoutOf(r: PrintTemplateRow): PrintLayoutElement[] {
@@ -116,6 +132,7 @@ function printTemplateJson(r: PrintTemplateRow): PrintTemplateJson {
     showSignature: Boolean(r.show_signature),
     isDefault: Boolean(r.is_default),
     layout: layoutOf(r),
+    allowedUserIds: allowedUsersOf(r),
     updatedAt: r.updated_at,
   };
 }
@@ -136,6 +153,35 @@ function checkCopyCount(value: unknown): number {
   const n = Number(value);
   if (!Number.isInteger(n) || n < 1 || n > 5) throw new LedgerError("copyCount must be 1..5", 400);
   return n;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function checkAllowedUserIds(db: Queryable, companyId: string, value: unknown): Promise<string[]> {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new LedgerError("Invalid user id", 400);
+  const ids: string[] = [];
+  for (const raw of value) {
+    const id = String(raw ?? "").trim();
+    if (!UUID_RE.test(id)) throw new LedgerError("Invalid user id", 400);
+    if (!ids.includes(id)) ids.push(id);
+  }
+  if (ids.length) {
+    const r = await db.query(
+      `SELECT user_id FROM memberships WHERE company_id = $1 AND user_id = ANY($2::uuid[])`,
+      [companyId, ids],
+    );
+    if (r.rows.length !== ids.length) throw new LedgerError("User not found", 400);
+  }
+  return ids;
+}
+
+function canViewTemplate(r: PrintTemplateRow, viewer?: { userId: string; role: string }): boolean {
+  if (!viewer) return true;
+  const allowed = allowedUsersOf(r);
+  if (!allowed.length) return true;
+  if (viewer.role === "OWNER" || viewer.role === "ADMIN") return true;
+  return allowed.includes(viewer.userId);
 }
 
 function checkLayout(value: unknown): PrintLayoutElement[] {
@@ -206,7 +252,7 @@ function checkLayout(value: unknown): PrintLayoutElement[] {
 async function templateRow(db: Queryable, companyId: string, id: string): Promise<PrintTemplateRow> {
   const r = await db.query<PrintTemplateRow>(
     `SELECT id, company_id, doc_type, name, header_text, footer_text, paper_size, copy_count,
-            show_tax, show_signature, is_default, layout, created_at, updated_at
+            show_tax, show_signature, is_default, layout, allowed_user_ids, created_at, updated_at
        FROM print_templates WHERE id = $1 AND company_id = $2`,
     [id, companyId],
   );
@@ -215,17 +261,22 @@ async function templateRow(db: Queryable, companyId: string, id: string): Promis
   return row;
 }
 
-export async function listPrintTemplates(db: Queryable, companyId: string, docType?: string) {
+export async function listPrintTemplates(
+  db: Queryable,
+  companyId: string,
+  docType?: string,
+  viewer?: { userId: string; role: string },
+) {
   const dt = docType ? checkDocType(docType) : null;
   const r = await db.query<PrintTemplateRow>(
     `SELECT id, company_id, doc_type, name, header_text, footer_text, paper_size, copy_count,
-            show_tax, show_signature, is_default, layout, created_at, updated_at
+            show_tax, show_signature, is_default, layout, allowed_user_ids, created_at, updated_at
        FROM print_templates
       WHERE company_id = $1 AND ($2::text IS NULL OR doc_type = $2)
       ORDER BY doc_type, name`,
     [companyId, dt],
   );
-  return { data: r.rows.map(printTemplateJson) };
+  return { data: r.rows.filter((row) => canViewTemplate(row, viewer)).map(printTemplateJson) };
 }
 
 export async function createPrintTemplate(
@@ -244,6 +295,7 @@ export async function createPrintTemplate(
   const paperSize = body.paperSize === undefined ? "A4" : checkPaperSize(body.paperSize);
   const copyCount = body.copyCount === undefined ? 1 : checkCopyCount(body.copyCount);
   const layout = checkLayout(body.layout);
+  const allowedUserIds = await checkAllowedUserIds(db, ctx.companyId, body.allowedUserIds);
   const isDefault = Boolean(body.isDefault);
   if (isDefault) {
     await db.query(`UPDATE print_templates SET is_default = false WHERE company_id = $1 AND doc_type = $2`, [
@@ -254,8 +306,8 @@ export async function createPrintTemplate(
   const id = randomUUID();
   await db.query(
     `INSERT INTO print_templates
-       (id, company_id, doc_type, name, header_text, footer_text, paper_size, copy_count, show_tax, show_signature, is_default, layout)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+       (id, company_id, doc_type, name, header_text, footer_text, paper_size, copy_count, show_tax, show_signature, is_default, layout, allowed_user_ids)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
     [
       id, ctx.companyId, docType, name,
       String(body.headerText ?? ""), String(body.footerText ?? ""),
@@ -264,6 +316,7 @@ export async function createPrintTemplate(
       body.showSignature === undefined ? true : Boolean(body.showSignature),
       isDefault,
       JSON.stringify(layout),
+      JSON.stringify(allowedUserIds),
     ],
   );
   await audit(db, {
@@ -296,6 +349,9 @@ export async function updatePrintTemplate(
   const showTax = body.showTax === undefined ? Boolean(cur.show_tax) : Boolean(body.showTax);
   const showSignature = body.showSignature === undefined ? Boolean(cur.show_signature) : Boolean(body.showSignature);
   const layout = body.layout === undefined ? layoutOf(cur) : checkLayout(body.layout);
+  const allowedUserIds = body.allowedUserIds === undefined
+    ? allowedUsersOf(cur)
+    : await checkAllowedUserIds(db, ctx.companyId, body.allowedUserIds);
   const isDefault = body.isDefault === undefined ? Boolean(cur.is_default) : Boolean(body.isDefault);
   if (isDefault) {
     await db.query(
@@ -306,9 +362,11 @@ export async function updatePrintTemplate(
   await db.query(
     `UPDATE print_templates
         SET name = $1, header_text = $2, footer_text = $3, paper_size = $4, copy_count = $5,
-            show_tax = $6, show_signature = $7, is_default = $8, layout = $9, updated_at = now()
-      WHERE id = $10 AND company_id = $11`,
-    [name, headerText, footerText, paperSize, copyCount, showTax, showSignature, isDefault, JSON.stringify(layout), id, ctx.companyId],
+            show_tax = $6, show_signature = $7, is_default = $8, layout = $9, allowed_user_ids = $10,
+            updated_at = now()
+      WHERE id = $11 AND company_id = $12`,
+    [name, headerText, footerText, paperSize, copyCount, showTax, showSignature, isDefault, JSON.stringify(layout),
+      JSON.stringify(allowedUserIds), id, ctx.companyId],
   );
   await audit(db, {
     companyId: ctx.companyId, userId: ctx.userId, action: "UPDATE", entity: "print_template", entityId: id,
@@ -353,21 +411,24 @@ async function resolveTemplate(
   companyId: string,
   docType: PrintDocType,
   templateId?: string,
+  viewer?: { userId: string; role: string },
 ): Promise<PrintTemplateRow | null> {
   if (templateId) {
     const row = await templateRow(db, companyId, templateId);
     if (row.doc_type !== docType) throw new LedgerError("Print template doc type mismatch", 400);
+    if (!canViewTemplate(row, viewer)) throw new LedgerError("No access to print template", 403);
     return row;
   }
   const r = await db.query<PrintTemplateRow>(
     `SELECT id, company_id, doc_type, name, header_text, footer_text, paper_size, copy_count,
-            show_tax, show_signature, is_default, layout, created_at, updated_at
+            show_tax, show_signature, is_default, layout, allowed_user_ids, created_at, updated_at
        FROM print_templates
       WHERE company_id = $1 AND doc_type = $2 AND is_default = true
       ORDER BY updated_at DESC LIMIT 1`,
     [companyId, docType],
   );
-  return r.rows[0] ?? null;
+  const row = r.rows[0] ?? null;
+  return row && canViewTemplate(row, viewer) ? row : null;
 }
 
 function esc(value: unknown): string {
@@ -578,9 +639,10 @@ export async function renderDocument(
   docTypeRaw: string,
   docId: string,
   templateId?: string,
+  viewer?: { userId: string; role: string },
 ): Promise<RenderResult> {
   const docType = checkDocType(docTypeRaw);
-  const tpl = await resolveTemplate(db, companyId, docType, templateId);
+  const tpl = await resolveTemplate(db, companyId, docType, templateId, viewer);
   const settings = await getSettings(db, companyId);
   const doc = await loadDoc(db, companyId, docType, docId);
   const title = DOC_TITLES[docType];

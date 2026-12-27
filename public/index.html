@@ -1757,6 +1757,7 @@
             <label>Default<input id="ptDefault" type="checkbox" /></label>
             <label style="flex:1 1 100%">Teks Header<input id="ptHeader" placeholder="Asli untuk pelanggan" /></label>
             <label style="flex:1 1 100%">Teks Footer<input id="ptFooter" placeholder="Terima kasih atas kepercayaan Anda" /></label>
+            <label style="flex:1 1 100%">Akses Pengguna (kosong = semua)<select id="ptAllowedUsers" multiple size="3" style="min-width:280px"></select></label>
             <button id="ptSave">Simpan Cetakan</button>
             <button id="ptReset" class="ghost">Reset Form</button>
           </div>
@@ -1790,7 +1791,7 @@
           </div>
           <p id="ptMsg" class="msg"></p>
           <table>
-            <thead><tr><th>Jenis</th><th>Nama</th><th>Kertas</th><th class="num">Salinan</th><th>Pajak</th><th>Tanda Tangan</th><th>Default</th><th></th></tr></thead>
+            <thead><tr><th>Jenis</th><th>Nama</th><th>Kertas</th><th class="num">Salinan</th><th>Pajak</th><th>Tanda Tangan</th><th>Default</th><th>Akses</th><th></th></tr></thead>
             <tbody id="ptBody"></tbody>
           </table>
 
@@ -6625,14 +6626,24 @@
         renderPtLayout();
       };
 
+      async function loadPrintTemplateUsers() {
+        try {
+          const r = await api(`/companies/${state.companyId}/users`);
+          $("ptAllowedUsers").innerHTML = (r.data || []).map((u) =>
+            `<option value="${u.id}">${u.email} (${u.role})</option>`).join("");
+        } catch (e) { $("ptAllowedUsers").innerHTML = ""; }
+      }
+
       async function loadPrintTemplates() {
         try {
           const r = await api("/print-templates");
           settingsState.printTemplates = r.data || [];
+          if (!$("ptAllowedUsers").options.length) await loadPrintTemplateUsers();
           $("ptBody").innerHTML = settingsState.printTemplates.map((t) => `<tr>
             <td>${DOC_TYPE_LABELS[t.docType] || t.docType}</td><td>${t.name}</td><td>${t.paperSize}</td>
             <td class="num">${t.copyCount}</td><td>${t.showTax ? "Ya" : "Tidak"}</td><td>${t.showSignature ? "Ya" : "Tidak"}</td>
             <td>${t.isDefault ? "Default" : "-"}</td>
+            <td>${Array.isArray(t.allowedUserIds) && t.allowedUserIds.length ? t.allowedUserIds.length + " pengguna" : "Semua"}</td>
             <td>
               <button class="ghost" data-pt-edit="${t.id}">Edit</button>
               ${t.isDefault ? "" : `<button class="ghost" data-pt-default="${t.id}">Jadikan Default</button>`}
@@ -6652,6 +6663,8 @@
             $("ptDefault").checked = !!t.isDefault;
             $("ptHeader").value = t.headerText || "";
             $("ptFooter").value = t.footerText || "";
+            const allowed = Array.isArray(t.allowedUserIds) ? t.allowedUserIds : [];
+            for (const o of $("ptAllowedUsers").options) o.selected = allowed.includes(o.value);
             settingsState.ptLayout = Array.isArray(t.layout) ? JSON.parse(JSON.stringify(t.layout)) : [];
             setMsg("ptElMsg", "", "");
             renderPtLayout();
@@ -6680,6 +6693,7 @@
         $("ptName").value = ""; $("ptPaper").value = "A4"; $("ptCopy").value = "1";
         $("ptShowTax").checked = true; $("ptShowSign").checked = true; $("ptDefault").checked = false;
         $("ptHeader").value = ""; $("ptFooter").value = "";
+        for (const o of $("ptAllowedUsers").options) o.selected = false;
         settingsState.ptLayout = [];
         renderPtLayout();
         $("ptElMsg").textContent = "";
@@ -6699,6 +6713,7 @@
             headerText: $("ptHeader").value,
             footerText: $("ptFooter").value,
             layout: settingsState.ptLayout,
+            allowedUserIds: Array.from($("ptAllowedUsers").selectedOptions).map((o) => o.value),
           };
           if (settingsState.ptEditing) {
             await api("/print-templates/" + settingsState.ptEditing, { method: "PATCH", body: JSON.stringify(body) });

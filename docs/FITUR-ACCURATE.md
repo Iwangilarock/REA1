@@ -512,3 +512,10 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - Contoh: atribut "Warna Produk" → `{{attr_warna_produk}}`; "Tanggal Kirim" → `{{attr_tanggal_kirim}}`. Variabel tak dikenal → string kosong.
   - `public/index.html`: placeholder input Isi / URL / Variabel menyebut `{{attr_warna}}`.
   - Test `test/f85-print-attribute-vars.test.ts` (2 tes: gabung nilai unik terurut dari beberapa baris + variabel kosong; dokumen tanpa atribut tetap render).
+
+- **F86**: Akses pengguna per desain cetakan (`allowedUserIds`):
+  - Migrasi `0078_f86_print_template_access.sql`: `print_templates.allowed_user_ids JSONB NOT NULL DEFAULT '[]'`.
+  - `print-template.service.ts`: field `allowedUserIds` di input/output; `checkAllowedUserIds` (harus array UUID unik, semua anggota perusahaan → error `Invalid user id` / `User not found`); `canViewTemplate` (array kosong = semua; OWNER/ADMIN selalu boleh); filter daftar di `listPrintTemplates`; `resolveTemplate` tolak `No access to print template` (403) bila templateId terbatas, default terbatas yang tak boleh dilihat → fallback cetakan bawaan; `renderDocument` menerima `viewer { userId, role }`.
+  - `print.controller.ts`: teruskan `{ userId: ctx.userId, role: ctx.role }` ke daftar dan cetak.
+  - `public/index.html`: select multi "Akses Pengguna" (`#ptAllowedUsers`) dimuat dari `/companies/:id/users`, kolom "Akses" di tabel desain cetakan.
+  - Test `test/f86-print-template-access.test.ts` (1 tes: validasi, daftar per peran, 403, default fallback, PATCH buka akses).
