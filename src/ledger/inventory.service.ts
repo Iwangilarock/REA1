@@ -60,6 +60,7 @@ export interface ItemRow {
   reorder_qty: string;
   preferred_supplier_id: string | null;
   preferred_supplier_name: string | null;
+  last_purchase_price: string | null;
 }
 
 function itemJson(r: ItemRow) {
@@ -71,6 +72,7 @@ function itemJson(r: ItemRow) {
     reorderQty: r.reorder_qty,
     preferredSupplierId: r.preferred_supplier_id,
     preferredSupplierName: r.preferred_supplier_name,
+    lastPurchasePrice: r.last_purchase_price,
   };
 }
 
@@ -104,7 +106,7 @@ export async function getItemRow(db: Queryable, companyId: string, id: string): 
     `SELECT i.id, i.company_id, i.code, i.name, i.unit, i.selling_price, i.cost_method,
             i.min_qty, i.is_active, i.created_at, i.category_id, i.brand, i.track_serial, i.track_batch,
             i.reorder_qty, i.preferred_supplier_id, sup.name AS preferred_supplier_name,
-            c.name AS category_name
+            i.last_purchase_price, c.name AS category_name
        FROM items i
        LEFT JOIN master_categories c ON c.id = i.category_id
        LEFT JOIN contacts sup ON sup.id = i.preferred_supplier_id
@@ -301,7 +303,7 @@ export async function listItems(db: Queryable, companyId: string) {
     `SELECT i.id, i.company_id, i.code, i.name, i.unit, i.selling_price, i.cost_method,
             i.min_qty, i.is_active, i.created_at, i.category_id, i.brand, i.track_serial, i.track_batch,
             i.reorder_qty, i.preferred_supplier_id, sup.name AS preferred_supplier_name,
-            c.name AS category_name
+            i.last_purchase_price, c.name AS category_name
        FROM items i
        LEFT JOIN master_categories c ON c.id = i.category_id
        LEFT JOIN contacts sup ON sup.id = i.preferred_supplier_id

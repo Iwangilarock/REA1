@@ -177,6 +177,10 @@ export async function authenticate(db: Queryable, bearer: string | undefined, co
   const membership = m.rows[0];
   if (!membership) throw new LedgerError("No access to company", 403);
 
+  if (membership.role === "OPERATOR") {
+    await assertAccessHours(db, companyId, session.user_id, membership.group_id ?? null);
+  }
+
   return {
     userId: session.user_id,
     email: session.email,
@@ -184,6 +188,57 @@ export async function authenticate(db: Queryable, bearer: string | undefined, co
     role: membership.role,
     groupId: membership.group_id ?? null,
   };
+}
+
+export async function assertAccessHours(
+  db: Queryable,
+  companyId: string,
+  userId: string,
+  groupId: string | null,
+  now: Date = new Date(),
+): Promise<void> {
+  const cs = await db.query<{ access_hours_enabled: boolean; access_hours_start: string; access_hours_end: string }>(
+    `SELECT access_hours_enabled, access_hours_start, access_hours_end FROM company_settings WHERE company_id = $1`,
+    [companyId],
+  );
+  const base = cs.rows[0];
+  let enabled = Boolean(base?.access_hours_enabled);
+  let start = base?.access_hours_start || "08:00";
+  let end = base?.access_hours_end || "17:00";
+  const gids: string[] = [];
+  if (groupId) gids.push(groupId);
+  const ug = await db.query<{ group_id: string }>(
+    `SELECT group_id FROM user_groups WHERE company_id = $1 AND user_id = $2`,
+    [companyId, userId],
+  );
+  for (const r of ug.rows) if (!gids.includes(r.group_id)) gids.push(r.group_id);
+  if (gids.length) {
+    const g = await db.query<{ access_hours_enabled: boolean | null; access_hours_start: string | null; access_hours_end: string | null }>(
+      `SELECT access_hours_enabled, access_hours_start, access_hours_end FROM access_groups
+        WHERE company_id = $1 AND id IN (${gids.map((_, i) => `$${i + 2}`).join(",")})
+        ORDER BY (access_hours_enabled IS NOT NULL) DESC LIMIT 1`,
+      [companyId, ...gids],
+    );
+    const row = g.rows[0];
+    if (row && row.access_hours_enabled !== null) {
+      enabled = Boolean(row.access_hours_enabled);
+      start = row.access_hours_start || start;
+      end = row.access_hours_end || end;
+    }
+  }
+  if (!enabled) return;
+  const minutesOf = (t: string) => {
+    const [h, m] = t.split(":").map(Number);
+    return h * 60 + m;
+  };
+  const nowWib = new Date(now.getTime() + 7 * 3600_000);
+  const cur = nowWib.getUTCHours() * 60 + nowWib.getUTCMinutes();
+  const s = minutesOf(start);
+  const e = minutesOf(end);
+  const inside = s <= e ? cur >= s && cur < e : cur >= s || cur < e;
+  if (!inside) {
+    throw new LedgerError(`Access denied: outside allowed access hours (${start}-${end} WIB)`, 403);
+  }
 }
 
 export function requireWrite(ctx: AuthContext): void {

@@ -29,6 +29,11 @@ export const MODULE_SPECS: Record<string, ModuleSpec> = {
       defaultUnit: { label: "Satuan Default", kind: "string", default: "PCS", column: "default_unit" },
       dateFormat: { label: "Format Tanggal", kind: "enum", default: "YYYY-MM-DD", options: ["YYYY-MM-DD", "DD/MM/YYYY"], column: "date_format" },
       fiscalYearStartMonth: { label: "Tahun Buku Mulai Bulan", kind: "int", default: 1, min: 1, max: 12, column: "fiscal_year_start_month" },
+      defaultReceivableAgingDays: { label: "Umur Piutang Default (hari)", kind: "int", default: 30, min: 1, max: 3650, column: "default_receivable_aging_days" },
+      defaultInventoryAgingDays: { label: "Umur Persediaan Default (hari)", kind: "int", default: 30, min: 1, max: 3650, column: "default_inventory_aging_days" },
+      agingBase: { label: "Dasar Umur Piutang", kind: "enum", default: "INVOICE_DATE", options: ["INVOICE_DATE", "DUE_DATE"], column: "aging_base" },
+      decimalFormat: { label: "Format Desimal Angka", kind: "enum", default: "ID", options: ["ID", "EN"], column: "decimal_format" },
+      commissionBase: { label: "Dasar Komisi", kind: "enum", default: "INVOICE", options: ["INVOICE", "PAID"], column: "commission_base" },
     },
   },
   sales: {
@@ -49,6 +54,9 @@ export const MODULE_SPECS: Record<string, ModuleSpec> = {
       purchaseOrderMemo: { label: "Catatan Default Pesanan Pembelian", kind: "string", default: "" },
       receiptMemo: { label: "Catatan Default Penerimaan Barang", kind: "string", default: "" },
       defaultPaymentTermDays: { label: "Termin Bayar Default (hari)", kind: "int", default: 30, min: 0, max: 3650, column: "default_payment_term_days" },
+      receiveUpdateMode: { label: "Perbarui Harga/Kuantitas Penerimaan", kind: "enum", default: "ALWAYS", options: ["ALWAYS", "NEVER", "SAME_PERIOD"] },
+      purchaseRoundingAccount: { label: "Akun Pembulatan Pembelian", kind: "account", default: "6900" },
+      accruedPurchaseAccount: { label: "Akun Hutang Barang Diterima", kind: "account", default: "2150" },
     },
   },
   inventory: {
@@ -90,6 +98,8 @@ export const MODULE_SPECS: Record<string, ModuleSpec> = {
       defaultPph23Rate: { label: "Tarif Default PPh 23 (%)", kind: "rate", default: 2, min: 0, max: 100 },
       defaultPph26Rate: { label: "Tarif Default PPh 26 (%)", kind: "rate", default: 20, min: 0, max: 100, column: "default_pph26_rate" },
       defaultTransactionCode: { label: "Kode Transaksi Faktur Pajak", kind: "string", default: "04" },
+      isPkp: { label: "Perusahaan PKP", kind: "bool", default: false, column: "is_pkp" },
+      dppFactor: { label: "Faktor DPP PPN 12%", kind: "enum", default: "1", options: ["1", "11/12"], column: "dpp_factor" },
     },
   },
   bank: {

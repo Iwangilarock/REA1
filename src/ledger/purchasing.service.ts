@@ -32,11 +32,20 @@ function positive(v: unknown, label: string): bigint {
 async function purchasePrefs(
   db: Queryable,
   companyId: string,
-): Promise<{ purchaseAccount: string; purchaseMemo: string }> {
+): Promise<{
+  purchaseAccount: string;
+  purchaseMemo: string;
+  accruedPurchaseAccount: string;
+  roundingAccount: string;
+  receiveUpdateMode: string;
+}> {
   const p = await getModulePreferenceValues(db, companyId, "purchase");
   return {
     purchaseAccount: String(p.defaultPurchaseAccount || "1300"),
     purchaseMemo: String(p.purchaseInvoiceMemo ?? ""),
+    accruedPurchaseAccount: String(p.accruedPurchaseAccount || "2150"),
+    roundingAccount: String(p.purchaseRoundingAccount || "6900"),
+    receiveUpdateMode: String(p.receiveUpdateMode || "ALWAYS"),
   };
 }
 
@@ -385,7 +394,7 @@ export async function createGoodsReceipt(
   const number = await nextNumber(db, ctx.companyId, "GR", "goods_receipts");
   const purchasePref = await purchasePrefs(db, ctx.companyId);
   const invAccount = await accountIdByCode(db, ctx.companyId, purchasePref.purchaseAccount);
-  const accruedAccount = await accountIdByCode(db, ctx.companyId, "2150");
+  const accruedAccount = await accountIdByCode(db, ctx.companyId, purchasePref.accruedPurchaseAccount);
 
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
@@ -434,6 +443,11 @@ export async function createGoodsReceipt(
         refType: "GR", refId: id, batchNo: l.batchNo, expiryDate: l.expiryDate, serials: l.serials,
         memo: body.memo ?? `Penerimaan ${number}`,
       });
+      if (purchasePref.receiveUpdateMode !== "NEVER") {
+        await db.query(`UPDATE items SET last_purchase_price = $1 WHERE id = $2 AND company_id = $3`, [
+          fmt(l.unitPrice), l.itemId, ctx.companyId,
+        ]);
+      }
     }
   }
   await audit(db, {
@@ -642,11 +656,11 @@ export async function createPurchaseInvoice(
   if (total + tax <= 0n) throw new LedgerError("Invoice total must be greater than 0", 400);
 
   const purchasePref = await purchasePrefs(db, ctx.companyId);
-  const accruedAccount = await accountIdByCode(db, ctx.companyId, "2150");
+  const accruedAccount = await accountIdByCode(db, ctx.companyId, purchasePref.accruedPurchaseAccount);
   const inventoryAccount = await accountIdByCode(db, ctx.companyId, purchasePref.purchaseAccount);
   const vatAccount = await accountIdByCode(db, ctx.companyId, "1150");
   const apAccount = await accountIdByCode(db, ctx.companyId, "2100");
-  const roundingAccount = await accountIdByCode(db, ctx.companyId, "6900");
+  const roundingAccount = await accountIdByCode(db, ctx.companyId, purchasePref.roundingAccount);
 
   if (body.poId && expenseAccountIds.length > 0) {
     throw new LedgerError("Expense lines cannot be used with a purchase order", 400);

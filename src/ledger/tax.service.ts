@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal } from "../ledger.js";
 import { isValidEmail, MailerError, sendMail } from "../mailer.js";
+import { getModulePreferenceValue } from "./module-preferences.service.js";
 
 const KINDS = ["PPN_OUT", "PPN_IN", "PPH21", "PPH23", "PPH_FINAL", "PPH_15", "PPH_22", "PPH_24", "PPH_4_2"] as const;
 type TaxKind = (typeof KINDS)[number];
@@ -266,8 +267,25 @@ export async function createTaxInvoice(
     const row = inv.rows[0];
     if (!row) throw new LedgerError("Sales invoice not found", 404);
     salesInvoiceId = row.id;
-    if (body.dpp === undefined || body.dpp === null || body.dpp === "") dpp = dec(row.total);
-    if (body.ppn === undefined || body.ppn === null || body.ppn === "") ppn = dec(row.tax_amount);
+    const autoDpp = body.dpp === undefined || body.dpp === null || body.dpp === "";
+    const autoPpn = body.ppn === undefined || body.ppn === null || body.ppn === "";
+    if (autoDpp) {
+      const factor = autoPpn
+        ? String(await getModulePreferenceValue(db, ctx.companyId, "tax", "dppFactor"))
+        : "1";
+      if (factor === "11/12") {
+        // DPP = 11/12 x nilai dasar (total - PPN), PPN = 12% x DPP; skala 4 desimal.
+        const base = dec(row.total) - dec(row.tax_amount);
+        const adjusted = base > 0n ? (base * 11n + 6n) / 12n : 0n;
+        dpp = adjusted;
+        if (autoPpn) ppn = (adjusted * 12n + 50n) / 100n;
+      } else {
+        dpp = dec(row.total);
+        if (autoPpn) ppn = dec(row.tax_amount);
+      }
+    } else if (autoPpn) {
+      ppn = dec(row.tax_amount);
+    }
   }
 
   if (dpp < 0n || ppn < 0n || ppnbm < 0n) throw new LedgerError("DPP, PPN and PPNBM must be non-negative", 400);

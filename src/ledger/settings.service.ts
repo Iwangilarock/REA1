@@ -33,6 +33,21 @@ interface SettingsRow {
   default_asset_method: string;
   default_pph21_rate: string;
   default_pph26_rate: string;
+  is_pkp: boolean;
+  pkp_registration_date: string | Date | null;
+  pkp_number: string;
+  klu_code: string;
+  nitku: string;
+  tax_address: string;
+  dpp_factor: string;
+  default_receivable_aging_days: number;
+  default_inventory_aging_days: number;
+  commission_base: string;
+  decimal_format: string;
+  aging_base: string;
+  access_hours_enabled: boolean;
+  access_hours_start: string;
+  access_hours_end: string;
   updated_at: string | Date;
 }
 
@@ -66,6 +81,21 @@ export interface SettingsInput {
   defaultAssetMethod?: string;
   defaultPph21Rate?: string | number;
   defaultPph26Rate?: string | number;
+  isPkp?: boolean;
+  pkpRegistrationDate?: string | null;
+  pkpNumber?: string;
+  kluCode?: string;
+  nitku?: string;
+  taxAddress?: string;
+  dppFactor?: string;
+  defaultReceivableAgingDays?: number | string;
+  defaultInventoryAgingDays?: number | string;
+  commissionBase?: string;
+  decimalFormat?: string;
+  agingBase?: string;
+  accessHoursEnabled?: boolean;
+  accessHoursStart?: string;
+  accessHoursEnd?: string;
 }
 
 async function ensureRow(db: Queryable, companyId: string): Promise<SettingsRow> {
@@ -81,6 +111,10 @@ async function ensureRow(db: Queryable, companyId: string): Promise<SettingsRow>
             smtp_host, smtp_port, smtp_secure, smtp_user, smtp_pass, smtp_from,
             default_warehouse_id, default_asset_life_months, default_asset_method,
             default_pph21_rate, default_pph26_rate,
+            is_pkp, pkp_registration_date, pkp_number, klu_code, nitku, tax_address, dpp_factor,
+            default_receivable_aging_days, default_inventory_aging_days, commission_base,
+            decimal_format, aging_base,
+            access_hours_enabled, access_hours_start, access_hours_end,
             updated_at
        FROM company_settings WHERE company_id = $1`,
     [companyId],
@@ -121,8 +155,26 @@ async function toJson(db: Queryable, companyId: string, row: SettingsRow) {
     defaultAssetMethod: row.default_asset_method ?? "SL",
     defaultPph21Rate: fmt(dec(String(row.default_pph21_rate ?? "5"))),
     defaultPph26Rate: fmt(dec(String(row.default_pph26_rate ?? "20"))),
+    isPkp: Boolean(row.is_pkp),
+    pkpRegistrationDate: dateStr(row.pkp_registration_date),
+    pkpNumber: row.pkp_number ?? "",
+    kluCode: row.klu_code ?? "",
+    nitku: row.nitku ?? "",
+    taxAddress: row.tax_address ?? "",
+    dppFactor: row.dpp_factor === "11/12" ? "11/12" : "1",
+    defaultReceivableAgingDays: Number(row.default_receivable_aging_days ?? 30),
+    defaultInventoryAgingDays: Number(row.default_inventory_aging_days ?? 30),
+    commissionBase: row.commission_base ?? "INVOICE",
+    decimalFormat: row.decimal_format ?? "ID",
+    agingBase: row.aging_base ?? "INVOICE_DATE",
+    accessHoursEnabled: Boolean(row.access_hours_enabled),
+    accessHoursStart: row.access_hours_start ?? "08:00",
+    accessHoursEnd: row.access_hours_end ?? "17:00",
   };
 }
+
+const dateStr = (v: unknown) =>
+  v ? (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10)) : "";
 
 export async function getSettings(db: Queryable, companyId: string) {
   const row = await ensureRow(db, companyId);
@@ -258,6 +310,50 @@ export async function updateSettings(
     defaultPph26Rate = n;
   }
 
+  const isPkp = b.isPkp === undefined ? Boolean(cur.is_pkp) : Boolean(b.isPkp);
+  let pkpRegistrationDate: string =
+    dateStr(cur.pkp_registration_date);
+  if (b.pkpRegistrationDate !== undefined) {
+    const v = b.pkpRegistrationDate === null ? "" : String(b.pkpRegistrationDate).trim();
+    if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new LedgerError("Invalid PKP registration date", 400);
+    pkpRegistrationDate = v;
+  }
+  const pkpNumber = b.pkpNumber === undefined ? cur.pkp_number : String(b.pkpNumber ?? "").trim();
+  const kluCode = b.kluCode === undefined ? cur.klu_code : String(b.kluCode ?? "").trim();
+  const nitku = b.nitku === undefined ? cur.nitku : String(b.nitku ?? "").trim();
+  const taxAddress = b.taxAddress === undefined ? cur.tax_address : String(b.taxAddress ?? "").trim();
+  const dppFactor = b.dppFactor === undefined ? cur.dpp_factor : String(b.dppFactor ?? "").trim();
+  if (dppFactor !== "1" && dppFactor !== "11/12") {
+    throw new LedgerError("Invalid dppFactor", 400);
+  }
+  const intSetting = (val: number | string | undefined, curVal: number, label: string): number => {
+    if (val === undefined || val === null || (val as unknown) === "") return Number(curVal ?? 30);
+    const n = Number(val);
+    if (!Number.isInteger(n) || n < 1 || n > 3650) throw new LedgerError(`Invalid ${label}`, 400);
+    return n;
+  };
+  const defaultReceivableAgingDays = intSetting(
+    b.defaultReceivableAgingDays, Number(cur.default_receivable_aging_days ?? 30), "default receivable aging days",
+  );
+  const defaultInventoryAgingDays = intSetting(
+    b.defaultInventoryAgingDays, Number(cur.default_inventory_aging_days ?? 30), "default inventory aging days",
+  );
+  const commissionBase = b.commissionBase === undefined ? cur.commission_base : String(b.commissionBase ?? "").trim();
+  if (commissionBase !== "INVOICE" && commissionBase !== "PAID") throw new LedgerError("Invalid commissionBase", 400);
+  const decimalFormat = b.decimalFormat === undefined ? cur.decimal_format : String(b.decimalFormat ?? "").trim();
+  if (decimalFormat !== "ID" && decimalFormat !== "EN") throw new LedgerError("Invalid decimalFormat", 400);
+  const agingBase = b.agingBase === undefined ? cur.aging_base : String(b.agingBase ?? "").trim();
+  if (agingBase !== "INVOICE_DATE" && agingBase !== "DUE_DATE") throw new LedgerError("Invalid agingBase", 400);
+  const accessHoursEnabled =
+    b.accessHoursEnabled === undefined ? Boolean(cur.access_hours_enabled) : Boolean(b.accessHoursEnabled);
+  const isTime = (v: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+  const accessHoursStart =
+    b.accessHoursStart === undefined ? cur.access_hours_start ?? "08:00" : String(b.accessHoursStart ?? "").trim();
+  const accessHoursEnd =
+    b.accessHoursEnd === undefined ? cur.access_hours_end ?? "17:00" : String(b.accessHoursEnd ?? "").trim();
+  if (!isTime(accessHoursStart)) throw new LedgerError("Invalid accessHoursStart", 400);
+  if (!isTime(accessHoursEnd)) throw new LedgerError("Invalid accessHoursEnd", 400);
+
   await db.query(
     `UPDATE company_settings
         SET address = $1, phone = $2, email = $3, npwp = $4,
@@ -270,14 +366,22 @@ export async function updateSettings(
             smtp_host = $19, smtp_port = $20, smtp_secure = $21,
             smtp_user = $22, smtp_pass = $23, smtp_from = $24,
             default_warehouse_id = $26, default_asset_life_months = $27,
-            default_asset_method = $28, default_pph21_rate = $29, default_pph26_rate = $30
+            default_asset_method = $28, default_pph21_rate = $29, default_pph26_rate = $30,
+            is_pkp = $31, pkp_registration_date = $32, pkp_number = $33, klu_code = $34,
+            nitku = $35, tax_address = $36, dpp_factor = $37,
+            default_receivable_aging_days = $38, default_inventory_aging_days = $39,
+            commission_base = $40, decimal_format = $41, aging_base = $42,
+            access_hours_enabled = $43, access_hours_start = $44, access_hours_end = $45
       WHERE company_id = $25`,
     [address, phone, email, npwp, fiscalYearStartMonth, taxEnabled, fmt(taxRate), invoiceFooter, dateFormat,
      defaultUnit, defaultBrand, defaultPaymentTermDays, negativeStockAllowed, quantityDecimals,
      defaultSalesAccount, defaultPurchaseAccount, salesInvoiceMemo, purchaseInvoiceMemo,
      smtpHost, smtpPort, smtpSecure, smtpUser, smtpPass, smtpFrom, ctx.companyId,
      defaultWarehouseId || null, defaultAssetLifeMonths, defaultAssetMethod,
-     fmt(defaultPph21Rate), fmt(defaultPph26Rate)],
+     fmt(defaultPph21Rate), fmt(defaultPph26Rate),
+     isPkp, pkpRegistrationDate || null, pkpNumber, kluCode, nitku, taxAddress, dppFactor,
+     defaultReceivableAgingDays, defaultInventoryAgingDays, commissionBase, decimalFormat, agingBase,
+     accessHoursEnabled, accessHoursStart, accessHoursEnd],
   );
   await audit(db, {
     companyId: ctx.companyId,

@@ -437,3 +437,14 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - Audit baru `docs/AUDIT-CAKUPAN-ACCURATE.md` (203 baris): 13 seksi (pengaturan, master, pajak, laporan, integrasi, kontraktor, user & akses, UI, dll.) + daftar celah BELUM/SEBAGIAN.
   - `docs/source/riset-pengaturan.md`, `riset-pajak.md`, `riset-integrasi.md`, `riset-kontraktor.md`, `riset-laporan.md`, `menu-tree.md`, `api-catalog.md`: catatan sinkronisasi 2026-12-27 (F77) + status per baris/tabel diperbarui terhadap kode aktual (mis. 9 jenis pajak di `0051_f46_tax_master_1721.sql:17-18`, 171 route `/reports/*`, 21 route SmartLink, modul kontraktor F23/F26, 18 permission).
   - Baseline: `npx tsc -p tsconfig.json --noEmit` exit 0; `npx vitest run` 85 file / 755 tes passed.
+
+- **F78**: Preferensi pajak & batas akses (`db/migrations/0073_f78_prefs_tax_access.sql`):
+  - `company_settings` + `is_pkp`, `pkp_registration_date`, `pkp_number`, `klu_code`, `nitku`, `tax_address`, `dpp_factor` (default `1`, opsi `11/12`), `default_receivable_aging_days` 30, `default_inventory_aging_days` 30, `aging_base` (`INVOICE_DATE|DUE_DATE`), `decimal_format` (`ID|EN`), `commission_base` (`INVOICE|PAID`), `access_hours_enabled`, `access_hours_start`, `access_hours_end`; `items.last_purchase_price NUMERIC(20,4)`.
+  - `settings.service.ts`: field baru + validasi (`Invalid dppFactor`, `Invalid PKP registration date`, `Invalid default receivable aging days`, `Invalid agingBase`, `Invalid decimalFormat`, `Invalid commissionBase`, `Invalid accessHoursStart|End`); tanggal PKP dinormalisasi `YYYY-MM-DD`.
+  - `module-preferences.service.ts`: `general` + `defaultReceivableAgingDays`/`defaultInventoryAgingDays`/`agingBase`/`decimalFormat`/`commissionBase`; `purchase` + `accruedPurchaseAccount` (`2150`), `purchaseRoundingAccount` (`6900`, ganti `costDifferenceAccount`), `receiveUpdateMode` (`ALWAYS|NEVER|SAME_PERIOD`).
+  - `tax.service.ts` `createTaxInvoice`: bila `dpp`/`ppn` kosong dan preferensi `tax.dppFactor === "11/12"` → `DPP = 11/12 x (total - tax_amount)`, `PPN = 12% x DPP` (skala 4); selain itu `dpp = total`, `ppn = tax_amount`.
+  - `access.service.ts` + `public/index.html`: grup akses membawa `accessHoursEnabled/Start/End`, form jam akses, field pajak di tab Pengaturan.
+  - `auth.service.ts` `assertAccessHours`: berlaku untuk role `OPERATOR`; override grup akses, fallback setelan perusahaan, tolak di luar jam dengan `Access denied: outside allowed access hours (START-END WIB)` (403).
+  - `inventory.service.ts` + `purchasing.service.ts`: `lastPurchasePrice` pada item; penerimaan barang memperbarui harga beli terakhir kecuali `receiveUpdateMode === "NEVER"`.
+  - Test `test/f78-prefs-tax-access.test.ts` (7 tes).
+  - Baseline: `npx tsc -p tsconfig.json --noEmit` exit 0; `npx vitest run` 86 file / 762 tes passed.

@@ -1663,6 +1663,21 @@
             <label>Metode Aset Default<select id="setDefaultAssetMethod"><option value="SL">SL (Garis Lurus)</option><option value="DDB">DDB (Saldo Menurun Ganda)</option></select></label>
             <label>Tarif Default PPh 21 (%)<input id="setDefaultPph21Rate" type="number" step="0.01" /></label>
             <label>Tarif Default PPh 26 (%)<input id="setDefaultPph26Rate" type="number" step="0.01" /></label>
+            <label><input id="setIsPkp" type="checkbox" /> Perusahaan PKP</label>
+            <label>Tanggal Pengukuhan PKP<input id="setPkpDate" type="date" /></label>
+            <label>Nomor Pengukuhan PKP<input id="setPkpNumber" /></label>
+            <label>KLU<input id="setKluCode" /></label>
+            <label>NITKU<input id="setNitku" /></label>
+            <label style="flex:1 1 40%">Alamat Pajak<input id="setTaxAddress" /></label>
+            <label>Faktor DPP PPN<select id="setDppFactor"><option value="1">DPP = Nilai Penuh</option><option value="11/12">DPP = 11/12 Nilai</option></select></label>
+            <label>Umur Piutang Default (hari)<input id="setRecvAgingDays" type="number" min="1" max="3650" step="1" /></label>
+            <label>Umur Persediaan Default (hari)<input id="setInvAgingDays" type="number" min="1" max="3650" step="1" /></label>
+            <label>Dasar Umur Piutang<select id="setAgingBase"><option value="INVOICE_DATE">Tanggal Faktur</option><option value="DUE_DATE">Tanggal Jatuh Tempo</option></select></label>
+            <label>Format Desimal Angka<select id="setDecimalFormat"><option value="ID">Indonesia (1.234,56)</option><option value="EN">English (1,234.56)</option></select></label>
+            <label>Dasar Komisi<select id="setCommissionBase"><option value="INVOICE">Faktur</option><option value="PAID">Pembayaran</option></select></label>
+            <label><input id="setAccessHoursOn" type="checkbox" /> Batas Jam Akses Pengguna</label>
+            <label>Jam Mulai<input id="setAccessHoursStart" type="time" /></label>
+            <label>Jam Selesai<input id="setAccessHoursEnd" type="time" /></label>
             <button id="setSave">Simpan</button>
           </div>
           <p id="setMsg" class="msg"></p>
@@ -2498,11 +2513,14 @@
           <div class="row" style="margin-bottom:8px">
             <label>Nama<input id="dimGrpName" /></label>
             <label><input id="dimGrpOver" type="checkbox" /> Boleh melebihi anggaran</label>
+            <label><input id="dimGrpHoursOn" type="checkbox" /> Batas jam akses (override)</label>
+            <label>Jam mulai<input id="dimGrpHoursStart" type="time" /></label>
+            <label>Jam selesai<input id="dimGrpHoursEnd" type="time" /></label>
             <button id="dimGrpSave">Simpan</button>
             <button id="dimGrpCancel" class="ghost hidden">Batal Edit</button>
           </div>
           <p id="dimGrpMsg" class="msg"></p>
-          <table><thead><tr><th>Nama</th><th>Over Budget</th><th>Status</th><th></th></tr></thead><tbody id="dimGrpBody"></tbody></table>
+          <table><thead><tr><th>Nama</th><th>Over Budget</th><th>Jam Akses</th><th>Status</th><th></th></tr></thead><tbody id="dimGrpBody"></tbody></table>
           <div id="dimPermBox" class="hidden" style="margin-top:10px">
             <h4 style="font-size:13px;color:var(--mut)">Izin modul: <span id="dimPermName"></span></h4>
             <div id="dimPermChecks" class="row" style="gap:10px"></div>
@@ -6664,6 +6682,21 @@
           $("setDefaultAssetMethod").value = s.defaultAssetMethod || "SL";
           $("setDefaultPph21Rate").value = String(s.defaultPph21Rate ?? "5");
           $("setDefaultPph26Rate").value = String(s.defaultPph26Rate ?? "20");
+          $("setIsPkp").checked = !!s.isPkp;
+          $("setPkpDate").value = s.pkpRegistrationDate || "";
+          $("setPkpNumber").value = s.pkpNumber || "";
+          $("setKluCode").value = s.kluCode || "";
+          $("setNitku").value = s.nitku || "";
+          $("setTaxAddress").value = s.taxAddress || "";
+          $("setDppFactor").value = s.dppFactor || "1";
+          $("setRecvAgingDays").value = String(s.defaultReceivableAgingDays ?? 30);
+          $("setInvAgingDays").value = String(s.defaultInventoryAgingDays ?? 30);
+          $("setAgingBase").value = s.agingBase || "INVOICE_DATE";
+          $("setDecimalFormat").value = s.decimalFormat || "ID";
+          $("setCommissionBase").value = s.commissionBase || "INVOICE";
+          $("setAccessHoursOn").checked = !!s.accessHoursEnabled;
+          $("setAccessHoursStart").value = s.accessHoursStart || "08:00";
+          $("setAccessHoursEnd").value = s.accessHoursEnd || "17:00";
           try {
             const w = await api("/warehouses");
             $("setDefaultWarehouse").innerHTML = `<option value="">— tanpa gudang default —</option>` +
@@ -6737,6 +6770,18 @@
             defaultAssetMethod: $("setDefaultAssetMethod").value,
             defaultPph21Rate: String($("setDefaultPph21Rate").value || "5"),
             defaultPph26Rate: String($("setDefaultPph26Rate").value || "20"),
+            isPkp: $("setIsPkp").checked,
+            pkpRegistrationDate: $("setPkpDate").value || null,
+            pkpNumber: $("setPkpNumber").value, kluCode: $("setKluCode").value,
+            nitku: $("setNitku").value, taxAddress: $("setTaxAddress").value,
+            dppFactor: $("setDppFactor").value,
+            defaultReceivableAgingDays: Number($("setRecvAgingDays").value || 30),
+            defaultInventoryAgingDays: Number($("setInvAgingDays").value || 30),
+            agingBase: $("setAgingBase").value, decimalFormat: $("setDecimalFormat").value,
+            commissionBase: $("setCommissionBase").value,
+            accessHoursEnabled: $("setAccessHoursOn").checked,
+            accessHoursStart: $("setAccessHoursStart").value || "08:00",
+            accessHoursEnd: $("setAccessHoursEnd").value || "17:00",
             smtpHost: $("setSmtpHost").value, smtpPort: $("setSmtpPort").value,
             smtpSecure: $("setSmtpSecure").checked, smtpUser: $("setSmtpUser").value,
             smtpFrom: $("setSmtpFrom").value,
@@ -8222,13 +8267,18 @@
         try {
           const r = await api("/access-groups");
           dimGroups = r.data || [];
-          $("dimGrpBody").innerHTML = dimGroups.map((g) => `<tr><td>${g.name}</td><td>${g.allowOverBudget ? "YA" : "TIDAK"}</td><td>${g.isActive ? "AKTIF" : "NONAKTIF"}</td>
+          const hoursLabel = (g) => g.accessHoursEnabled === null || g.accessHoursEnabled === undefined
+            ? "Default" : (g.accessHoursEnabled ? `${g.accessHoursStart || "08:00"}-${g.accessHoursEnd || "17:00"}` : "Nonaktif");
+          $("dimGrpBody").innerHTML = dimGroups.map((g) => `<tr><td>${g.name}</td><td>${g.allowOverBudget ? "YA" : "TIDAK"}</td><td>${hoursLabel(g)}</td><td>${g.isActive ? "AKTIF" : "NONAKTIF"}</td>
             <td><button class="ghost" data-grp-edit="${g.id}">Edit</button>
             <button class="ghost" data-grp-perm="${g.id}">Izin</button>
             <button class="ghost" data-grp-del="${g.id}">Hapus</button></td></tr>`).join("");
           $("dimGrpBody").querySelectorAll("[data-grp-edit]").forEach((b) => b.onclick = () => {
             const g = dimGroups.find((x) => x.id === b.dataset.grpEdit);
             dimEditing.group = g.id; $("dimGrpName").value = g.name; $("dimGrpOver").checked = !!g.allowOverBudget;
+            $("dimGrpHoursOn").checked = g.accessHoursEnabled === true;
+            $("dimGrpHoursStart").value = g.accessHoursStart || "";
+            $("dimGrpHoursEnd").value = g.accessHoursEnd || "";
             $("dimGrpCancel").classList.remove("hidden");
           });
           $("dimGrpBody").querySelectorAll("[data-grp-del]").forEach((b) => b.onclick = async () => {
@@ -8252,14 +8302,19 @@
       }
       $("dimGrpSave").onclick = async () => {
         try {
-          const body = { name: $("dimGrpName").value, allowOverBudget: $("dimGrpOver").checked };
+          const body = { name: $("dimGrpName").value, allowOverBudget: $("dimGrpOver").checked,
+            accessHoursEnabled: $("dimGrpHoursOn").checked,
+            accessHoursStart: $("dimGrpHoursStart").value || null,
+            accessHoursEnd: $("dimGrpHoursEnd").value || null };
           if (dimEditing.group) await api("/access-groups/" + dimEditing.group, { method: "PUT", body: JSON.stringify(body) });
           else await api("/access-groups", { method: "POST", body: JSON.stringify(body) });
           dimEditing.group = null; $("dimGrpCancel").classList.add("hidden"); $("dimGrpName").value = ""; $("dimGrpOver").checked = false;
+          $("dimGrpHoursOn").checked = false; $("dimGrpHoursStart").value = ""; $("dimGrpHoursEnd").value = "";
           setMsg("dimGrpMsg", "Grup akses tersimpan", "ok"); await loadDimGroups(); renderDimMasters();
         } catch (e) { setMsg("dimGrpMsg", e.message, "err"); }
       };
-      $("dimGrpCancel").onclick = () => { dimEditing.group = null; $("dimGrpName").value = ""; $("dimGrpOver").checked = false; $("dimGrpCancel").classList.add("hidden"); };
+      $("dimGrpCancel").onclick = () => { dimEditing.group = null; $("dimGrpName").value = ""; $("dimGrpOver").checked = false;
+        $("dimGrpHoursOn").checked = false; $("dimGrpHoursStart").value = ""; $("dimGrpHoursEnd").value = ""; $("dimGrpCancel").classList.add("hidden"); };
       $("dimPermSave").onclick = async () => {
         if (!dimPermGroupId) return;
         try {

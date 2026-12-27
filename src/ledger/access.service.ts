@@ -47,6 +47,9 @@ interface GroupRow {
   name: string;
   allow_over_budget: boolean;
   is_active: boolean;
+  access_hours_enabled: boolean | null;
+  access_hours_start: string | null;
+  access_hours_end: string | null;
   created_at: string | Date;
 }
 
@@ -57,11 +60,43 @@ function groupJson(r: GroupRow) {
     name: r.name,
     allowOverBudget: Boolean(r.allow_over_budget),
     isActive: Boolean(r.is_active),
+    accessHoursEnabled: r.access_hours_enabled,
+    accessHoursStart: r.access_hours_start,
+    accessHoursEnd: r.access_hours_end,
     createdAt: r.created_at,
   };
 }
 
-const GROUP_SELECT = `SELECT id, company_id, name, allow_over_budget, is_active, created_at FROM access_groups`;
+const ACCESS_TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function groupHours(
+  cur: { enabled: boolean | null; start: string | null; end: string | null },
+  body: { accessHoursEnabled?: boolean | null; accessHoursStart?: string | null; accessHoursEnd?: string | null },
+) {
+  const enabled =
+    body?.accessHoursEnabled === undefined
+      ? cur.enabled
+      : body.accessHoursEnabled === null
+        ? null
+        : Boolean(body.accessHoursEnabled);
+  const start =
+    body?.accessHoursStart === undefined
+      ? cur.start
+      : body.accessHoursStart === null || body.accessHoursStart === ""
+        ? null
+        : String(body.accessHoursStart).trim();
+  const end =
+    body?.accessHoursEnd === undefined
+      ? cur.end
+      : body.accessHoursEnd === null || body.accessHoursEnd === ""
+        ? null
+        : String(body.accessHoursEnd).trim();
+  if (start !== null && !ACCESS_TIME_RE.test(start)) throw new LedgerError("Invalid accessHoursStart", 400);
+  if (end !== null && !ACCESS_TIME_RE.test(end)) throw new LedgerError("Invalid accessHoursEnd", 400);
+  return { enabled, start, end };
+}
+
+const GROUP_SELECT = `SELECT id, company_id, name, allow_over_budget, is_active, access_hours_enabled, access_hours_start, access_hours_end, created_at FROM access_groups`;
 
 async function getGroupRow(db: Queryable, companyId: string, id: string): Promise<GroupRow> {
   const r = await db.query<GroupRow>(`${GROUP_SELECT} WHERE id = $1 AND company_id = $2`, [
@@ -82,7 +117,14 @@ export async function listAccessGroups(db: Queryable, companyId: string) {
 export async function createAccessGroup(
   db: Queryable,
   ctx: AuthContext,
-  body: { name?: string; allowOverBudget?: boolean; isActive?: boolean },
+  body: {
+    name?: string;
+    allowOverBudget?: boolean;
+    isActive?: boolean;
+    accessHoursEnabled?: boolean | null;
+    accessHoursStart?: string | null;
+    accessHoursEnd?: string | null;
+  },
 ) {
   const name = typeof body?.name === "string" ? body.name.trim() : "";
   if (!name) throw new LedgerError("Access group name required", 400);
@@ -92,15 +134,19 @@ export async function createAccessGroup(
   ]);
   if (dup.rows.length) throw new LedgerError("Access group already exists", 409);
   const id = randomUUID();
+  const hours = groupHours({ enabled: null, start: null, end: null }, body || {});
   await db.query(
-    `INSERT INTO access_groups (id, company_id, name, allow_over_budget, is_active)
-     VALUES ($1,$2,$3,$4,$5)`,
+    `INSERT INTO access_groups (id, company_id, name, allow_over_budget, is_active, access_hours_enabled, access_hours_start, access_hours_end)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
     [
       id,
       ctx.companyId,
       name,
       body?.allowOverBudget === true,
       body?.isActive === false ? false : true,
+      hours.enabled,
+      hours.start,
+      hours.end,
     ],
   );
   await audit(db, {
@@ -118,7 +164,14 @@ export async function updateAccessGroup(
   db: Queryable,
   ctx: AuthContext,
   id: string,
-  body: { name?: string; allowOverBudget?: boolean; isActive?: boolean },
+  body: {
+    name?: string;
+    allowOverBudget?: boolean;
+    isActive?: boolean;
+    accessHoursEnabled?: boolean | null;
+    accessHoursStart?: string | null;
+    accessHoursEnd?: string | null;
+  },
 ) {
   const cur = await getGroupRow(db, ctx.companyId, id);
   let name = cur.name;
@@ -138,10 +191,19 @@ export async function updateAccessGroup(
       ? Boolean(cur.allow_over_budget)
       : Boolean(body.allowOverBudget);
   const isActive = body?.isActive === undefined ? Boolean(cur.is_active) : Boolean(body.isActive);
+  const hours = groupHours(
+    {
+      enabled: cur.access_hours_enabled ?? null,
+      start: cur.access_hours_start ?? null,
+      end: cur.access_hours_end ?? null,
+    },
+    body || {},
+  );
   await db.query(
-    `UPDATE access_groups SET name = $1, allow_over_budget = $2, is_active = $3
-      WHERE id = $4 AND company_id = $5`,
-    [name, allowOverBudget, isActive, id, ctx.companyId],
+    `UPDATE access_groups SET name = $1, allow_over_budget = $2, is_active = $3,
+            access_hours_enabled = $4, access_hours_start = $5, access_hours_end = $6
+      WHERE id = $7 AND company_id = $8`,
+    [name, allowOverBudget, isActive, hours.enabled, hours.start, hours.end, id, ctx.companyId],
   );
   await audit(db, {
     companyId: ctx.companyId,
