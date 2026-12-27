@@ -3,6 +3,7 @@ import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal, reverseJournal } from "../ledger.js";
 import { isValidDateStr } from "./terms.js";
 import { ddmmyyyy, rupiah } from "./epph2126.service.js";
+import { getModulePreferenceValues } from "./module-preferences.service.js";
 
 export const PREPAID_KINDS = ["RENT", "RENOVATION"] as const;
 
@@ -314,12 +315,17 @@ export async function createPrepaidExpense(
   const label = PREPAID_KIND_LABEL[kind];
   const name = nameInput || label;
 
+  const expPref = await getModulePreferenceValues(db, ctx.companyId, "expense");
+  const defaultPrepaid =
+    kind === "RENT" ? String(expPref.prepaidRentAccount || DEFAULT_PREPAID_ACCOUNT.RENT) : String(expPref.prepaidRenovationAccount || DEFAULT_PREPAID_ACCOUNT.RENOVATION);
+  const defaultExpense =
+    kind === "RENT" ? String(expPref.rentExpenseAccount || DEFAULT_EXPENSE_ACCOUNT.RENT) : String(expPref.renovationExpenseAccount || DEFAULT_EXPENSE_ACCOUNT.RENOVATION);
   const prepaidAccount = body?.prepaidAccountId
     ? await accountById(db, ctx.companyId, String(body.prepaidAccountId))
-    : await accountByCode(db, ctx.companyId, DEFAULT_PREPAID_ACCOUNT[kind]);
+    : await accountByCode(db, ctx.companyId, defaultPrepaid);
   const expenseAccount = body?.expenseAccountId
     ? await accountById(db, ctx.companyId, String(body.expenseAccountId))
-    : await accountByCode(db, ctx.companyId, DEFAULT_EXPENSE_ACCOUNT[kind]);
+    : await accountByCode(db, ctx.companyId, defaultExpense);
 
   if (!body?.bankAccountId) throw new LedgerError("Bank account not found", 400);
   const bankRes = await db.query<{ id: string; account_id: string }>(

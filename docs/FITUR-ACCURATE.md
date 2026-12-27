@@ -459,7 +459,12 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - Test `test/f79-custom-attributes.test.ts` (6 tes).
   - Baseline: `npx tsc -p tsconfig.json --noEmit` exit 0; `npx vitest run` 87 file / 768 tes passed.
 
-- **F80**: Preferensi pembelian — pembaruan harga/kuantitas penerimaan saat faktur pembelian (`docs/source/riset-pengaturan.md` §1.3):
+- **F80**: Preferensi pembelian & akun default payroll/pajak/beban:
+  - Bagian 2 (akun default, `docs/source/riset-pengaturan.md` §1.4): field preferensi akun baru — `payroll` (`salaryExpenseAccount` 6100, `pph21PayableAccount` 2200, `payrollPayableAccount` 2211, `payrollDeductionAccount` 2210), `tax` (`vatOutputAccount` 2110, `vatInputAccount` 1150, `pphPayableAccount` 2200, `pphPrepaidAccount` 1160), `expense` (`prepaidRentAccount` 1540, `prepaidRenovationAccount` 1550, `rentExpenseAccount` 6200, `renovationExpenseAccount` 6320).
+  - Dipakai oleh `payroll.service.ts` (beban gaji, utang PPh 21, utang gaji, utang iuran pensiun/BPJS), `tax.service.ts` (`defaultTaxAccountCode` untuk seed & master pajak baru), `pph21-nonemployee.service.ts`, `pph23.service.ts`, `pph-final.service.ts`, `tax-payments.service.ts`, `prepaid-expenses.service.ts`, dan `down-payments.service.ts` (akun pendapatan default & PPN keluaran).
+  - Akun default 2210/2211 tetap dibuat otomatis saat dipakai; kode kustom yang tidak ada di bagan akun ditolak 400 `Account code not found`.
+  - Test `test/f80-account-prefs.test.ts` (5 tes).
+  - Bagian 1: Preferensi pembelian — pembaruan harga/kuantitas penerimaan saat faktur pembelian (`docs/source/riset-pengaturan.md` §1.3):
   - `module-preferences.service.ts`: field `purchase.purchaseDifferenceAccount` (Akun Selisih Biaya Pembelian, default `5100`); label `receiveUpdateMode` menjadi "Perbarui Harga/Kuantitas Penerimaan saat Faktur Pembelian" (`ALWAYS|NEVER|SAME_PERIOD`).
   - `purchasing.service.ts` `createPurchaseInvoice`: debit Utang Belum Ditagih `2150` = nilai penerimaan barang (`receivedValue`), bukan total faktur. Selisih harga (`goodsTotal - receivedValue`) dibukukan ke Persediaan `1300` (debit bila faktur lebih mahal, kredit bila lebih murah) saat pembaruan diterapkan, atau ke akun selisih biaya pembelian (`purchaseDifferenceAccount`, default `5100`) saat tidak diterapkan.
   - Mode: `ALWAYS` → nilai penerimaan & `items.last_purchase_price` diperbarui dari faktur; `NEVER` → tidak diperbarui; `SAME_PERIOD` → hanya bila periode (`YYYY-MM`) tanggal faktur sama dengan seluruh penerimaan barang PO terkait.

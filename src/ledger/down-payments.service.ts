@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal } from "../ledger.js";
+import { getModulePreferenceValues } from "./module-preferences.service.js";
 
 const SCALE = 10000n;
 
@@ -887,8 +888,10 @@ async function createReturn(
 
   const journalLines: { accountId: string; debit?: string; credit?: string }[] = [];
   if (kind === "SALES") {
-    const revenue = await accountIdByCode(db, ctx.companyId, "4100");
-    const vatOut = await accountIdByCode(db, ctx.companyId, "2110");
+    const salesPref = await getModulePreferenceValues(db, ctx.companyId, "sales");
+    const taxPref = await getModulePreferenceValues(db, ctx.companyId, "tax");
+    const revenue = await accountIdByCode(db, ctx.companyId, String(salesPref.defaultSalesAccount || "4100"));
+    const vatOut = await accountIdByCode(db, ctx.companyId, String(taxPref.vatOutputAccount || "2110"));
     const ar = await accountIdByCode(db, ctx.companyId, "1200");
     if (!hasExchange) {
       const creditAccount = refund ? refund.accountId : ar;

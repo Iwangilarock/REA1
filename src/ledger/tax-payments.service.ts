@@ -3,6 +3,7 @@ import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal, reverseJournal } from "../ledger.js";
 import { isValidDateStr } from "./terms.js";
 import { ddmmyyyy, rupiah } from "./epph2126.service.js";
+import { getModulePreferenceValues } from "./module-preferences.service.js";
 
 export const TAX_PAYMENT_KINDS = [
   "PPH_21",
@@ -137,7 +138,8 @@ async function taxAccountForKind(db: Queryable, companyId: string, taxKind: stri
     );
     if (r.rows.length && r.rows[0].account_id) return { id: r.rows[0].account_id };
   }
-  return accountByCode(db, companyId, "2200");
+  const pref = await getModulePreferenceValues(db, companyId, "tax");
+  return accountByCode(db, companyId, String(pref.pphPayableAccount || "2200"));
 }
 
 async function getRow(db: Queryable, companyId: string, id: string): Promise<Row> {

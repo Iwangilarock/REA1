@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal } from "../ledger.js";
 import { isValidEmail, MailerError, sendMail } from "../mailer.js";
-import { getModulePreferenceValue } from "./module-preferences.service.js";
+import { getModulePreferenceValue, getModulePreferenceValues } from "./module-preferences.service.js";
 
 const KINDS = ["PPN_OUT", "PPN_IN", "PPH21", "PPH23", "PPH_FINAL", "PPH_15", "PPH_22", "PPH_24", "PPH_4_2"] as const;
 type TaxKind = (typeof KINDS)[number];
@@ -31,6 +31,12 @@ const DEFAULT_ACCOUNT: Record<TaxKind, string> = {
   PPH_4_2: "2200",
 };
 
+function defaultTaxAccountCode(kind: TaxKind, pref: Record<string, unknown>): string {
+  if (kind === "PPN_OUT") return String(pref.vatOutputAccount || DEFAULT_ACCOUNT.PPN_OUT);
+  if (kind === "PPN_IN") return String(pref.vatInputAccount || DEFAULT_ACCOUNT.PPN_IN);
+  return String(pref.pphPayableAccount || DEFAULT_ACCOUNT[kind]);
+}
+
 async function accountByCode(db: Queryable, companyId: string, code: string): Promise<{ id: string; code: string }> {
   const r = await db.query<{ id: string; code: string }>(
     `SELECT id, code FROM accounts WHERE company_id = $1 AND code = $2`,
@@ -49,8 +55,10 @@ function validRate(v: unknown): bigint {
 async function ensureSeeded(db: Queryable, companyId: string): Promise<void> {
   const cnt = await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM taxes WHERE company_id = $1`, [companyId]);
   if ((cnt.rows[0]?.n ?? 0) > 0) return;
+  const pref = await getModulePreferenceValues(db, companyId, "tax");
   for (const t of DEFAULT_TAX) {
-    const acc = await accountByCode(db, companyId, t.account);
+    const code = defaultTaxAccountCode(t.kind, pref);
+    const acc = await accountByCode(db, companyId, code);
     await db.query(
       `INSERT INTO taxes (id, company_id, code, name, kind, rate, account_id)
        VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (company_id, code) DO NOTHING`,
@@ -99,8 +107,10 @@ export async function createTax(
   const rate = validRate(body.rate ?? "0");
   const exists = await db.query(`SELECT 1 FROM taxes WHERE company_id = $1 AND code = $2`, [ctx.companyId, body.code]);
   if (exists.rows.length) throw new LedgerError("Tax code already exists", 400);
+  const taxPref = await getModulePreferenceValues(db, ctx.companyId, "tax");
+  const kind = body.kind as TaxKind;
   let accountId = body.accountId;
-  if (!accountId) accountId = (await accountByCode(db, ctx.companyId, DEFAULT_ACCOUNT[body.kind as TaxKind])).id;
+  if (!accountId) accountId = (await accountByCode(db, ctx.companyId, defaultTaxAccountCode(kind, taxPref))).id;
   else {
     const chk = await db.query(`SELECT 1 FROM accounts WHERE id = $1 AND company_id = $2`, [accountId, ctx.companyId]);
     if (!chk.rows.length) throw new LedgerError("Account not found", 400);

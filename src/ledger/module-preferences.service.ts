@@ -89,6 +89,10 @@ export const MODULE_SPECS: Record<string, ModuleSpec> = {
       defaultPph21Rate: { label: "Tarif Default PPh 21 (%)", kind: "rate", default: 5, min: 0, max: 100, column: "default_pph21_rate" },
       defaultPensionContribution: { label: "Iuran Pensiun Default (%)", kind: "rate", default: 0, min: 0, max: 100 },
       defaultBpjsHealth: { label: "BPJS Kesehatan Default (%)", kind: "rate", default: 0, min: 0, max: 100 },
+      salaryExpenseAccount: { label: "Akun Beban Gaji", kind: "account", default: "6100" },
+      pph21PayableAccount: { label: "Akun Utang PPh 21", kind: "account", default: "2200" },
+      payrollPayableAccount: { label: "Akun Utang Gaji", kind: "account", default: "2211" },
+      payrollDeductionAccount: { label: "Akun Utang Iuran Pensiun & BPJS", kind: "account", default: "2210" },
     },
   },
   tax: {
@@ -101,6 +105,10 @@ export const MODULE_SPECS: Record<string, ModuleSpec> = {
       defaultTransactionCode: { label: "Kode Transaksi Faktur Pajak", kind: "string", default: "04" },
       isPkp: { label: "Perusahaan PKP", kind: "bool", default: false, column: "is_pkp" },
       dppFactor: { label: "Faktor DPP PPN 12%", kind: "enum", default: "1", options: ["1", "11/12"], column: "dpp_factor" },
+      vatOutputAccount: { label: "Akun PPN Keluaran", kind: "account", default: "2110" },
+      vatInputAccount: { label: "Akun PPN Masukan", kind: "account", default: "1150" },
+      pphPayableAccount: { label: "Akun Utang PPh", kind: "account", default: "2200" },
+      pphPrepaidAccount: { label: "Akun PPh Dibayar Dimuka", kind: "account", default: "1160" },
     },
   },
   bank: {
@@ -148,6 +156,10 @@ export const MODULE_SPECS: Record<string, ModuleSpec> = {
       defaultExpenseAccount: { label: "Akun Beban Default", kind: "account", default: "6900" },
       defaultVatInputAccount: { label: "Akun PPN Masukan Default", kind: "account", default: "1150" },
       expenseMemo: { label: "Catatan Default Beban", kind: "string", default: "" },
+      prepaidRentAccount: { label: "Akun Sewa Dibayar Dimuka", kind: "account", default: "1540" },
+      prepaidRenovationAccount: { label: "Akun Renovasi Dibayar Dimuka", kind: "account", default: "1550" },
+      rentExpenseAccount: { label: "Akun Beban Sewa", kind: "account", default: "6200" },
+      renovationExpenseAccount: { label: "Akun Beban Renovasi", kind: "account", default: "6320" },
     },
   },
   approval: {

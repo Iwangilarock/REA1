@@ -3,6 +3,7 @@ import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal, reverseJournal } from "../ledger.js";
 import { pph21Annual, pph21Ter, PTKP_STATUSES, terCategory, terRate } from "./pph21.js";
 import { isValidDateStr } from "./terms.js";
+import { getModulePreferenceValues } from "./module-preferences.service.js";
 
 function validatePtkp(status: string): void {
   if (!PTKP_STATUSES.includes(status)) throw new LedgerError("Invalid PTKP status", 400);
@@ -57,13 +58,14 @@ async function findAccount(db: Queryable, companyId: string, id: string | undefi
   return r.rows[0].id;
 }
 
-// Utang Gaji payable account (2211); created on first use like deductionAccount.
-async function payableAccount(db: Queryable, companyId: string): Promise<string> {
+// Utang Gaji payable account (default 2211); created on first use like deductionAccount.
+async function payableAccount(db: Queryable, companyId: string, code = "2211"): Promise<string> {
   const r = await db.query<{ id: string }>(
-    `SELECT id FROM accounts WHERE company_id = $1 AND code = '2211'`,
-    [companyId],
+    `SELECT id FROM accounts WHERE company_id = $1 AND code = $2`,
+    [companyId, code],
   );
   if (r.rows.length) return r.rows[0].id;
+  if (code !== "2211") throw new LedgerError(`Account code not found: ${code}`, 400);
   const id = randomUUID();
   await db.query(
     `INSERT INTO accounts (id, company_id, code, name, type, normal)
@@ -120,12 +122,13 @@ function employeeJson(row: EmployeeRow) {
 }
 
 // Iuran pensiun/BPJS payable account; created on first use so older companies keep working.
-async function deductionAccount(db: Queryable, companyId: string): Promise<string> {
+async function deductionAccount(db: Queryable, companyId: string, code = "2210"): Promise<string> {
   const r = await db.query<{ id: string }>(
-    `SELECT id FROM accounts WHERE company_id = $1 AND code = '2210'`,
-    [companyId],
+    `SELECT id FROM accounts WHERE company_id = $1 AND code = $2`,
+    [companyId, code],
   );
   if (r.rows.length) return r.rows[0].id;
+  if (code !== "2210") throw new LedgerError(`Account code not found: ${code}`, 400);
   const id = randomUUID();
   await db.query(
     `INSERT INTO accounts (id, company_id, code, name, type, normal)
@@ -652,12 +655,13 @@ export async function createPayroll(
   }
   const net = gross - pph21 - deductions;
 
+  const payPref = await getModulePreferenceValues(db, ctx.companyId, "payroll");
   const salaryAccount = (await findAccount(db, ctx.companyId, body.salaryAccountId, "Salary account"))
-    ?? (await accountByCode(db, ctx.companyId, "6100"));
+    ?? (await accountByCode(db, ctx.companyId, String(payPref.salaryExpenseAccount || "6100")));
   const taxAccount = (await findAccount(db, ctx.companyId, body.pph21AccountId, "PPh 21 account"))
-    ?? (await accountByCode(db, ctx.companyId, "2200"));
+    ?? (await accountByCode(db, ctx.companyId, String(payPref.pph21PayableAccount || "2200")));
   let deductionAcc: string | null = null;
-  const getDeductionAcc = async (): Promise<string> => (deductionAcc ??= await deductionAccount(db, ctx.companyId));
+  const getDeductionAcc = async (): Promise<string> => (deductionAcc ??= await deductionAccount(db, ctx.companyId, String(payPref.payrollDeductionAccount || "2210")));
   const lines: { accountId: string; debit?: string; credit?: string }[] = [];
   if (hasComponents) {
     const earningByAcc = new Map<string, bigint>();
@@ -680,7 +684,7 @@ export async function createPayroll(
   }
   if (paymentMethod === "PAYABLE") {
     if (net <= 0n) throw new LedgerError("Payroll net must be positive for PAYABLE", 400);
-    lines.push({ accountId: await payableAccount(db, ctx.companyId), credit: fmt(net) });
+    lines.push({ accountId: await payableAccount(db, ctx.companyId, String(payPref.payrollPayableAccount || "2211")), credit: fmt(net) });
   } else {
     if (net < 0n) throw new LedgerError("Net salary cannot be negative", 400);
     if (net > 0n) lines.push({ accountId: bankRow!.account_id, credit: fmt(net) });
@@ -855,7 +859,8 @@ export async function payPayroll(
   if (!bankRow) throw new LedgerError("Bank account not found", 400);
   const net = dec(row.net);
   if (net <= 0n) throw new LedgerError("Nothing to pay", 400);
-  const payableAcc = await payableAccount(db, ctx.companyId);
+  const payPref = await getModulePreferenceValues(db, ctx.companyId, "payroll");
+  const payableAcc = await payableAccount(db, ctx.companyId, String(payPref.payrollPayableAccount || "2211"));
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
     date: body.date,

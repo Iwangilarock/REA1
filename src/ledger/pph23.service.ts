@@ -3,6 +3,7 @@ import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal, reverseJournal } from "../ledger.js";
 import { isValidDateStr } from "./terms.js";
 import { pph21Annual } from "./pph21.js";
+import { getModulePreferenceValues } from "./module-preferences.service.js";
 
 function dateOnly(v: string | Date | null): string | null {
   if (v === null || v === undefined) return null;
@@ -173,7 +174,7 @@ export async function createPph23Withholding(
   const bank = bankRes.rows[0];
   if (!bank) throw new LedgerError("Bank account not found", 400);
 
-  const taxAccount = await accountByCode(db, ctx.companyId, "2200");
+  const taxAccount = await accountByCode(db, ctx.companyId, String((await getModulePreferenceValues(db, ctx.companyId, "tax")).pphPayableAccount || "2200"));
   let expenseAccountId: string | null = null;
   let revenueAccountId: string | null = null;
   const lines: { accountId: string; debit?: string; credit?: string }[] = [];
@@ -214,7 +215,7 @@ export async function createPph23Withholding(
     }
     if (rev.type !== "REVENUE") throw new LedgerError("Revenue account must be a REVENUE account", 400);
     revenueAccountId = rev.id;
-    const prepaid = await accountByCode(db, ctx.companyId, "1160");
+    const prepaid = await accountByCode(db, ctx.companyId, String((await getModulePreferenceValues(db, ctx.companyId, "tax")).pphPrepaidAccount || "1160"));
     const received = baseAmount - amount;
     if (received > 0n) lines.push({ accountId: bank.account_id, debit: fmt(received) });
     lines.push({ accountId: prepaid.id, debit: fmt(amount) });

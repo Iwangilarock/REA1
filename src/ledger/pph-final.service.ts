@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal, reverseJournal } from "../ledger.js";
 import { isValidDateStr } from "./terms.js";
+import { getModulePreferenceValues } from "./module-preferences.service.js";
 
 export const PPH_FINAL_KINDS = ["PPH_FINAL", "PPH_4_2", "PPH_15", "PPH_22", "PPH_24"] as const;
 const NUMBER_PREFIX: Record<string, string> = {
@@ -201,7 +202,7 @@ export async function createPphFinalWithholding(
 
   const taxAccount = master.accountId
     ? { id: master.accountId }
-    : await accountByCode(db, ctx.companyId, "2200");
+    : await accountByCode(db, ctx.companyId, String((await getModulePreferenceValues(db, ctx.companyId, "tax")).pphPayableAccount || "2200"));
   let expenseAccountId: string | null = null;
   let revenueAccountId: string | null = null;
   const lines: { accountId: string; debit?: string; credit?: string }[] = [];
@@ -242,7 +243,7 @@ export async function createPphFinalWithholding(
     }
     if (rev.type !== "REVENUE") throw new LedgerError("Revenue account must be a REVENUE account", 400);
     revenueAccountId = rev.id;
-    const prepaid = await accountByCode(db, ctx.companyId, "1160");
+    const prepaid = await accountByCode(db, ctx.companyId, String((await getModulePreferenceValues(db, ctx.companyId, "tax")).pphPrepaidAccount || "1160"));
     const received = baseAmount - amount;
     if (received > 0n) lines.push({ accountId: bank.account_id, debit: fmt(received) });
     lines.push({ accountId: prepaid.id, debit: fmt(amount) });
