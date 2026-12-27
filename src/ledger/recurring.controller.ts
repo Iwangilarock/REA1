@@ -8,6 +8,7 @@ import {
   deleteRecurringTransaction,
   getRecurringTransaction,
   listRecurringTransactions,
+  previewDueRecurringTransactions,
   runDueRecurringTransactions,
   runRecurringTransaction,
   updateRecurringTransaction,
@@ -21,6 +22,13 @@ async function ctxOf(req: Request) {
 
 @Controller("api/v1")
 export class RecurringController {
+  @Get("recurring-transactions/preview")
+  async preview(@Req() req: Request, @Query("asOf") asOf?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "recurring");
+    return previewDueRecurringTransactions(db, ctx.companyId, asOf);
+  }
+
   @Get("recurring-transactions")
   async list(@Req() req: Request, @Query("status") status?: string, @Query("due") due?: string) {
     const { db, ctx } = await ctxOf(req);

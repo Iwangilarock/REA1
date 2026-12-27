@@ -185,6 +185,12 @@ export async function getRecurringTransaction(db: Queryable, companyId: string, 
   return rowJson(row, accounts);
 }
 
+export async function previewDueRecurringTransactions(db: Queryable, companyId: string, asOf = today()) {
+  if (!isValidDateStr(asOf)) throw new LedgerError("Invalid date", 400);
+  const r = await db.query<RecurringRow>(`${ROW_SELECT} WHERE company_id = $1 AND is_active = true AND next_date <= $2 AND (end_date IS NULL OR next_date <= end_date) ORDER BY next_date, id`, [companyId, asOf]);
+  return { asOf, data: r.rows.map((row) => ({ id: row.id, name: row.name, dueDate: dateOnly(row.next_date), frequency: row.frequency, interval: Number(row.interval) })) };
+}
+
 export async function createRecurringTransaction(
   db: Queryable,
   ctx: { companyId: string; userId: string },
