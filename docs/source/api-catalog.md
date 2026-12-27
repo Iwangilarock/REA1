@@ -36,3 +36,5 @@
 | POST | odin.accurate.id/accurate/widget/sales-widget.do | 2 | html | 9204 | _dsi |
 | POST | odin.accurate.id/accurate/widget/top-expense-widget.do | 2 | html | 10291 | _dsi |
 | POST | odin.accurate.id/accurate/widget/upcoming-events-widget.do | 2 | html | 6166 | _dsi |
+
+> **Sinkronisasi 2026-12-27 (F77):** katalog ini adalah tangkapan mentah halaman publik referensi (bukan API produk). Inventaris API `accurate-replica` sendiri: `docs/audit/runtime-routes.txt` (706 route `/api/v1`); audit cakupan: `docs/AUDIT-CAKUPAN-ACCURATE.md`.

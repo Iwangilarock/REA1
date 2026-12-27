@@ -3,6 +3,7 @@
 > Tujuan: inventaris jenis laporan pada produk referensi (Accurate Online) sebagai pembanding fitur untuk `accurate-replica`.
 > Sifat dokumen: riset fungsional. Semua uraian ditulis ulang dengan kata-kata sendiri; tidak ada aset, logo, teks, atau tangkapan layar yang disalin.
 > Tanggal riset: 2026-12-24.
+> **Sinkronisasi 2026-12-27 (F77):** status di bawah diperbarui terhadap 171 route `/reports/*` (`docs/audit/runtime-routes.txt`), 170 tabel, dan 85 file test. Bukti lengkap: `docs/AUDIT-CAKUPAN-ACCURATE.md`.
 > Sumber utama: artikel tutorial `help.accurate.id` yang diakses langsung. Daftar nama laporan per kategori yang lengkap diambil dari katalog pihak ketiga (blog agen reseller produk referensi) dan dicocokkan dengan artikel tutorial resmi; katalog ini **bukan** daftar resmi dari vendor, sehingga jumlah dan penamaan bisa berbeda tergantung paket, add-on, dan versi.
 
 ## 1. Cara kerja modul laporan di produk referensi
@@ -17,7 +18,7 @@
 
 ## 2. Tabel katalog dan status implementasi
 
-Status di `accurate-replica` dinilai dari endpoint yang ada di `src/ledger/reports.controller.ts`, `ledger.controller.ts`, `inventory.controller.ts`, `tax.controller.ts`, serta uraian di `docs/FITUR-ACCURATE.md`:
+Status di `accurate-replica` dinilai dari endpoint runtime (`docs/audit/runtime-routes.txt`), `src/ledger/reports.controller.ts`, `ledger.controller.ts`, `inventory.controller.ts`, `tax.controller.ts`, serta uraian di `docs/FITUR-ACCURATE.md`:
 - **ADA** — endpoint laporan tersedia (umumnya juga ada tampilan/ekspor CSV).
 - **SEBAGIAN** — datanya ada atau sebagian kolom/filter tersedia, tetapi bentuk laporan belum utuh.
 - **BELUM** — belum ada laporan/endpoint yang setara.
@@ -27,65 +28,65 @@ Status di `accurate-replica` dinilai dari endpoint yang ada di `src/ledger/repor
 | Kategori | Nama laporan | Isi/kegunaan | Status |
 |---|---|---|---|
 | Keuangan | Laba/Rugi (Standar) | Pendapatan, HPP, beban, laba bersih untuk periode tertentu | ADA — `reports/income-statement`, filter `from`/`to`, CSV |
-| Keuangan | Laba/Rugi (Multi Periode, Kuartal, Multi Year, Perbandingan Periode) | Laba rugi beberapa bulan/tahun berdampingan atau dengan selisih dan persentase | BELUM |
-| Keuangan | Laba/Rugi (Perbandingan Anggaran) | Realisasi dibanding anggaran per akun | SEBAGIAN — hanya `reports/budget-variance` per periode, bukan format laba rugi |
-| Keuangan | Laba/Rugi Cabang (add-on) | Laba rugi dipisah per cabang | BELUM — modul cabang belum ada |
-| Keuangan | Neraca (Standar, Induk Skontro) | Posisi aset, kewajiban, ekuitas per tanggal | ADA untuk format standar (`reports/balance-sheet`, `asOf`, CSV); format skontro BELUM |
-| Keuangan | Neraca (Multi Periode, Perbandingan Periode, Multi Year) | Beberapa tanggal neraca berdampingan | BELUM |
+| Keuangan | Laba/Rugi (Multi Periode, Kuartal, Multi Year, Perbandingan Periode) | Laba rugi beberapa bulan/tahun berdampingan atau dengan selisih dan persentase | ADA (F77) — `reports/income-statement-multi`, `reports/period-comparison` |
+| Keuangan | Laba/Rugi (Perbandingan Anggaran) | Realisasi dibanding anggaran per akun | ADA (F77) — `reports/income-statement-budget` (+`.csv`), `reports/budget-variance` |
+| Keuangan | Laba/Rugi Cabang (add-on) | Laba rugi dipisah per cabang | ADA (F77) — `reports/profit-loss-by-dimension` (dimensi cabang/departemen/proyek, `0020_dimensions_groups.sql`) |
+| Keuangan | Neraca (Standar, Induk Skontro) | Posisi aset, kewajiban, ekuitas per tanggal | ADA (F77) — `reports/balance-sheet`, `reports/balance-sheet-skontro` (+CSV) |
+| Keuangan | Neraca (Multi Periode, Perbandingan Periode, Multi Year) | Beberapa tanggal neraca berdampingan | ADA (F77) — `reports/balance-sheet-multi` |
 | Keuangan | Arus Kas (Langsung) | Penerimaan dan pengeluaran kas per aktivitas | ADA — `reports/cash-flow` |
-| Keuangan | Arus Kas (Tak Langsung) dan Rincian Arus Kas (Tak Langsung) | Rekonsiliasi laba bersih ke perubahan kas | ADA — `reports/cash-flow-indirect`; rincian per akun+bank: `reports/cash-flow-detail` (detail metode langsung) |
-| Keuangan | Arus Kas Multi Period (Langsung/Tak Langsung) dan Rinciannya | Arus kas per bulan dalam satu periode | BELUM |
-| Keuangan | Proyeksi Ketersediaan Kas; Proyeksi Kas per Bulan | Uji kemampuan kas menutup kewajiban jatuh tempo; proyeksi saldo | BELUM |
-| Keuangan | Rasio Keuangan (Per Bulan, Per Tahun) | Likuiditas, solvabilitas, aktivitas, profitabilitas | BELUM |
-| Keuangan | Laba Ditahan | Akumulasi laba yang tidak dibagikan | BELUM — data tutup buku ada (jurnal CLOSE ke 3200), laporan belum |
-| Keuangan | Perubahan Ekuitas Pemilik | Pergerakan modal pemilik dalam periode | BELUM |
-| Keuangan | Fokus Keuangan | Ringkasan indikator keuangan utama dalam satu layar | BELUM |
-| Keuangan | Lima laporan grafik: Perbandingan Nilai Akun, Pendapatan vs Biaya, Harta Bersih, Rasio Likuiditas, ROA, ROE | Tren visual indikator keuangan | BELUM — belum ada laporan grafik |
+| Keuangan | Arus Kas (Tak Langsung) dan Rincian Arus Kas (Tak Langsung) | Rekonsiliasi laba bersih ke perubahan kas | ADA — `reports/cash-flow-indirect`; rincian: `reports/cash-flow-detail` |
+| Keuangan | Arus Kas Multi Period (Langsung/Tak Langsung) dan Rinciannya | Arus kas per bulan dalam satu periode | ADA (F77) — `reports/cash-flow-multi` |
+| Keuangan | Proyeksi Ketersediaan Kas; Proyeksi Kas per Bulan | Uji kemampuan kas menutup kewajiban jatuh tempo; proyeksi saldo | ADA (F77) — `reports/cash-projection` (+`.csv`) |
+| Keuangan | Rasio Keuangan (Per Bulan, Per Tahun) | Likuiditas, solvabilitas, aktivitas, profitabilitas | ADA (F77) — `reports/financial-ratios` (+`.csv`) |
+| Keuangan | Laba Ditahan | Akumulasi laba yang tidak dibagikan | ADA (F77) — `reports/retained-earnings` |
+| Keuangan | Perubahan Ekuitas Pemilik | Pergerakan modal pemilik dalam periode | ADA (F77) — `reports/equity-changes` |
+| Keuangan | Fokus Keuangan | Ringkasan indikator keuangan utama dalam satu layar | ADA (F77) — `reports/financial-focus` (+`.csv`) |
+| Keuangan | Lima laporan grafik: Perbandingan Nilai Akun, Pendapatan vs Biaya, Harta Bersih, Rasio Likuiditas, ROA, ROE | Tren visual indikator keuangan | ADA (F77) — `reports/financial-charts` (+`.csv`), `reports/net-worth-chart`, `reports/chart` |
 
 ### 2.2 Buku Besar
 
 | Kategori | Nama laporan | Isi/kegunaan | Status |
 |---|---|---|---|
 | Buku Besar | Ringkasan Buku Besar | Saldo awal, mutasi debit/kredit, saldo akhir tiap akun | ADA — `reports/ledger` per akun (dengan saldo awal/akhir) |
-| Buku Besar | Rincian Buku Besar | Transaksi per akun dengan saldo berjalan | ADA — `reports/ledger`; varian CSV BELUM |
+| Buku Besar | Rincian Buku Besar | Transaksi per akun dengan saldo berjalan | ADA — `reports/ledger`; varian CSV lewat `reports/export` |
 | Buku Besar | Neraca Percobaan | Uji keseimbangan seluruh akun per tanggal | ADA — `reports/trial-balance`, `asOf`, CSV |
 | Buku Besar | Daftar Akun Perkiraan (COA) | Bagan akun: kode, nama, tipe, saldo normal | ADA — master akun/COA (bukan endpoint laporan) |
 | Buku Besar | Jurnal Umum; Keseluruhan Jurnal; Histori Buku Besar | Daftar kronologis jurnal seluruh transaksi | ADA untuk daftar jurnal (modul jurnal); CSV khusus BELUM |
-| Buku Besar | Rincian Jurnal Akun (dan CSV-nya) | Semua debit/kredit yang membentuk mutasi satu akun | SEBAGIAN — tercakup `reports/ledger` |
+| Buku Besar | Rincian Jurnal Akun (dan CSV-nya) | Semua debit/kredit yang membentuk mutasi satu akun | ADA (F77) — `reports/ledger` + `reports/export` |
 | Buku Besar | Laba/Rugi Terealisasi; Laba/Rugi Tidak Terealisasi | Selisih kurs valas yang sudah direalisasi vs masih terbuka | BELUM — master valas/kurs ada (F8), laporan belum |
-| Buku Besar | Ringkasan dan Rincian Pencatatan Beban | Daftar beban akrual dan status pembayarannya | BELUM — fitur pencatatan beban belum ada |
-| Buku Besar | Rincian Gaji per Bulan | Komponen gaji tiap karyawan dalam satu bulan | SEBAGIAN — `reports/payroll-summary` per periode (bruto, PPh 21, netto) |
-| Buku Besar | Rincian Gaji per Tahun; Porsi Gaji Karyawan; Gaji Karyawan per Tahun | Akumulasi dan proporsi beban gaji | BELUM |
-| Buku Besar | Pajak Penghasilan Karyawan | PPh 21 per karyawan untuk disetor/dilaporkan | SEBAGIAN — total PPh 21 ada di ringkasan payroll, belum per komponen/formulir |
+| Buku Besar | Ringkasan dan Rincian Pencatatan Beban | Daftar beban akrual dan status pembayarannya | ADA (F77) — `reports/expense-accruals` (+`.csv`), `expense_accruals` (`0017_master_accruals.sql`) |
+| Buku Besar | Rincian Gaji per Bulan | Komponen gaji tiap karyawan dalam satu bulan | ADA (F77) — `reports/payroll-summary` per periode |
+| Buku Besar | Rincian Gaji per Tahun; Porsi Gaji Karyawan; Gaji Karyawan per Tahun | Akumulasi dan proporsi beban gaji | ADA (F77) — `reports/payroll-yearly` (+`.csv`), `reports/payroll-proportion` (+`.csv`) |
+| Buku Besar | Pajak Penghasilan Karyawan | PPh 21 per karyawan untuk disetor/dilaporkan | ADA (F77) — `reports/pph21-summary` (+`.csv`), `reports/spt-1721` (+5 CSV), `reports/pph21-1721`, `reports/pph21-1721-a1`, `reports/pph21-spt`, `reports/form-1721-vi` |
 
 ### 2.3 Kas & Bank
 
 | Kategori | Nama laporan | Isi/kegunaan | Status |
 |---|---|---|---|
-| Kas & Bank | Daftar Kas | Daftar akun kas/bank dan saldonya | SEBAGIAN — saldo kas muncul di COA/neraca, belum laporan daftar kas |
-| Kas & Bank | Histori Bank; Rekening Koran | Buku besar per akun bank dengan saldo berjalan; mutasi versi rekening koran | BELUM — belum ada rekening koran; rekonsiliasi ada sebagian |
-| Kas & Bank | Arus Kas per Akun | Mutasi kas masuk/keluar per akun kas/bank | SEBAGIAN — `reports/cash-flow-detail` memecah arus kas per bank (metode langsung) |
-| Kas & Bank | Giro Mundur | Cek/bilyet giro yang dicairkan belakangan | BELUM |
-| Kas & Bank | Rekonsiliasi Bank (Jurnal / Rekening Koran) | Perbandingan saldo jurnal dengan mutasi bank | SEBAGIAN — fungsi rekonsiliasi ada, laporan khusus belum |
-| Kas & Bank | Transaksi Bank Terekonsiliasi dan Belum Terekonsiliasi | Status kecocokan tiap transaksi bank | SEBAGIAN |
-| Kas & Bank | Ringkasan/Rincian Pembayaran per Bank; Ringkasan/Rincian Penerimaan per Bank | Rekap kas keluar/masuk per rekening | SEBAGIAN — hanya agregat arus kas per bank |
-| Kas & Bank | Ringkasan Daftar Pembayaran; Ringkasan Daftar Penerimaan; Rincian Beban Pembayaran | Rekap dokumen pembayaran/penerimaan dan rincian beban | BELUM |
-| Kas & Bank | Daftar Piutang Karyawan; Angsuran per Karyawan; Histori Peminjaman | Pinjaman karyawan: sisa pokok, angsuran, riwayat | BELUM — modul pinjaman karyawan belum ada |
+| Kas & Bank | Daftar Kas | Saldo kas muncul di COA/neraca, belum laporan daftar kas | ADA (F77) — `reports/cash-list` (+`.csv`), `reports/cash-summary` (+`.csv`), `reports/cash-activity` (+`.csv`) |
+| Kas & Bank | Histori Bank; Rekening Koran | Belum ada rekening koran; rekonsiliasi ada sebagian | ADA (F77) — `reports/bank-history`, `reports/bank-statement` (+`.csv`) |
+| Kas & Bank | Arus Kas per Akun | `reports/cash-flow-detail` memecah arus kas per bank (metode langsung) | ADA (F77) — `reports/cash-flow-by-account` (+`.csv`), `reports/cash-flow-detail` |
+| Kas & Bank | Giro Mundur | BELUM | ADA (F77) — `reports/postdated-cheques` (+`.csv`) |
+| Kas & Bank | Rekonsiliasi Bank (Jurnal / Rekening Koran) | Fungsi rekonsiliasi ada, laporan khusus belum | ADA (F77) — `reports/bank-reconciliation` (+`.csv`), `bank-reconciliations` |
+| Kas & Bank | Transaksi Bank Terekonsiliasi dan Belum Terekonsiliasi | SEBAGIAN | ADA (F77) — `reports/bank-transaction-status` (+`.csv`) |
+| Kas & Bank | Ringkasan/Rincian Pembayaran per Bank; Ringkasan/Rincian Penerimaan per Bank | Hanya agregat arus kas per bank | ADA (F77) — `reports/payments-receipts` (+`.csv`), `reports/cash-summary` (+`.csv`) |
+| Kas & Bank | Ringkasan Daftar Pembayaran; Ringkasan Daftar Penerimaan; Rincian Beban | — | SEBAGIAN — `reports/payments-receipts`; rincian beban belum terpisah |
+| Kas & Bank | Daftar Piutang Karyawan; Angsuran per Karyawan; Histori Peminjaman | Modul pinjaman karyawan belum ada | ADA (F77) — modul `employee-loans` (5 route) + `reports/employee-loans` |
 
 ### 2.4 Piutang
 
 | Kategori | Nama laporan | Isi/kegunaan | Status |
 |---|---|---|---|
 | Piutang | Faktur Belum Lunas | Faktur penjualan bersaldo, umur tunggakan, jatuh tempo | ADA — `reports/aging-receivable` (wajib `asOf`), CSV |
-| Piutang | Faktur Belum Lunas per Pelanggan | Total tunggakan ringkas per pelanggan | SEBAGIAN — tersedia terdampil agregat per pelanggan di `reports/sales-by-customer` (bukan aging) |
+| Piutang | Faktur Belum Lunas per Pelanggan | SEBAGIAN | ADA (F77) — `reports/unpaid-invoices` (+`.csv`), `reports/customer-statement` (+`.csv`), `reports/receivable-credit-limits` (+`.csv`) |
 | Piutang | Umur Piutang; Rincian Umur Piutang; Grafik Umur Piutang | Aging per pelanggan (bucket umur) dan per faktur, plus grafik | ADA untuk aging per faktur/pelanggan dasar; grafik BELUM |
-| Piutang | Rincian Tukar Faktur | Tanda terima penyerahan faktur asli ke pelanggan | BELUM |
-| Piutang | Buku Besar Pembantu Piutang; Rincian Buku Besar Pembantu Piutang; Histori Piutang | Mutasi piutang per pelanggan dengan saldo berjalan | BELUM — bisa ditelusuri manual lewat `reports/ledger` per akun |
-| Piutang | Pernyataan Piutang | Rincian tagihan per pelanggan untuk dikirim | BELUM |
-| Piutang | Pembayaran Faktur; Penerimaan Penjualan; Rincian Penerimaan Penjualan | Daftar pembayaran/penerimaan dan alokasinya ke faktur | BELUM — dokumen transaksi ada, laporannya belum |
+| Piutang | Rincian Tukar Faktur | BELUM | ADA (F77) — `reports/invoice-payments` (+`.csv`) |
+| Piutang | Buku Besar Pembantu Piutang; Rincian Buku Besar Pembantu Piutang; Histori | Bisa ditelusuri manual lewat `reports/ledger` per akun | ADA (F77) — `reports/ar-ledger`; `reports/customer-dso` (+`.csv`) |
+| Piutang | Pernyataan Piutang | BELUM | ADA (F77) — `reports/customer-statement` (+`.csv`) |
+| Piutang | Pembayaran Faktur; Penerimaan Penjualan; Rincian Penerimaan Penjualan | Dokumen transaksi ada, laporannya belum | ADA (F77) — `reports/invoice-payments` (+`.csv`), `reports/payments-receipts` (+`.csv`) |
 | Piutang | Pembayaran PPh Penjualan | PPh yang dipotong pelanggan dan disetor | BELUM |
-| Piutang | Rata-rata Pembayaran Pelanggan dan grafiknya | Rata-rata hari pelunasan (DSO) per pelanggan | BELUM |
-| Piutang | Limit Piutang Pelanggan; Sisa Kredit Pelanggan | Batas kredit terpakai/sisa; kelebihan bayar belum dialokasikan | BELUM |
+| Piutang | Rata-rata Pembayaran Pelanggan dan grafiknya | Rata-rata hari pelunasan (DSO) per pelanggan | ADA (F77) — `reports/customer-dso` (+`.csv`) |
+| Piutang | Limit Piutang Pelanggan; Sisa Kredit Pelanggan | BELUM | ADA (F77) — `reports/receivable-credit-limits` (+`.csv`), `customers.credit_limit` (`0072_f75_credit_limit.sql`) |
 | Piutang | Daftar Pelanggan | Master pelanggan | ADA — master pelanggan (bukan endpoint laporan) |
 
 ### 2.5 Utang
@@ -93,12 +94,12 @@ Status di `accurate-replica` dinilai dari endpoint yang ada di `src/ledger/repor
 | Kategori | Nama laporan | Isi/kegunaan | Status |
 |---|---|---|---|
 | Utang | Faktur Belum Lunas | Faktur pembelian belum dibayar dengan umur dan jatuh tempo | ADA — `reports/aging-payable` |
-| Utang | Faktur Belum Lunas per Pemasok | Total utang ringkas per pemasok | SEBAGIAN — agregasi belum pisah dari daftar faktur |
+| Utang | Faktur Belum Lunas per Pemasok | Agregasi belum pisah dari daftar faktur | ADA (F77) — `reports/unpaid-invoices` (+`.csv`), `reports/supplier-statement` (+`.csv`) |
 | Utang | Umur Utang; Rincian Umur Utang; Grafik Umur Utang | Aging per pemasok, per faktur, dan grafik | ADA untuk aging dasar per faktur (`reports/aging-payable`); grafik BELUM |
-| Utang | Buku Besar Pembantu Utang; Rinciannya; Histori Utang | Saldo awal, faktur, pembayaran, retur, saldo berjalan per pemasok | BELUM |
-| Utang | Pernyataan Utang | Rincian mutasi utang untuk dicocokkan dengan pemasok | BELUM |
-| Utang | Utang per Bulan | Posisi utang per pemasok tiap bulan | BELUM |
-| Utang | Pembayaran Faktur; Pembayaran Pembelian; Rincian Pembayaran Pembelian | Pembayaran ke pemasok, bank, PPh dipotong, diskon | BELUM — dokumen transaksi ada, laporan belum |
+| Utang | Buku Besar Pembantu Utang; Rinciannya; Histori Utang | BELUM | ADA (F77) — `reports/ap-ledger` |
+| Utang | Pernyataan Utang | BELUM | ADA (F77) — `reports/supplier-statement` (+`.csv`) |
+| Utang | Utang per Bulan | BELUM | ADA (F77) — `reports/payables-by-month` (+`.csv`) |
+| Utang | Pembayaran Faktur; Pembayaran Pembelian; Rincian Pembayaran Pembelian | Dokumen transaksi ada, laporan belum | ADA (F77) — `reports/invoice-payments` (+`.csv`), `reports/payments-receipts` (+`.csv`) |
 | Utang | Pembayaran PPh Pembelian | PPh 23 yang dipotong untuk disetor/dilaporkan | BELUM |
 | Utang | Daftar Pemasok | Master pemasok: kota, termin, saldo | ADA — master pemasok (bukan endpoint laporan) |
 
@@ -107,36 +108,36 @@ Status di `accurate-replica` dinilai dari endpoint yang ada di `src/ledger/repor
 | Kategori | Nama laporan | Isi/kegunaan | Status |
 |---|---|---|---|
 | Penjualan | Penjualan per Pelanggan | Omzet per pelanggan dalam periode | ADA — `reports/sales-by-customer`, CSV |
-| Penjualan | Penjualan per Barang | Kuantitas dan nilai jual per barang | SEBAGIAN — `reports/gross-profit-by-item` memuat nilai & laba per barang |
-| Penjualan | Penjualan per Merek; Penjualan per Cabang | Omzet per merek atau cabang | BELUM — master merek/cabang belum ada |
+| Penjualan | Penjualan per Barang | `reports/gross-profit-by-item` memuat nilai & laba per barang | ADA (F77) — `reports/gross-profit-by-item`, `reports/returns-by-item`, `reports/sales-by-category` |
+| Penjualan | Penjualan per Merek; Penjualan per Cabang | Master merek/cabang belum ada | SEBAGIAN (F77) — `reports/sales-by-category`; dimensi cabang lewat `reports/profit-loss-by-dimension` |
 | Penjualan | Matriks: Barang per Pelanggan, Pelanggan per Barang, Barang per Gudang, Barang per Cabang | Penjualan dua dimensi | BELUM |
 | Penjualan | Rincian Penjualan per Pelanggan dan per Barang | Faktur/retur per pelanggan atau per barang ditampilkan utuh | SEBAGIAN — transaksi ada, laporan rinci belum |
 | Penjualan | Porsi Penjualan per Pelanggan/Barang; Grafik Penjualan Bulanan; Grafik Penjualan | Kontribusi persen dan tren grafik | BELUM |
 | Penjualan | Penawaran dan Pesanan Belum Proses (per Pelanggan, per Barang); Histori Proses Penjualan | Dokumen pipeline yang belum jadi faktur; rantai dokumen | BELUM |
-| Penjualan | Daftar dan Rincian Penawaran Penjualan | Daftar quotation beserta item | BELUM — fitur penawaran belum ada |
+| Penjualan | Daftar dan Rincian Penawaran Penjualan | Daftar quotation beserta item | ADA (F77) — `quotations` 7 route (`POST`, `GET`, `GET :id`, `PATCH`, `accept`, `void`, `convert`) |
 | Penjualan | Daftar dan Rincian Pesanan Penjualan | Sales order dan itemnya | SEBAGIAN — dokumen SO ada, laporan khusus belum |
 | Penjualan | Daftar/Rincian Pengiriman Pesanan; Status Pengiriman Pesanan | Surat jalan, item, dan hubungan DO ke faktur | SEBAGIAN — DO ada, laporan status belum |
 | Penjualan | Daftar dan Rincian Faktur Penjualan | Faktur dan item harga jual | SEBAGIAN — dokumen faktur ada, laporan rinci belum |
-| Penjualan | Daftar/Rincian Retur Penjualan; Retur Penjualan per Barang | Retur beserta item dan akumulasi per produk | BELUM — fitur retur belum ada |
-| Penjualan | Uang Muka Penjualan; Penggunaan Uang Muka; Pembayaran Cicilan; Cicilan Belum Terbayar | DP penjualan dan pemakaiannya, angsuran | BELUM |
-| Penjualan | Target Penjualan (Barang, Kategori, Penjual, Bulan) | Target vs realisasi | BELUM |
-| Penjualan | Monitoring HPP | Harga jual vs harga beli dan margin per barang | SEBAGIAN — `reports/gross-profit-by-item` dan `reports/cogs` |
-| Penjualan | Perubahan Harga Jual per Barang; Penyesuaian Harga Jual (per Kategori); Penyesuaian Diskon Jual (per Kategori) | Riwayat perubahan harga dan dokumen penyesuaian | BELUM |
-| Penjualan | Barang Paling Laku | Peringkat barang berdasarkan frekuensi transaksi | BELUM |
+| Penjualan | Daftar/Rincian Retur Penjualan; Retur Penjualan per Barang | Fitur retur belum ada | ADA (F77) — retur penjualan ada (F5/F39) + `reports/returns-by-item` |
+| Penjualan | Uang Muka Penjualan; Penggunaan Uang Muka; Pembayaran Cicilan; Cicilan | BELUM | ADA (F77) — `reports/down-payment-card`, down-payments 14 route (`down-payments.service.ts`) |
+| Penjualan | Target Penjualan (Barang, Kategori, Penjual, Bulan) | BELUM | ADA (F77) — `reports/sales-targets` |
+| Penjualan | Monitoring HPP | `reports/gross-profit-by-item` dan `reports/cogs` | ADA (F77) — `reports/cogs`, `reports/gross-profit-by-item`, `reports/gross-profit-by-category`, `reports/sales-vs-profit` |
+| Penjualan | Perubahan Harga Jual per Barang; Penyesuaian Harga Jual (per Kategori) | BELUM | SEBAGIAN (F77) — `price_adjustments` (`0071_f70_price_adjustments.sql`, 5 route), belum laporan |
+| Penjualan | Barang Paling Laku | Peringkat barang berdasarkan frekuensi transaksi | SEBAGIAN (F77) — `reports/gross-profit-by-item` & `reports/returns-by-item`; peringkat khusus belum |
 
 ### 2.7 Pembelian
 
 | Kategori | Nama laporan | Isi/kegunaan | Status |
 |---|---|---|---|
-| Pembelian | Pembelian per Pemasok | Nilai pembelian tiap pemasok | BELUM — belum ada laporan padanan `sales-by-customer` untuk pembelian |
-| Pembelian | Pembelian per Barang; Pembelian per Biaya | Nilai & kuantitas beli per barang; biaya non-barang per akun | SEBAGIAN — total pembelian terlihat di `reports/cogs`, bukan per barang/pemasok |
+| Pembelian | Pembelian per Pemasok | Belum ada laporan padanan `sales-by-customer` untuk pembelian | ADA (F77) — `reports/purchases-by-supplier` |
+| Pembelian | Pembelian per Barang; Pembelian per Biaya | Total pembelian terlihat di `reports/cogs`, bukan per barang/pemasok | SEBAGIAN — `reports/purchases-by-supplier`, `reports/cogs` |
 | Pembelian | Rincian Pembelian per Pemasok; Rincian Pembelian per Barang | Faktur pembentuk total pembelian | BELUM |
 | Pembelian | Pesanan per Pemasok/Barang (Belum Proses); Daftar dan Rincian Pesanan Pembelian | PO terbuka/belum diterima dan itemnya | BELUM — dokumen PO ada, laporan belum |
 | Pembelian | Daftar dan Rincian Penerimaan Barang | Penerimaan barang terkait PO | BELUM |
-| Pembelian | Daftar dan Rincian Faktur Pembelian | Faktur pembelian dan status bayar | BELUM — dokumen faktur ada |
-| Pembelian | Daftar/Rincian Retur Pembelian; Retur Pembelian per Barang | Retur beserta item dan akumulasi per barang | BELUM — fitur retur belum ada |
+| Pembelian | Daftar dan Rincian Faktur Pembelian | Dokumen faktur ada | SEBAGIAN — dokumen `purchase-invoices` (4 route) ada, laporan rinci khusus belum |
+| Pembelian | Daftar/Rincian Retur Pembelian; Retur Pembelian per Barang | Retur beserta item dan akumulasi per barang | SEBAGIAN (F77) — dokumen `purchase-returns` 5 route ada; laporan khusus belum |
 | Pembelian | Daftar Perintah Pembayaran | Dokumen instruksi pembayaran ke pemasok | BELUM |
-| Pembelian | Uang Muka Pembelian; Penggunaan Uang Muka Pembelian | DP ke pemasok dan pemakaiannya pada faktur | BELUM |
+| Pembelian | Uang Muka Pembelian; Penggunaan Uang Muka Pembelian | DP ke pemasok dan pemakaiannya pada faktur | ADA (F77) — `purchase-down-payments` 7 route (list, create, detail, by-po, void, apply, refund), `reports/down-payment-card` |
 | Pembelian | Perubahan Harga Beli per Barang; Penyesuaian Harga Beli | Riwayat harga beli dan harga standar | BELUM |
 | Pembelian | Histori Proses Pembelian | Rantai permintaan → pesanan → penerimaan → faktur → bayar | SEBAGIAN — dokumennya ada, laporan rantai proses belum |
 
@@ -144,28 +145,28 @@ Status di `accurate-replica` dinilai dari endpoint yang ada di `src/ledger/repor
 
 | Kategori | Nama laporan | Isi/kegunaan | Status |
 |---|---|---|---|
-| Persediaan | Nilai Persediaan | Saldo awal, masuk, keluar, saldo akhir nilai stok per barang | SEBAGIAN — `reports/stock` memuat kuantitas & nilai per barang (filter barang/gudang/tanggal) |
-| Persediaan | Rincian Nilai Persediaan (dan versi CSV) | Transaksi penyusun nilai stok | BELUM |
-| Persediaan | Umur Persediaan; Rincian Umur Persediaan | Sebaran umur stok dan dokumen sumbernya | BELUM |
-| Persediaan | Ketersediaan Stok Penjualan; Rinciannya | Stok bersih yang bisa dijanjikan (dikurangi komitmen) | BELUM |
-| Persediaan | Kartu Stok Persediaan | Mutasi keluar-masuk per barang dengan saldo berjalan | SEBAGIAN — stok per gudang ada, kartu mutasi lengkap belum |
+| Persediaan | Nilai Persediaan | `reports/stock` memuat kuantitas & nilai per barang (filter barang/gudang/tanggal) | ADA (F77) — `reports/inventory-value` (+`.csv`), `reports/stock` |
+| Persediaan | Rincian Nilai Persediaan (dan versi CSV) | BELUM | ADA (F77) — `reports/inventory-value-detail` (+`.csv`) |
+| Persediaan | Umur Persediaan; Rincian Umur Persediaan | BELUM | ADA (F77) — `reports/inventory-aging` (+`.csv`), `reports/inventory-aging-detail` (+`.csv`) |
+| Persediaan | Ketersediaan Stok Penjualan; Rinciannya | BELUM | ADA (F77) — `reports/stock-availability` (+`.csv`) |
+| Persediaan | Kartu Stok Persediaan | Stok per gudang ada, kartu mutasi lengkap belum | ADA (F77) — `reports/stock-card` (+`.csv`) |
 | Persediaan | Permintaan Barang: per Barang (Belum Proses), Daftar, Rincian, Status Pesanan | Permintaan internal dan realisasinya ke PO | BELUM — fitur permintaan barang belum ada |
 | Persediaan | Daftar Barang dan Jasa | Katalog barang: kode, harga, stok | ADA — master barang |
 | Persediaan | Barang Grup | Komponen penyusun barang paket/bundling | BELUM |
 | Persediaan | Penyesuaian Stok Barang | Dokumen koreksi stok hasil opname | SEBAGIAN — penyesuaian persediaan ada (F5), laporan belum |
-| Persediaan | Umur Nomor Seri/Batch | Umur stok per nomor seri/batch | BELUM — nomor seri belum didukung |
+| Persediaan | Umur Nomor Seri/Batch | Nomor seri belum didukung | ADA (F77) — `reports/serial-numbers`, `reports/stock-expiring` |
 | Persediaan | Stok Minimum (laporan stok minimum) | Peringatan barang di bawah batas | ADA — `reports/stock-minimum`, `reports/stock-low` (padanan tambahan di replica) |
 
 ### 2.9 Aset Tetap
 
 | Kategori | Nama laporan | Isi/kegunaan | Status |
 |---|---|---|---|
-| Aset Tetap | Daftar Aset Tetap | Seluruh aset: harga perolehan, akumulasi penyusutan, nilai buku per tanggal | ADA — daftar aset + `reports/assets-by-location` (CSV) |
+| Aset Tetap | Daftar Aset Tetap | Daftar aset + `reports/assets-by-location` (CSV) | ADA — `reports/assets-by-location`, `reports/fixed-assets-summary` |
 | Aset Tetap | Aset Tetap per Kategori | Subtotal per kategori & penyusutan tahun berjalan | BELUM — kategori aset pajak belum ada |
 | Aset Tetap | Detail Aset Tetap | Komponen biaya pembentuk harga perolehan | BELUM |
-| Aset Tetap | Daftar Kategori Aset Tetap Pajak; Perbedaan Penyusutan | Tabel tarif/umur fiskal dan beda penyusutan komersial vs pajak | BELUM |
+| Aset Tetap | Daftar Kategori Aset Tetap Pajak; Perbedaan Penyusutan | BELUM | ADA (F77) — `reports/fiscal-depreciation` (+`.csv`) |
 | Aset Tetap | Histori Aset; Jurnal Aset | Buku besar penyusutan per aset; ayat jurnal penyusutan | SEBAGIAN — jurnal penyusutan masuk buku besar, laporan historis per aset belum |
-| Aset Tetap | Histori Lokasi Aset | Lokasi awal dan perpindahan aset | ADA — `POST /fixed-assets/:id/move` + riwayat mutasi (F14) |
+| Aset Tetap | Histori Lokasi Aset | `POST /fixed-assets/:id/move` + riwayat mutasi (F14) | ADA — `POST /fixed-assets/:id/move` + riwayat mutasi (F14) |
 | Aset Tetap | Histori Perubahan Aset; Daftar Perubahan Aset Tetap | Jejak edit kartu aset dan penambahan nilai (capex) | BELUM |
 | Aset Tetap | Daftar Disposisi Aset Tetap | Aset yang dijual/dihentikan beserta laba-rugi pelepasan | ADA — fitur disposisi (F7) |
 
@@ -173,75 +174,75 @@ Status di `accurate-replica` dinilai dari endpoint yang ada di `src/ledger/repor
 
 | Kategori | Nama laporan | Isi/kegunaan | Status |
 |---|---|---|---|
-| Manufaktur | Daftar Formula Produksi; Rincian Formula Produksi | Daftar resep (BOM) dan rincian bahan, takaran, HPP standar | ADA untuk daftar BOM (F6); rincian berbiaya SEBAGIAN |
+| Manufaktur | Daftar Formula Produksi; Rincian Formula Produksi | Daftar BOM ada (F6); rincian berbiaya SEBAGIAN | SEBAGIAN (F77) — `production-cost` ada; rincian BOM per komponen belum |
 | Manufaktur | Rincian Standar Biaya Produksi | Kamus harga standar bahan & overhead | BELUM |
-| Manufaktur | Rincian Rencana Produksi per Tanggal / per Barang | Jadwal rencana produksi dan progresnya | SEBAGIAN — rencana produksi ada, laporan rekap belum |
-| Manufaktur | Daftar Perintah Kerja; Rincian Perintah Kerja; Rincian Perintah Kerja per Tahapan | Status WO; biaya standar vs riil dan variance | SEBAGIAN — WO dan histori WO ada; laporan variance per komponen/tahap belum |
+| Manufaktur | Rincian Rencana Produksi per Tanggal / per Barang | Rencana produksi ada, laporan rekap belum | ADA (F77) — `reports/production-schedule` |
+| Manufaktur | Daftar Perintah Kerja; Rincian Perintah Kerja; Rincian Perintah Kerja | WO dan histori WO ada; laporan variance per komponen/tahap belum | ADA (F77) — `/work-orders` 7 route, `reports/work-order-monitor`, `reports/production-variance` |
 | Manufaktur | Daftar/Rincian Pengambilan Bahan Baku (per Bulan) | Bahan yang keluar gudang untuk produksi | SEBAGIAN — dokumen pengambilan bahan ada, laporan per bulan belum |
 | Manufaktur | Daftar Bahan Dalam Proses per Perintah Kerja; Nilai Akun Dalam Proses | Nilai WIP per WO dan saldo akun WIP | BELUM |
 | Manufaktur | Tahapan per Perintah Kerja; Rincian Tahap; Tahapan Dalam Proses; Tahapan Subkon Dalam Proses | Progres tahapan produksi dan subkon | BELUM |
 | Manufaktur | Daftar Penyelesaian Barang Jadi; Rincian Penyelesaian per Bulan | Output barang jadi dan yield | SEBAGIAN — penyelesaian barang jadi ada, rekap per bulan belum |
-| Manufaktur | Harga Pokok Produksi | Penyusunan HPP: bahan, konversi, WIP | ADA — `reports/production-cost` (filter `from`,`to`,`itemId`, CSV) |
+| Manufaktur | Harga Pokok Produksi | ADA | ADA — `reports/production-cost` (filter `from`,`to`,`itemId`, CSV) |
 | Manufaktur | Pembelian (HPP); Penyesuaian Bahan (HPP) | Rincian pembelian bahan dan koreksi nilai bahan | SEBAGIAN — laporan HPP & `reports/cogs` tersedia |
 | Manufaktur | Rincian Alokasi Overhead Manufaktur | Pembebanan overhead pabrik ke tiap WO | BELUM |
 | Manufaktur | Jurnal Perintah Kerja | Ayat jurnal siklus produksi | SEBAGIAN — jurnal produksi ada di buku besar |
-| Manufaktur | Ringkasan Produksi | Rekap kuantitas/nilai produksi (laporan tambahan produk referensi) | ADA — `reports/production-summary` (CSV) |
+| Manufaktur | Ringkasan Produksi | ADA | ADA — `reports/production-summary` (CSV) |
 
 ### 2.11 Pajak
 
 | Kategori | Nama laporan | Isi/kegunaan | Status |
 |---|---|---|---|
-| Pajak | Daftar PPN/PPnBM Keluaran | Pajak keluaran atas penjualan kena pajak | SEBAGIAN — `reports/vat-return` per bulan memuat faktur keluaran & masukan |
-| Pajak | Daftar PPN/PPnBM Masukan | Pajak masukan atas pembelian | SEBAGIAN — idem |
-| Pajak | Rekonsiliasi PPN Lebih/Kurang Bayar | Selisih keluaran dikurangi masukan | SEBAGIAN — rekap bulanan tersedia, baris rekonsiliasi belum terpisah |
-| Pajak | Faktur Penjualan SPT Masa PPN; Faktur Pembelian SPT Masa PPN | Daftar faktur pajak per lawan transaksi untuk SPT | SEBAGIAN — `reports/vat-return` (periode `YYYY-MM`) |
-| Pajak | Daftar Bukti Potong PPh Pembelian; Daftar Bukti Potong PPh Penjualan | Bukti potong PPh 23 yang dipotong/diterima | BELUM |
-| Pajak | SPT Masa PPN/PPnBM, Formulir 1721, 1721-A1, Formulir SPT PPh 21, Bukti Potong PPh 21, ePPh 2326/1771, SPT PPh 23, SPT PPh 15 | Keluaran formulir pelaporan pajak (kelompok "SPT" di pusat bantuan) | BELUM |
+| Pajak | Daftar PPN/PPnBM Keluaran | SEBAGIAN | ADA (F77) — `reports/spt-ppn-1111` (+CSV), `reports/spt-ppn-1111/induk.csv`, `reports/vat-return` (+`.csv`) |
+| Pajak | Daftar PPN/PPnBM Masukan | SEBAGIAN | ADA (F77) — `reports/spt-ppn-1111` (+CSV), `reports/vat-return` (+`.csv`) |
+| Pajak | Rekonsiliasi PPN Lebih/Kurang Bayar | Rekap bulanan tersedia, baris rekonsiliasi belum terpisah | ADA (F77) — `reports/spt-ppn-1111/:section.csv`, `reports/spt-ppn-1111/:section/coretax.csv`, `reports/vat-return` |
+| Pajak | Faktur Penjualan SPT Masa PPN; Faktur Pembelian SPT Masa PPN | `reports/vat-return` (periode `YYYY-MM`) | ADA (F77) — `reports/spt-ppn-1111` (+CSV), `reports/efaktur.csv`, `reports/efaktur.xml` |
+| Pajak | Daftar Bukti Potong PPh Pembelian; Daftar Bukti Potong PPh Penjualan | BELUM | ADA (F77) — `reports/pph23-bupot` (+`.csv`), `reports/pph-final-bupot`, `reports/pph-unifikasi-bupot` (+`.csv`) |
+| Pajak | SPT Masa PPN/PPnBM, Formulir 1721, 1721-A1, Formulir SPT PPh 21, Bukti | BELUM | ADA (F77) — `reports/spt-ppn-1111`, `reports/spt-1721` (+5 CSV), `reports/pph21-1721`, `reports/pph21-1721-a1`, `reports/form-1721-vi`, `reports/pph23-return`, `reports/pph-final-return`, `reports/pph-unifikasi`, `reports/epph-1771`, `reports/epph-2126`, `reports/epph-2326`, `reports/pph-body-return`, `reports/pph21-26-nonpegawai`, `reports/withholding-tax` |
 
 ### 2.12 Payroll / Gaji dan Karyawan
 
 | Kategori | Nama laporan | Isi/kegunaan | Status |
 |---|---|---|---|
-| Payroll | Rincian Gaji per Bulan | Gaji bruto, PPh 21, netto tiap karyawan per periode | SEBAGIAN — `reports/payroll-summary` dengan `period=YYYY-MM` |
-| Payroll | Rincian Gaji per Tahun | Akumulasi komponen gaji satu tahun | BELUM |
-| Payroll | Pajak Penghasilan Karyawan (PPh 21) | PPh 21 per karyawan untuk disetor | SEBAGIAN — total PPh 21 ada di ringkasan payroll |
-| Payroll | Porsi Gaji Karyawan; Gaji Karyawan per Tahun | Proporsi dan tren beban gaji | BELUM |
-| Payroll | Pinjaman Karyawan: Daftar Piutang Karyawan, Angsuran per Karyawan, Histori Peminjaman | Kasbon dan pelunasannya | BELUM |
+| Payroll / Gaji | Rincian Gaji per Bulan | SEBAGIAN | ADA (F77) — `reports/payroll-summary` dengan `period=YYYY-MM` |
+| Payroll / Gaji | Rincian Gaji per Tahun | BELUM | ADA (F77) — `reports/payroll-yearly` (+`.csv`) |
+| Payroll / Gaji | Pajak Penghasilan Karyawan (PPh 21) | SEBAGIAN | ADA (F77) — `reports/pph21-summary` (+`.csv`), `reports/pph21-1721`, `reports/pph21-spt` |
+| Payroll / Gaji | Porsi Gaji Karyawan; Gaji Karyawan per Tahun | BELUM | ADA (F77) — `reports/payroll-proportion` (+`.csv`), `reports/payroll-yearly` (+`.csv`) |
+| Payroll / Gaji | Pinjaman Karyawan: Daftar Piutang Karyawan, Angsuran per Karyawan, Hist | BELUM | ADA (F77) — `reports/employee-loans` + modul `employee-loans` |
 
 ### 2.13 Proyek
 
 | Kategori | Nama laporan | Isi/kegunaan | Status |
 |---|---|---|---|
-| Proyek Kontraktor (add-on) | Daftar Proyek; Daftar Anggaran (RAB); Histori Proyek | Master proyek, dokumen RAB, riwayat dokumen proyek | BELUM |
-| Proyek Kontraktor | Progres Proyek; Daftar Survei Proyek; Rincian Survei Proyek | Progres fisik vs rencana dan status tagihan | BELUM |
-| Proyek Kontraktor | Daftar dan Rincian Bahan Baku Terpakai | Bahan gudang yang dipakai proyek | BELUM |
-| Proyek Kontraktor | Anggaran & Realisasi Proyek; Proyeksi Keuntungan Proyek; Laba/Rugi Proyek Kontraktor | Realisasi biaya vs RAB, proyeksi margin, laba per proyek | BELUM |
-| Proyek Kontraktor | Jurnal Proyek Dalam Proses; Jurnal Proyek Kontraktor; Mutasi Bank per Proyek | Jurnal bertanda proyek dan arus kas per proyek | BELUM |
-| Pusat Laba & Biaya (add-on) | 10 laporan laba rugi per departemen dan per proyek | Laba rugi terpisah per segmen/departemen | BELUM — dimensi departemen/proyek belum ada |
+| Proyek | Daftar Proyek; Daftar Anggaran (RAB); Histori Proyek | BELUM | ADA (F77) — `contractor/projects` 5 route, `.../rab` 6 route, `reports/project-summary` |
+| Proyek | Progres Proyek; Daftar Survei Proyek; Rincian Survei Proyek | BELUM | SEBAGIAN (F77) — survei & monitoring ada (`contractor/surveys`, `.../monitoring`, `.../timeline`), laporan khusus belum |
+| Proyek | Daftar dan Rincian Bahan Baku Terpakai | BELUM | SEBAGIAN (F77) — `contractor/projects/:id/materials`, `.../materials-summary` (bukan `/reports`) |
+| Proyek | Anggaran & Realisasi Proyek; Proyeksi Keuntungan Proyek; Laba/Rugi Pro | BELUM | ADA (F77) — `reports/rab-vs-actual`, `reports/project-profit-loss`, `reports/project-summary` |
+| Proyek | Jurnal Proyek Dalam Proses; Jurnal Proyek Kontraktor; Mutasi Bank per  | BELUM | SEBAGIAN (F77) — `reports/balance-by-dimension`, `reports/profit-loss-by-dimension` |
+| Proyek | 10 laporan laba rugi per departemen dan per proyek | Dimensi departemen/proyek belum ada | ADA (F77) — `reports/profit-loss-by-dimension`, `reports/balance-by-dimension` |
 
 ### 2.14 Lainnya
 
 | Kategori | Nama laporan | Isi/kegunaan | Status |
 |---|---|---|---|
-| Gudang | Daftar Gudang; Kuantitas Barang per Gudang; Lembar Penghitungan Stok | Master gudang, stok per lokasi, lembar hitung fisik | SEBAGIAN — `reports/stock` bisa difilter gudang; lembar hitung belum |
-| Gudang | Mutasi per Barang; Mutasi per Gudang; Ringkasan Mutasi Gudang | Pergerakan stok masuk/keluar per barang/gudang | SEBAGIAN — dokumen mutasi ada, laporan ringkas belum |
-| Gudang | Pemindahan Barang: Ringkasan, Rincian, Barang Diterima Sebagian | Transfer antar gudang | BELUM — pemindahan antar gudang belum ada |
-| Gudang | Stok/Mutasi/Histori Nomor Seri atau Produksi; Sisa Umur per Nomor Produksi; Nomor Produksi Segera Kadaluarsa | Pelacakan IMEI/nomor seri/batch dan kadaluarsa | BELUM |
-| Tenaga Penjual | Faktur Belum Lunas per Penjual; Umur Piutang per Penjual; Rincian Umur Piutang per Penjual | Tunggakan dan aging per sales | BELUM — dimensi penjual pada faktur belum ada |
-| Tenaga Penjual | Penjualan Barang per Penjual; Faktur Penjualan per Penjual; Retur Penjualan per Penjual; Histori Transaksi per Penjual | Kinerja transaksi per sales | BELUM |
-| Tenaga Penjual | Daftar Komisi Penjual; Ringkasan/Rincian Komisi per Periode dan per Faktur | Skema dan perhitungan komisi | BELUM |
+| Lainnya | Daftar Gudang; Kuantitas Barang per Gudang; Lembar Penghitungan Stok | SEBAGIAN | ADA (F77) — `reports/stock-by-warehouse` (+`.csv`), `reports/stock` |
+| Lainnya | Mutasi per Barang; Mutasi per Gudang; Ringkasan Mutasi Gudang | Dokumen mutasi ada, laporan ringkas belum | ADA (F77) — `reports/stock-card` (+`.csv`) |
+| Lainnya | Pemindahan Barang: Ringkasan, Rincian, Barang Diterima Sebagian | Pemindahan antar gudang belum ada | SEBAGIAN (F77) — `POST/GET /item-transfers`, `POST /item-transfers/:id/void`; laporan khusus belum |
+| Lainnya | Stok/Mutasi/Histori Nomor Seri atau Produksi; Sisa Umur per Nomor Prod | BELUM | ADA (F77) — `reports/serial-numbers`, `reports/stock-expiring` |
+| Tenaga Penjual | Faktur Belum Lunas per Penjual; Umur Piutang per Penjual; Rincian Umur Piutang per Penjual | Tunggakan dan aging per sales | SEBAGIAN (F77) — master `salespersons` 4 route + kolom `salesperson_id` pada faktur (`0035_f29_sales_purchase_advanced.sql:31,39`, `0043_f37_sales_remaining.sql:35`); laporan per penjual belum |
+| Tenaga Penjual | Penjualan Barang per Penjual; Faktur Penjualan per Penjual; Retur Penjualan per Penjual; Histori Transaksi per Penjual | Kinerja transaksi tiap sales | SEBAGIAN (F77) — `salespersons` + `salesperson_id` pada faktur, `reports/sales-commission`; laporan rinci per penjual belum |
+| Lainnya | Daftar Komisi Penjual; Ringkasan/Rincian Komisi per Periode dan per Fa | BELUM | ADA (F77) — `reports/sales-commission` |
 | Tenaga Penjual | Check In per Karyawan | Kunjungan lapangan sales | BELUM |
 | Pekerjaan Pesanan | Daftar Pekerjaan Pesanan; Daftar Penyelesaian Pesanan; Daftar Penambahan Bahan Baku | Job costing perakitan/bundling: pekerjaan, penyelesaian, tambahan bahan | BELUM |
 | Pekerjaan Pesanan | Bahan dan Biaya Pekerjaan per Bulan; Rincian Penambahan Bahan Baku; Penyelesaian Barang/Biaya per Bulan; Rincian Barang/Akun Penyelesaian Pesanan; Histori dan Rincian Jurnal Pekerjaan Pesanan | Konsumsi material, output, alokasi biaya, jurnal job | BELUM |
 | Pemeriksaan | Selisih Saldo Akun Persediaan dengan Nilai Barang; Selisih Akun Pembelian Belum Tertagih; Perbedaan Persediaan Terkirim Pemindahan Barang | Rekonsiliasi internal atas selisih pencatatan persediaan/pembelian | BELUM |
-| Laporan lanjutan (dokumentasi pusat bantuan) | Laba Setelah Pajak; Selisih Penjualan vs Laba Rugi; Grafik Harta Bersih; Total Transaksi Penjualan; Sisa Kuantitas DO; Pesanan Belum Proses; Rincian Piutang; KTS-0; Umur Piutang per Penjual; Format Tanggal DD/MM/YYYY; Simpan Format Laporan; Nomor Urut baris | Umumnya dibuat lewat Modifikasi Laporan (kolom skrip/filter) di atas laporan dasar, bukan laporan bawaan terpisah | BELUM — fitur modifikasi laporan, kolom skrip, dan simpan format belum ada |
+| Lainnya | Laba Setelah Pajak; Selisih Penjualan vs Laba Rugi; Grafik Harta Bersi | Fitur modifikasi laporan, kolom skrip, dan simpan format belum ada | ADA (F77) — `reports/profit-after-tax`, `reports/sales-vs-profit`, `reports/net-worth-chart`; modifikasi kolom/kolom skrip/simpan format tetap BELUM |
 | Laporan tambahan di replica | Laporan arus kas rinci per bank; laporan HPP lengkap; laba kotor per barang; aset per lokasi; ringkasan produksi; stok minimum; budget variance | Tidak selalu ada sebagai laporan terpisah di produk referensi, tetapi relevan secara fungsional | ADA — masing-masing punya endpoint dan (kecuali sebagian) CSV |
 
 ### 2.15 Ringkasan status
 
-- **ADA** (laporan inti keuangan): laba rugi, neraca, neraca percobaan, buku besar, arus kas langsung & tak langsung, umur piutang, umur utang, penjualan per pelanggan, HPP, laba kotor per barang, HPP produksi, ringkasan produksi, aset per lokasi, laporan PPN bulanan, ringkasan payroll, budget variance, stok/stok minimum, ekspor CSV 13 laporan.
-- **SEBAGIAN**: laporan berbasis dimensi (per barang, per gudang, per akun bank), laporan pajak PPN, payroll bulanan, laporan jurnal/retur/pesanan yang baru tersedia sebagai dokumen transaksi, rekonsiliasi bank, amortisasi/penyusutan historis per aset.
-- **BELUM**: multi periode/perbandingan/anggaran, grafik, rasio & proyeksi, laporan per cabang/departemen/proyek/penjual, buku besar pembantu piutang/utang, semua laporan PPh/SPT, pinjaman karyawan, laporan retur/DP/komisi/target, laporan gudang lanjutan (transfer, nomor seri, kadaluarsa), pekerjaan pesanan, pusat laba & biaya, proyek kontraktor, laporan pemeriksaan, serta fitur modifikasi laporan (kolom skrip, filter, simpan format, format tanggal).
+- **ADA** (laporan inti keuangan + F74–F76): laba rugi, neraca, neraca percobaan, buku besar, arus kas langsung & tak langsung, umur piutang, umur utang, penjualan per pelanggan, HPP, laba kotor per barang, HPP produksi, ringkasan produksi, aset per lokasi, laporan PPN bulanan, ringkasan payroll, budget variance, stok/stok minimum; ditambah multi periode/anggaran/skontro, proyeksi & rasio keuangan, laba ditahan, perubahan ekuitas, rekonsiliasi bank, rekening koran, giro mundur, kartu stok, nilai & umur persediaan, ketersediaan stok, aset tetap pajak, laporan SPT/PPH 21/23/final/unifikasi/1771/2326, pinjaman karyawan, retur/DP/target/komisi penjualan, proyek kontraktor, nomor seri, barang kadaluarsa; 171 route `/reports/*`, sebagian besar punya varian `.csv`, plus `reports/export`.
+- **SEBAGIAN**: rincian laporan yang hanya tersedia lewat dokumen transaksi (rincian pesanan/faktur/pengiriman, rincian pembelian per barang), penyesuaian stok, rekap manufaktur per komponen, transfer antar gudang, kategori aset pajak/reklasifikasi, dan laporan per penjual yang belum lengkap. Seluruh status per baris ada di tabel §2.
+- **BELUM**: modifikasi laporan (kolom, urutan, filter nilai, kolom skrip), simpan format laporan tetap, lembar penghitungan stok fisik, rekonsiliasi manual lintas modul lain, serta laporan pusat laba/biaya dan pemeriksaan lanjutan yang tidak ada di replica. Detail per laporan sudah ditandai di tabel.
 
 ## 3. Pola filter, tampilan, dan keluaran yang perlu ditiru
 
@@ -249,7 +250,7 @@ Status di `accurate-replica` dinilai dari endpoint yang ada di `src/ledger/repor
 - Dimensi: cabang hampir di semua laporan; gudang pada laporan persediaan/pengiriman; kategori barang; pelanggan/pemasok; penjual; departemen/proyek pada add-on pusat laba biaya dan proyek.
 - Tampilan: tabel dengan subtotal per kelompok, total di kaki; laporan tertentu berupa grafik (batang/garis) atau tabel berpasangan (realisasi vs pembanding).
 - Penyesuaian: modifikasi kolom, filter nilai, kolom ekspresi (skrip), simpan sebagai format laporan, nomor urut baris, format tanggal lokal.
-- Unduhan: CSV tersurat untuk empat laporan (rincian buku besar, keseluruhan jurnal, rincian jurnal akun, rincian nilai persediaan); di replica, ekspor CSV sudah mencakup 13 laporan inti lewat satu endpoint `GET /api/v1/reports/export?report=...`.
+- Unduhan: CSV tersurat untuk empat laporan (rincian buku besar, keseluruhan jurnal, rincian jurnal akun, rincian nilai persediaan); di replica, ekspor CSV tersedia untuk sebagian besar route `/reports/*` (cek `docs/audit/runtime-routes.txt`) plus endpoint lama `GET /api/v1/reports/export?report=...`.
 
 ## 4. Daftar sumber yang diakses
 

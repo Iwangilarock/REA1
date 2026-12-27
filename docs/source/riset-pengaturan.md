@@ -561,43 +561,45 @@ Dump `vendor-kat.txt` adalah halaman "Page Not Found", jadi tidak ada uraian fit
 
 ## Tabel ringkasan status
 
+## Tabel ringkasan status
+
 | No | Fitur | Status | Bukti di kode (`src/ledger`, `db/migrations`, `docs/FITUR-ACCURATE.md`) | Catatan |
 |---|---|---|---|---|
-| 1 | Preferensi — umum (`company_settings`) | SEBAGIAN | `0010_settings.sql`; `GET/PUT settings` | alamat, telepon, email, npwp, tahun buku, tax_enabled, tax_rate, footer |
-| 1.1 | Tab Fitur (Perusahaan/Penjualan/Pembelian/Persediaan) | BELUM | — | tidak ada tabel toggle fitur |
-| 1.2 | Preferensi Penjualan (nilai retur, termasuk pajak) | BELUM | — | retur penjualan ada, prefs belum |
-| 1.3 | Preferensi Pembelian (akun selisih, update stok) | BELUM | — | cek `purchasing.service.ts` |
-| 1.4 | Preferensi Akun (akun default) | BELUM | — | service pakai `accountByCode` hardcoded |
-| 1.5 | Preferensi Pajak (NPWP, PKP, DPP 11/12) | SEBAGIAN | `company_settings.npwp`, `tax_enabled`, `tax_rate` | DPP 11/12, KLU, NITKU belum |
-| 1.6 | Preferensi Persetujuan (toggle) | BELUM | — | — |
-| 1.7 | Preferensi Lain-lain (format, umur, komisi, email) | BELUM | — | cek `reports.service.ts` |
-| 1.8 | Atribut Tambahan | BELUM | — | — |
-| 2 | Akses Grup + batas anggaran operator | SEBAGIAN | `memberships.role` OWNER/ADMIN/VIEWER; `budgets` (F?) | tanpa grup, jam akses, limit anggaran per operator |
-| 3 | Approval / Penyetuju transaksi | BELUM | — | — |
-| 4 | Pengguna | SEBAGIAN | `users`, `memberships`, `sessions`, `src/auth` | undangan email/HP & operator+cabang belum |
-| 5 | Penomoran otomatis/fleksibel | SEBAGIAN | `nextNumber()` di `src/ledger.ts` | `PREFIX-000000`, per prefix/company, tanpa komponen/reset/counter per periode |
-| 6 | Desain Cetakan | BELUM | — | — |
-| 7 | Cabang | BELUM | — | — |
-| 8 | Departemen & Proyek | BELUM | — | — |
-| 9 | Pajak — master, tipe, PPh 23 | SEBAGIAN | `0011_tax.sql` `taxes` (PPN_OUT/PPN_IN/PPH21/PPH23), `tax_invoices`, `tax_invoice_serials`; `taxes`, `tax-invoices`, `reports/vat-return` | akun per arah & tipe pajak lain belum |
+| 1 | Preferensi — umum (`company_settings`) | ADA | `0010_settings.sql`; `GET/PUT settings`; `module-preferences` 17 modul (`0066_f64_module_preferences.sql`) | alamat, telepon, email, npwp, tahun buku, tax_enabled, tax_rate, footer |
+| 1.1 | Tab Fitur (Perusahaan/Penjualan/Pembelian/Persediaan) | SEBAGIAN | `module_preferences` modul `general`/`sales`/`purchase`/`inventory` (`src/ledger/module-preferences.service.ts`) | toggle fitur per modul belum ada |
+| 1.2 | Preferensi Penjualan (nilai retur, termasuk pajak) | SEBAGIAN | `module_preferences.sales`: `defaultSalesAccount`, `salesInvoiceMemo`, `salesOrderMemo`, `deliveryMemo`, `defaultPaymentTermDays` | nilai retur & toggle pajak default belum |
+| 1.3 | Preferensi Pembelian (akun selisih, update stok) | SEBAGIAN | `module_preferences.purchase`: `defaultPurchaseAccount`, `purchaseInvoiceMemo`, `purchaseOrderMemo`, `receiptMemo`, `defaultPaymentTermDays` | toggle update harga/qty penerimaan & akun selisih belum |
+| 1.4 | Preferensi Akun (akun default) | ADA | `MODULE_SPECS` 17 modul: `bank`, `accounting`, `manufacturing`, `projects`, `fixed-assets`, `shipping`, `expense`, `inventory`, dll. | sisa akun hardcoded `accountByCode` di payroll/tax |
+| 1.5 | Preferensi Pajak (NPWP, PKP, DPP 11/12) | SEBAGIAN | `company_settings.npwp`, `tax_enabled`, `tax_rate`, `default_pph21_rate`, `default_pph26_rate`; `module_preferences.tax` | PKP, pengukuhan, KLU, NITKU, alamat pajak, DPP 11/12 belum |
+| 1.6 | Preferensi Persetujuan (toggle) | SEBAGIAN | `module_preferences.approval` (`requireApproval`, `allowOverBudget`, `emailNotification`); `approval_settings` | toggle per jenis transaksi via `entity_types` (lihat baris 3) |
+| 1.7 | Preferensi Lain-lain (format, umur, komisi, email) | SEBAGIAN | `company_settings.date_format`; `module_preferences.general`/`reports`/`email` | umur piutang/persediaan default & dasar komisi belum |
+| 1.8 | Atribut Tambahan | BELUM | — | tidak ada tabel custom field (170 tabel skema runtime) |
+| 2 | Akses Grup + batas anggaran operator | ADA | `access_groups`, `group_permissions`, `user_groups`, `user_branches` (`0020_dimensions_groups.sql`); 18 permission `PERMISSIONS` di `src/ledger/access.service.ts`; 6 route `access-groups` | kolom `allow_over_budget` ada; penegakan & batas jam akses perlu dicek |
+| 3 | Approval / Penyetuju transaksi | ADA | `approval_settings`/`approval_requests`; entity types `journal`, `sales_order`, `sales_invoice`, `purchase_order`, `purchase_invoice` (`approval.service.ts:11-18`); 7 route; test `test/approval-template.test.ts` | — |
+| 4 | Pengguna | ADA | `users`, `memberships`, `companies`, `/auth/*` (termasuk `2fa/setup|enable|disable`), `user_2fa`, `src/auth/totp.ts` | undangan email/HP belum |
+| 5 | Penomoran otomatis/fleksibel | ADA | `numbering_formats` + `numbering_counters` (`0019_recurring_numbering.sql`); `src/ledger/numbering.service.ts`; 5 route `numbering-formats` | — |
+| 6 | Desain Cetakan | ADA | `print_templates` (`0034_f28_print_delivery.sql`); `print-template.service.ts`; 5 route `print-templates`; `GET print/:docType/:id` | editor layout visual belum |
+| 7 | Cabang | ADA | `branches` + `journal_lines.branch_id` + `user_branches` (`0020_dimensions_groups.sql`); 4 route | — |
+| 8 | Departemen & Proyek | ADA | `departments`, `projects`, `journal_lines.department_id`/`project_id` (`0020_dimensions_groups.sql`); 4 route masing-masing; laporan dimensi | — |
+| 9 | Pajak — master, tipe, PPh 23 | SEBAGIAN | `taxes` 9 jenis (`0051_f46_tax_master_1721.sql:17-18`), `tax_invoices`, `tax_invoice_serials`, `tax_payments`, `pph23-withholdings`, `pph-final-withholdings`, `reports/vat-return`, `reports/spt-ppn-1111`, `reports/pph-unifikasi` | akun penjualan/pembelian terpisah per master pajak belum |
 | 10 | Syarat Pembayaran | ADA | `0014_misc.sql` `payment_terms`; `POST/GET/PATCH payment-terms`; `resolveDueDate()` `terms.ts` | hanya `days` (tanpa cicilan); F14 |
-| 11 | Pengiriman | BELUM | — | `deliveries` = dokumen DO, bukan master |
-| 12 | FOB | BELUM | — | — |
-| 13 | Karyawan | SEBAGIAN | `employees` (`name`, `npwp`, `position`, `ptkp_status`, `base_salary`, `allowance`) | alamat, KTP, salesman, rekening, mulai PPh belum |
-| 14 | Gaji/Tunjangan (master) | BELUM | — | — |
-| 14 | Pencatatan Gaji + PPh 21 | SEBAGIAN | `payrolls`; `POST/GET payrolls`, `POST payrolls/:id/void`, `reports/payroll-summary`; jurnal otomatis | PPh 21 flat `pph21Rate%`, bukan TER/PTKP |
-| 15 | Transaksi Berulang (per periode + massal) | BELUM | — | — |
-| 16 | Proses Akhir Bulan | SEBAGIAN | `period_closings` + jurnal `CLOSE` (F17); `depreciation-runs` (F7); `fx_revaluations` | belum satu proses terpadu; selisih produksi & cegah stok minus belum |
-| 17 | Pencatatan Beban (akrual) | BELUM | — | — |
-| 18 | Kategori Pelanggan | BELUM | — | — |
-| 18 | Kategori Penjualan | BELUM | — | — |
-| 18 | Kategori Barang | BELUM | — | `items` tanpa `category_id` |
-| 19 | Merek Barang | BELUM | — | `items` tanpa `brand_id` |
-| 20 | Kategori Pemasok | BELUM | — | sumber dump 404; status dari struktur kode |
+| 11 | Pengiriman | ADA | `delivery_terms` (`0034_f28_print_delivery.sql`); `print.controller.ts:29-47`; `module_preferences.shipping` | — |
+| 12 | FOB | ADA | kolom `fob` + `FOB_OPTIONS` di `module-preferences.service.ts` | — |
+| 13 | Karyawan | ADA | `employees` 24 kolom (npwp, position, ptkp_status, base_salary, allowance, taxable, pph_start_date, prior_gross, prior_pph21, pension_contribution, bpjs_health, address, id_number, employment_status, is_salesperson, login_enabled, bank_*) | — |
+| 14 | Gaji/Tunjangan (master) | ADA | `salary_components`; 4 route `salary-components` (`tax.controller.ts:587-623`) | — |
+| 14 | Pencatatan Gaji + PPh 21 | ADA | `payrolls` (4 route + `pay`, `slip`); `src/ledger/pph21.ts` (`PTKP`, `PTKP_STATUSES`, `TER_TABLE_A/B/C`, `pph21Annual`); test `test/f67-payroll-complete.test.ts` | — |
+| 15 | Transaksi Berulang (per periode + massal) | ADA | `recurring_transactions` + `recurring_runs` (`0019_recurring_numbering.sql`); 7 route; test `test/recurring-numbering.test.ts` | — |
+| 16 | Proses Akhir Bulan | ADA | `GET month-end/preview`, `POST month-end/process`, `src/ledger/month-end.service.ts` (`previewMonthEnd`, `processMonthEnd`) | — |
+| 17 | Pencatatan Beban (akrual) | ADA | `expense_accruals` (`0017_master_accruals.sql`), `accrual_schedules` (`accrual-schedule.service.ts`); 5 route `accruals`, 4 route `accrual-schedules` | — |
+| 18 | Kategori Pelanggan | ADA | `master_categories` kind `CUSTOMER` + `contacts.category_id` (`0017_master_accruals.sql`) | — |
+| 18 | Kategori Penjualan | ADA | `sales_categories` (`0043_f37_sales_remaining.sql`), `sales_invoices.sales_category_id`, `price_adjustments` (`0071_f70_price_adjustments.sql`) | — |
+| 18 | Kategori Barang | ADA | `master_categories` kind `ITEM` + `items.category_id` (`0017_master_accruals.sql`) | — |
+| 19 | Merek Barang | ADA | `brands` (`0041_f35_units_brands_prefs.sql`), `items.brand`, 4 route `brands`/`units` | — |
+| 20 | Kategori Pemasok | ADA | `master_categories` kind `SUPPLIER` + `contacts.category_id` (`0017_master_accruals.sql`) | sumber dump 404; status dari struktur kode |
 
 ### Hitungan
 
-- **ADA**: 1 — Syarat Pembayaran.
-- **SEBAGIAN**: 9 — Preferensi umum, Preferensi Pajak, Akses Grup, Pengguna, Penomoran, Pajak, Karyawan, Pencatatan Gaji/PPh 21, Proses Akhir Bulan.
-- **BELUM**: 17 baris sisanya.
-- **Prioritas**: (1) preferensi akun default + toggle fitur, karena akun masih hardcoded; (2) approval + akses grup per menu; (3) penomoran fleksibel; (4) master Cabang/Departemen/Proyek, Kategori, Merek; (5) proses akhir bulan terpadu; (6) Pencatatan Beban, Transaksi Berulang, master Gaji/Tunjangan, PPh 21 TER.
+- **ADA**: 23 — Preferensi — umum (`company_settings`), Preferensi Akun (akun default), Akses Grup + batas anggaran operator, Approval / Penyetuju transaksi, Pengguna, Penomoran otomatis/fleksibel, Desain Cetakan, Cabang, Departemen & Proyek, Syarat Pembayaran, Pengiriman, FOB, Karyawan, Gaji/Tunjangan (master), Pencatatan Gaji + PPh 21, Transaksi Berulang (per periode + massal), Proses Akhir Bulan, Pencatatan Beban (akrual), Kategori Pelanggan, Kategori Penjualan, Kategori Barang, Merek Barang, Kategori Pemasok.
+- **SEBAGIAN**: 7 — Tab Fitur (Perusahaan/Penjualan/Pembelian/Persediaan), Preferensi Penjualan (nilai retur, termasuk pajak), Preferensi Pembelian (akun selisih, update stok), Preferensi Pajak (NPWP, PKP, DPP 11/12), Preferensi Persetujuan (toggle), Preferensi Lain-lain (format, umur, komisi, email), Pajak — master, tipe, PPh 23.
+- **BELUM**: 1 — Atribut Tambahan.
+- **Prioritas tersisa**: Atribut Tambahan, kelengkapan data pajak perusahaan (PKP/KLU/NITKU/DPP 11-12), penegakan `allow_over_budget`, batas jam akses, editor layout cetakan.

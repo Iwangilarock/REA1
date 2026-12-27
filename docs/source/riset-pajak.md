@@ -1,5 +1,7 @@
 # Riset: SmartLink Tax & Fitur Pajak Accurate Online
 
+> **Sinkronisasi 2026-12-27 (F77):** tabel ringkasan §3 telah diperbarui terhadap kode aktual (706 route runtime, 170 tabel, 85 file test). Bukti lengkap: `docs/AUDIT-CAKUPAN-ACCURATE.md`.
+
 Dokumen riset fungsional untuk proyek **accurate-replica**. Isinya deskripsi alur kerja dan aturan pajak
 sebagaimana terlihat di help center Accurate Online, ditulis ulang dengan kata-kata sendiri.
 Tidak ada aset, teks, logo, tangkapan layar, atau kode Accurate yang disalin.
@@ -529,19 +531,21 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
 
 | Fitur | FITUR-ACCURATE.md lama | Keadaan kode |
 |---|---|---|
-| Master Pajak (4 jenis: PPN_OUT, PPN_IN, PPH21, PPH23) | BELUM | **SEBAGIAN** — CRUD + auto-seed + UI; belum akun penjualan/pembelian terpisah |
-| Data pajak perusahaan / Preferensi | BELUM (settings: npwp, tax_enabled, tax_rate) | **SEBAGIAN** — hanya npwp, tax_enabled, tax_rate; tanpa KLU/NITKU/DPP 11-12 |
-| PPN 12% / DPP 11/12 | BELUM | **BELUM** — tarif PPN bebas di settings tapi PPN faktur diisi manual |
-| Pajak faktur penjualan/pembelian | BELUM | **SEBAGIAN** — `taxAmount` manual, jurnal PPN 2110/1150, sisa piutang/utang ikut PPN |
-| Pajak uang muka & PPh 23 potong | BELUM | **BELUM** (DP ada `tax_amount`, tanpa PPh 23) |
-| Retur + PPN | BELUM | **SEBAGIAN** — retur penjualan/pembelian ada, `taxAmount`, jurnal balik PPN |
-| Faktur pajak keluaran/masukan (NSFP) | BELUM | **SEBAGIAN** — `tax_invoice_serials`, `tax_invoices` OUT/IN, void; nomor `PREFIX-YYYY-NNNNNNNN`; tanpa format Coretax/Legacy |
-| e-Faktur CTAS / Legacy | BELUM | **BELUM** |
-| Email Faktur Pajak | BELUM | **BELUM** |
-| SPT Masa PPN + ekspor CSV/XML | BELUM | **SEBAGIAN** — `reports/vat-return`, tanpa ekspor CSV/XML, tanpa PPNBM |
-| Rekonsiliasi PPN lebih/kurang bayar | BELUM | **SEBAGIAN** — `payable = output − input` dari faktur pajak, bukan dari GL |
-| Pencatatan gaji + PPh 21 | BELUM | **SEBAGIAN** — karyawan + payroll, tarif % sederhana, tanpa TER/PTKP SB |
-| SPT PPh 21 / 1721 / 1721-A1 / 1721-VI / bukti potong / e-PPh 2126 | BELUM | **BELUM** |
+| Master Pajak (9 jenis: PPN_OUT, PPN_IN, PPH21, PPH23, PPH_FINAL, PPH_15, PPH_22, PPH_24, PPH_4_2) | BELUM | **SEBAGIAN** — CRUD + auto-seed + UI; 9 jenis (`0051_f46_tax_master_1721.sql:17-18`); belum akun penjualan/pembelian terpisah |
+| Data pajak perusahaan / Preferensi | BELUM (settings: npwp, tax_enabled, tax_rate) | **SEBAGIAN** — `company_settings` (`npwp`, `tax_enabled`, `tax_rate`, `default_pph21_rate`, `default_pph26_rate`) + `module_preferences.tax` (`taxEnabled`, `taxRate`, `defaultPph23Rate`, `defaultPph26Rate`, `defaultTransactionCode`); tanpa PKP/KLU/NITKU/DPP 11-12 |
+| PPN 12% / DPP 11/12 | BELUM | **SEBAGIAN** — tarif PPN di settings/module preferences; belum ada faktor DPP 11/12 otomatis |
+| Pajak faktur penjualan/pembelian | BELUM | **ADA** — `taxAmount` tingkat header faktur penjualan & pembelian, jurnal PPN `2110`/`1150`, impor PPN `purchase-import-vats` (3 route) |
+| Pajak uang muka & PPh 23 potong | BELUM | **ADA (SEBAGIAN)** — DP penjualan/pembelian 14 route (`down-payments.service.ts`); pemotongan PPh 23 via `pph23-withholdings` (4 route), PPh Final via `pph-final-withholdings` (4 route) |
+| Retur + PPN | BELUM | **ADA** — retur penjualan/pembelian dengan PPN, jurnal balik PPN |
+| Faktur pajak keluaran/masukan (NSFP) | BELUM | **ADA** — `tax-invoice-serials` (2 route), `tax-invoices` (4 route: list, create, email, void); nomor `PREFIX-YYYY-NNNNNNNN`; kolom `transaction_code`, `ppnbm`, `creditable`, `emailed_at` |
+| e-Faktur CTAS / Legacy | BELUM | **ADA (SEBAGIAN)** — `coretax-xml` 6 route (preview, generate, import, download, uploaded) + `djp` 4 route (`0067_f65_djp_uploads.sql`); ekspor CTAS/Legacy CSV ada di `src/ledger/tax.service.ts:362-469` |
+| Email Faktur Pajak | BELUM | **ADA** — `POST /tax-invoices/:id/email`, kolom `emailed_at`, `emailed_to` |
+| SPT Masa PPN + ekspor CSV/XML | BELUM | **ADA** — `reports/spt-ppn-1111` (+ `induk.csv`, `:section.csv`, `:section/coretax.csv`), `reports/vat-return` (+`.csv`) |
+| Rekonsiliasi PPN lebih/kurang bayar | BELUM | **ADA** — `reports/vat-return` (+`.csv`), `reports/spt-ppn-1111`, `tax-payments` (4 route) |
+| Pencatatan gaji + PPh 21 | BELUM | **ADA** — `payrolls`, `employees` 24 kolom, `src/ledger/pph21.ts` (`PTKP`, `PTKP_STATUSES`, `TER_TABLE_A/B/C`, `pph21Annual`, `pph21Ter`), test `test/f67-payroll-complete.test.ts` |
+| SPT PPh 21 / 1721 / 1721-A1 / 1721-VI / bukti potong / e-PPh 2126 | BELUM | **ADA** — `reports/spt-1721` (+ 5 CSV), `reports/form-1721-vi`, `reports/pph21-1721`, `reports/pph21-1721-a1`, `reports/pph21-spt`, `reports/pph21-summary`, `reports/epph-2326` (+`.csv`) |
+| SPT PPh 23 / 15 / ePPh 2326 / 1771 | BELUM | **ADA (SEBAGIAN)** — `reports/pph23-return`, `reports/pph23-bupot`, `reports/pph-final-return`, `reports/pph-final-bupot`, `reports/pph-unifikasi`, `reports/pph-unifikasi-bupot`, `reports/epph-1771` (+`.csv`), `reports/epph-2326`; PPh 15 belum ada route pemotongan tersendiri |
+| PPh Final UMKM 0,5%, PPh 22, PPh 26, PPh 4(2) | BELUM | **SEBAGIAN** — master pajak 9 jenis termasuk `PPH_FINAL`, `PPH_22`, `PPH_24`, `PPH_4_2`; pemotongan `pph-final-withholdings` (`PPH_FINAL`); PPh 22 impor via `purchase-import-vats`; belum kalkulator UMKM 0,5% dan pemotongan PPh 15/22/26 otomatis |
 | SPT PPh 23 / 15 / ePPh 2326 / 1771 | BELUM | **SEBAGIAN** — PPh 23 ADA (F55: ekspor CSV ePPh 2326 PPh 23/26 + ePPh 1771 Lampiran III PPh 23, `src/ledger/epph.service.ts`); PPh 15 belum |
 | PPh Final UMKM 0,5%, PPh 22, PPh 26, PPh 4(2) | BELUM | **BELUM** |
 
@@ -606,3 +610,4 @@ URL yang dicoba tetapi gagal: `https://help.accurate.id/product/accurate-online/
 (404). Sumber pendukung penomoran pajak (hanya lewat hasil pencarian, bukan pembacaan penuh):
 `account.co.id/pengaturan-penomoran-pajak-accurate-online/`, `tutorial.szetoaccurate.com`, `triwibowo.id`,
 `trainingaccurate.com`, `pembukuanku.id`, `penjualanonline.id/penomoran-faktur-pajak/`.
+

@@ -431,3 +431,9 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - Catatan implementasi: penyesuaian stok (`POST /item-adjustments`) menerima `qty` sebagai target absolut, bukan delta (`createItemAdjustment`: akun 1300 vs 5990, movement `ADJUSTMENT`); test seed mengikuti semantik itu (target 100 lalu target 150 → tambah 50 @60.000).
   - UI `public/index.html` tab Laporan, seksi "Laporan Kas/Bank & Persediaan (F76)": filter `f76Bank`, `f76Item`, `f76Warehouse`, `f76AsOf`, `f76Days`, `f76Status`, `f76Bucket`, `f76Kind`; tombol `data-adv`/`data-advcsv` tiap laporan; `F76_ADV`, `f76Query(name)`, `loadF76Lists()` (memuat bank/barang/gudang), `advQuery(name)` → F76/F75/F74; pemetaan khusus `bank-reconciliation` (akun + totals) dan `inventory-aging` (bucket ke kolom).
   - Test `test/f76-cash-inventory-reports.test.ts`: boot `AppModule` + `DomainErrorFilter`, helper `call(path, ...)`; cover seluruh 14 pasangan laporan + CSV.
+
+- **F77**: Sinkronisasi riset + audit cakupan Accurate (dokumen saja; tidak ada perubahan `src/`/`test/`):
+  - Bukti runtime: 706 route `/api/v1` (`docs/audit/runtime-routes.txt`), 170 tabel / 1.840 kolom (`docs/audit/schema-inventory.txt`), 72 migrasi, 41 controller, 135 file test, 110 file `src/ledger/`.
+  - Audit baru `docs/AUDIT-CAKUPAN-ACCURATE.md` (203 baris): 13 seksi (pengaturan, master, pajak, laporan, integrasi, kontraktor, user & akses, UI, dll.) + daftar celah BELUM/SEBAGIAN.
+  - `docs/source/riset-pengaturan.md`, `riset-pajak.md`, `riset-integrasi.md`, `riset-kontraktor.md`, `riset-laporan.md`, `menu-tree.md`, `api-catalog.md`: catatan sinkronisasi 2026-12-27 (F77) + status per baris/tabel diperbarui terhadap kode aktual (mis. 9 jenis pajak di `0051_f46_tax_master_1721.sql:17-18`, 171 route `/reports/*`, 21 route SmartLink, modul kontraktor F23/F26, 18 permission).
+  - Baseline: `npx tsc -p tsconfig.json --noEmit` exit 0; `npx vitest run` 85 file / 755 tes passed.

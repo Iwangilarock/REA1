@@ -1,6 +1,8 @@
 # Menu & modul Accurate Online (referensi internal riset)
 
 > Sumber: `init.do` data usaha 'Manufaktur Demo'. Nama modul = fakta fungsional; jangan pakai aset/teks/logo/branding Accurate di produk.
+> **Sinkronisasi 2026-12-27 (F77):** status fitur per modul ada di `docs/AUDIT-CAKUPAN-ACCURATE.md` (706 route runtime, 170 tabel); dokumen ini hanya daftar menu referensi.
+
 
 ## Pengaturan (setting)
 - `accurate__company__preferences` — Preferensi [SETTING]

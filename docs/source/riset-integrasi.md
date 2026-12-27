@@ -1,5 +1,7 @@
 # Riset Integrasi & Fitur Lanjutan Accurate Online
 
+> **Sinkronisasi 2026-12-27 (F77):** tabel ringkasan §19 telah diperbarui terhadap kode aktual (706 route runtime, 170 tabel, 85 file test). Bukti lengkap: `docs/AUDIT-CAKUPAN-ACCURATE.md`.
+
 Dokumen riset untuk proyek `accurate-replica`. Semua deskripsi ditulis ulang dengan kata-kata
 sendiri; tidak ada aset, teks, logo, atau kode Accurate yang disalin. Tanda "Status" merujuk
 kondisi repo pada saat dokumen ini dibuat (migrasi `db/migrations/0001`–`0016`, `src/ledger/*`,
@@ -412,8 +414,8 @@ pelanggan, pemasok, dan karyawan.
 **Aturan.** Kontak tidak menyimpan data sendiri; ia tampilan gabungan. Kolom tampilan diatur di
 Pengaturan.
 
-**Status di accurate-replica.** Belum ada. Master pelanggan/pemasok ada, tetapi tidak ada endpoint
-gabungan atau pengaturan kolom.
+**Status di accurate-replica.** **ADA (SEBAGIAN)** (diperbarui F77) — endpoint `contacts` (4 route) ada;
+pengaturan kolom tampilan belum ada.
 
 ---
 
@@ -421,24 +423,24 @@ gabungan atau pengaturan kolom.
 
 | Fitur | Status | Catatan |
 |---|---|---|
-| SmartLink e-Commerce | Belum | Hanya payout ledger F8 |
-| Marketplace payout | Parsial | `marketplace.service.ts` |
-| SmartLink e-Banking | Belum | Perlu feed/statement |
-| Rekening koran/impor mutasi | Belum | — |
-| Rekonsiliasi bank | Parsial | `bank_reconciliations`, manual |
-| SmartLink VA | Belum | Perlu intake pembayaran |
-| SmartLink e-Payment | Belum | Perlu webhook |
-| Accurate Store/add-on | Belum | — |
-| API publik (OAuth, scope, limit) | Belum | Auth internal saja |
-| Faktur Proforma | Belum | `quotations` bisa dipakai |
-| PSAK 118 | Belum | Perlu kategori keuangan |
-| Multi-user/hak akses | Parsial | Peran OWNER/ADMIN/VIEWER |
-| Mobile | Belum | — |
-| 2FA | Belum | — |
-| Log aktivitas | Parsial | `audit_log` ada, UI belum |
-| Transaksi favorit | Belum | — |
-| Kalender | Belum | — |
-| Kontak | Belum | — |
+| SmartLink e-Commerce | ADA | `smartlink/ecommerce/*` (orders, stock, stock/sync, connectors, authorize-url, refresh, disconnect, oauth/callback), `integrations/ecommerce/*`, tabel `ecommerce_orders` |
+| Marketplace payout | ADA | `marketplace-payouts` 3 route (`POST`, `GET`, `:id/void`), `src/ledger/marketplace.service.ts` |
+| SmartLink e-Banking | ADA | `POST smartlink/ebanking/sync`, `integrations/ebanking/import`, `GET integrations/ebanking/statements`, `POST .../statements/:id/match` |
+| Rekening koran/impor mutasi | ADA | `bank_statement_lines`, `integrations/ebanking/import`, `reports/bank-statement` (+`.csv`) |
+| Rekonsiliasi bank | ADA | `bank-reconciliations` 2 route, `reports/bank-reconciliation` (+`.csv`) |
+| SmartLink VA | ADA | `POST/GET integrations/va/bills`, `POST integrations/va/notify`, tabel `va_bills` |
+| SmartLink e-Payment | ADA | `POST/GET integrations/epayment/links`, `GET .../:token`, `POST .../:id/pay`, `GET epayment/public/:token`, tabel `epayment_links` |
+| Accurate Store/add-on | SEBAGIAN | `addons` 3 route (`GET addons`, `GET addons/store`, `PUT addons/:code`), `src/ledger/addons.ts` (8 add-on bawaan), `0025_addon_gating.sql` |
+| API publik (OAuth, scope, limit) | SEBAGIAN | `api-tokens` 3 route (`POST`, `GET`, `DELETE`), tabel `api_tokens` (`scopes`, `last_used_at`), auth token `src/auth/auth.service.ts:154-162`; OAuth & rate limit belum |
+| Faktur Proforma | ADA | `proforma-invoices` 6 route (list, create, detail, void, convert, delete), tabel `proforma_invoices` (`0021_contractor_integrations.sql`) |
+| PSAK 118 | ADA | `financial-categories` 4 route, `accounts/:accountId/financial-category`, `GET/PUT settings/psak118`, `reports/income-statement-psak118`, kolom `company_settings.psak118_enabled` |
+| Multi-user/hak akses | ADA | `access_groups`, `group_permissions` (18 permission), `user_groups`, `user_branches`; `/auth/*` (register, login, me); `access-groups` 6 route (`0020_dimensions_groups.sql`) |
+| Mobile | BELUM | tidak ada aplikasi mobile |
+| 2FA | ADA | `user_2fa`, `/auth/2fa` (`GET`), `/auth/2fa/setup|enable|disable`, TOTP `src/auth/totp.ts` |
+| Log aktivitas | ADA | `audit-logs` 2 route (`GET`, `/export`) |
+| Transaksi favorit | ADA | `favorite-transactions` 5 route, tabel `favorite_transactions` |
+| Kalender | ADA | `calendar-events` 4 route + `calendar` 1 route, tabel `calendar_events` |
+| Kontak | ADA | `contacts` 4 route (`GET/POST/PUT/DELETE`), tabel `contacts` (`type` CUSTOMER/SUPPLIER/BOTH, `category_id`) |
 
 Urutan pengerjaan yang disarankan dari risiko/ledger: (a) kategori keuangan + laporan PSAK 118,
 (b) transaksi favorit dan kontak (murah, tanpa jurnal), (c) impor mutasi + rekonsiliasi otomatis,

@@ -2,7 +2,7 @@
 
 > Riset untuk proyek `accurate-replica`. Sumber utama: help.accurate.id (indeks kategori `Proyek Kontraktor (Beta)` = 11 artikel, diakses 2026-12-24) + halaman fitur resmi `accurate.id`. Seluruh uraian ditulis ulang secara fungsional; nama menu/modul dipakai hanya sebagai fakta fungsional. Tidak ada aset/teks/logo/kode Accurate yang disalin.
 >
-> Status di `accurate-replica` (dari `docs/FITUR-ACCURATE.md` bagian 11): **BELUM** — seluruh fitur di bawah ini belum diimplementasikan.
+> Status di `accurate-replica` (disinkronkan 2026-12-27, F77): **ADA (SEBAGIAN)** — modul Proyek Kontraktor sudah dibangun di F23/F26 (`docs/FITUR-ACCURATE.md` §11, migrasi `0021_contractor_integrations.sql` + `0031_contractor_rab_custom.sql`, test `test/contractor.test.ts`). Status per bagian diperbarui di bawah; bukti lengkap `docs/AUDIT-CAKUPAN-ACCURATE.md`.
 
 ## 0. Gambaran umum
 
@@ -25,7 +25,7 @@
 - **Proses:** set preferensi → simpan. Substitusi = kemampuan mengganti satu barang dengan barang lain sesuai kebutuhan saat pemakaian bahan.
 - **Output/jurnal/laporan:** tidak ada jurnal langsung; preferensi ini menjadi default akun untuk transaksi-transaksi di modul kontraktor.
 - **Aturan penting:** akun proyek wajib diatur lebih dulu sebelum mencatat transaksi; nama akun yang belum tersedia ditambahkan lewat preferensi.
-- **Status accurate-replica:** **BELUM** (dan terkait `Accurate Store` juga **BELUM**).
+- **Status accurate-replica:** **ADA (SEBAGIAN)** (F77) — add-on `contractor` di `ADDON_CATALOG` (`src/ledger/addons.ts`), gating `0025_addon_gating.sql`, `module_preferences.projects` (`defaultProjectCostAccount` 5100, `defaultProjectRevenueAccount` 4100); `addons` 3 route.
 
 ## 2. Proyek Kontraktor (master proyek)
 
@@ -37,7 +37,7 @@
 - **Proses:** isi tiga tab → Simpan. Daftar proyek tampil di tab list.
 - **Output:** master proyek yang menjadi titik pengelompokan seluruh transaksi/laporan berikutnya; sendiri tidak menghasilkan jurnal.
 - **Aturan penting:** pelanggan & karyawan wajib terdaftar dulu; akun bisa diambil dari preferensi. Struktur **proyek induk / proyek turunan** ada (lihat bagian laporan).
-- **Status accurate-replica:** **BELUM** (fitur "Departemen & Proyek" pun di `FITUR-ACCURATE.md` berstatus **BELUM**).
+- **Status accurate-replica:** **ADA** (F77) — `projects` 4 route (`0020_dimensions_groups.sql`), `contractor/projects` 5 route, `departments` 4 route, kolom `projects.is_contractor`, `warehouse_id`, `contractor_account_id`, `contractor_status` (`0021_contractor_integrations.sql:2-5`).
 
 ## 3. Rencana Anggaran (RAB)
 
@@ -54,7 +54,7 @@
 - **Proses:** susun grup → pekerjaan → bahan & biaya → biaya → review ringkasan → Simpan.
 - **Output:** dokumen RAB + ringkasan total biaya/harga jual; menjadi acuan anggaran pada laporan **Anggaran & Realisasi Proyek** dan sumber jadwal pada **Timeline**. Dari sisi pembukuan, RAB sendiri bukan transaksi (tidak ada jurnal yang dijelaskan sumber).
 - **Aturan penting:** pekerjaan bertanda "ditagihkan per-pekerjaan" adalah unit yang muncul untuk ditagihkan; fee kontraktor bisa % atau nominal; RAB menjadi prasyarat isi Timeline.
-- **Status accurate-replica:** **BELUM** (termasuk anggaran umum modul Buku Besar juga **BELUM**).
+- **Status accurate-replica:** **ADA (SEBAGIAN)** (F77) — RAB group/item CRUD (`contractor/projects/:id/rab`, `rab-groups`, `rab-items`), `GET .../rab/print`, `GET .../rab/export`, kolom `volume`, `unit_cost`, `total_cost`, `unit_price`, `total_price`, `billable`, `billing_type`, `progress_pct`, `progress_volume`. Belum: fee kontraktor, diskon, PPN/DPP 11-12, status Disetujui di RAB.
 
 ## 4. Formula Pekerjaan & Biaya Proyek
 
@@ -67,7 +67,7 @@
 - **Aturan penting:**
   - Jenis barang yang boleh masuk **Rincian Bahan** hanya **Persediaan** dan **Biaya Proyek**.
   - Akun biaya upah harus sudah diatur di **Akun Perkiraan Barang & Jasa** pada Preferensi.
-- **Status accurate-replica:** **BELUM** (jenis barang baru di master `item` tidak ada; tipe biaya proyek belum ada).
+- **Status accurate-replica:** **ADA (SEBAGIAN)** (F77) — `contractor_rab_items.formula`, `material_cost`, `labor_cost`, `overhead_cost` (`0031_contractor_rab_custom.sql:2-5`); validasi formula `Invalid formula` / `Division by zero in formula`; belum tipe biaya proyek lain.
 
 ## 5. Alokasi Bahan Proyek
 
@@ -76,7 +76,7 @@
 - **Proses:** pilih → isi kuantitas & gudang → Lanjut → Simpan.
 - **Output:** status alokasi pada stok. **Tidak memindahkan stok** — stok tetap di gudang yang sama, hanya **penggunaannya dibatasi** sebesar jumlah alokasi.
 - **Aturan penting:** alokasi membatasi pemakaian melebihi jumlah yang dialokasikan; bukan pemindahan barang.
-- **Status accurate-replica:** **BELUM** (belum ada konsep reserved/allocated stock; penyesuaian stok F5 saja).
+- **Status accurate-replica:** **ADA** (F77) — `contractor_allocations` (`0021_contractor_integrations.sql:45-56`), `POST/GET/DELETE contractor/projects/:id/allocations` (`DELETE /contractor/allocations/:id`).
 
 ## 6. Bahan Baku Terpakai
 
@@ -85,7 +85,7 @@
 - **Proses:** pemakaian = stok gudang berkurang; pengembalian = stok gudang bertambah (dipakai saat ada kelebihan bahan di lapangan).
 - **Output:** pembaruan stok persediaan + pencatatan biaya/bahan per proyek. Sumber tidak merinci rincian akun jurnal; secara fungsional nilai barang keluar dibebankan ke proyek (akun diset di preferensi/akun proyek) dan kredit ke persediaan.
 - **Aturan penting:** hanya bisa dipakai bahan dengan jenis barang **Persediaan**; substitusi bahan (bila diaktifkan di preferensi) mengizinkan penggantian barang.
-- **Status accurate-replica:** **BELUM** (pembuatan barang keluar ke proyek belum ada; padahal `item`/gudang & penyesuaian sudah ADA).
+- **Status accurate-replica:** **ADA** (F77) — `contractor_materials`, `contractor_material_lines` (`0021_contractor_integrations.sql:58-86`), `POST/GET contractor/projects/:id/materials`, `GET .../materials/:materialId`, `GET .../materials-summary`, tipe `USAGE`/`RETURN` dengan jurnal.
 
 ## 7. Survei Proyek (progres lapangan)
 
@@ -98,7 +98,7 @@
 - **Proses:** pilih pekerjaan → isi progres → lampiran → Simpan.
 - **Output:** pembaruan % progres proyek; menjadi dasar **Progress Proyek** dan **Kurva S** di Monitoring, serta pembanding RAB vs realisasi. Tidak disebutkan jurnal (survei = pencatatan progres, bukan transaksi keuangan).
 - **Aturan penting:** **progres bersifat kumulatif** — jika survei sebelumnya 10% dan tambahan sekarang 5%, isi **15%**, bukan 5%.
-- **Status accurate-replica:** **BELUM**.
+- **Status accurate-replica:** **ADA** (F77) — `POST/GET contractor/projects/:id/surveys`, `GET contractor/surveys/:id`.
 
 ## 8. Penyelesaian Proyek
 
@@ -107,7 +107,7 @@
 - **Proses:** pilih proyek → lihat status → input sisa barang → Simpan.
 - **Output:** proyek berstatus selesai; **sisa bahan baku kembali ke persediaan gudang** (stok naik senilai sisa), sehingga biaya proyek final tersisa yang benar-benar terpakai.
 - **Aturan penting:** penyelesaian berbasis data biaya & bahan yang sudah digunakan; tanpa sisa barang, tidak ada pergerakan stok.
-- **Status accurate-replica:** **BELUM**.
+- **Status accurate-replica:** **ADA** (F77) — `POST/GET contractor/projects/:id/closings`.
 
 ## 9. Monitoring Kontraktor
 
@@ -118,7 +118,7 @@
   - **Kurva S**: grafik perbandingan progres rencana vs realisasi (S-curve) untuk melihat penyimpangan jadwal.
 - **Output:** tampilan informasi saja (bukan jurnal). Merangkum data dari RAB, survei, faktur & penerimaan.
 - **Aturan penting:** status tagihan diambil dari transaksi penjualan terkait proyek.
-- **Status accurate-replica:** **BELUM** (dashboard widget pun **BELUM**).
+- **Status accurate-replica:** **ADA** (F77) — `GET contractor/projects/:id/monitoring`.
 
 ## 10. Timeline Kontraktor
 
@@ -126,7 +126,7 @@
 - **Input/data:** menu `Kontraktor > Timeline Kontraktor` → pilih proyek → Refresh.
 - **Proses/output:** tabel timeline berisi jadwal tiap pekerjaan; menampilkan pekerjaan belum selesai dan potensi keterlambatan. Read-only.
 - **Aturan penting:** **tabel hanya terisi bila RAB sudah dibuat** untuk proyek tersebut.
-- **Status accurate-replica:** **BELUM**.
+- **Status accurate-replica:** **ADA** (F77) — `GET contractor/projects/:id/timeline`.
 
 ## 11. Termin / Tagihan Proyek (progress billing)
 
@@ -141,7 +141,7 @@
   - Tidak ada artikel help center khusus "termin/BAST/progress billing" untuk Accurate Online (indeks kategori berisi 11 artikel, tidak ada topik termin). Frasa "termin/tagihan proyek" hanya muncul sebagai istilah produk lain.
   - **Accurate 5** (produk desktop berbeda, BUKAN Accurate Online) punya alur Project Bill dengan jadwal termin (% billing / % progress) — dipakai hanya sebagai konteks konsep, bukan spesifikasi AOL.
   - PPN pada RAB diisi di ringkasan RAB (opsi DPP 11/12), bukan di faktur.
-- **Status accurate-replica:** **BELUM** (faktur penjualan dasar ADA, tetapi penandaan/tagihan per pekerjaan proyek, proyek di transaksi, dan status tagihan proyek tidak ada).
+- **Status accurate-replica:** **ADA (SEBAGIAN)** (F77) — `sales_invoices.project_id` (`0031_contractor_rab_custom.sql:6`), `contractor/projects/:id/closings`, `contractor_rab_items.progress_pct`/`progress_volume`; belum endpoint termin terpisah.
 
 ## 12. Laporan Proyek
 
@@ -154,7 +154,7 @@
   - **Proyek induk tidak dijumlahkan di kolom Total** laporan Laba/Rugi Proyek — hanya nilai proyek turunan (child) yang dijumlahkan; proyek induk hanya pengelompok. (Sumber: artikel penyebab total berbeda.)
   - Proyek induk/turunan juga berlaku pada fitur Proyek bawaan (`Perusahaan > Proyek`).
   - Biaya penyusutan yang menyangkut beberapa proyek dialokasikan lewat **Jurnal Umum** (baris debit per proyek, satu baris kredit tanpa proyek) agar masuk laba/rugi per proyek — pola alokasi manual, bukan otomatis.
-- **Status accurate-replica:** **BELUM** ("laporan proyek" tercantum di daftar laporan **Belum**; laporan laba rugi/proyek bawaan ADA tapi bukan tipe ini).
+- **Status accurate-replica:** **ADA** (F77) — `GET contractor/reports/rab-vs-actual`, `GET contractor/reports/profit-loss`, `GET contractor/reports/project-summary`.
 
 ## 13. Relasi ke akun persediaan / HPP / pendapatan
 
@@ -171,7 +171,7 @@ Fungsional, sesuai yang terdokumentasi:
 
 ## Ringkasan status di accurate-replica
 
-Seluruh fitur modul Proyek Kontraktor (Beta) = **BELUM**, konsisten dengan `docs/FITUR-ACCURATE.md` §11. Pendukung yang sudah ADA dan bisa dimanfaatkan bila modul ini dibangun: master `item`/gudang/satuan (F dasar), faktur & penerimaan penjualan (F dasar), COA + jurnal, laporan dasar. Pendukung yang BELUM: master pelanggan kategori, karyawan (untuk penanggung jawab), PPN/akun pajak, akun Uang Muka, laporan proyek, widget dashboard.
+Seluruh fitur modul Proyek Kontraktor (Beta) = **ADA (SEBAGIAN)** (disinkronkan F77, 2026-12-27) — lihat `docs/FITUR-ACCURATE.md` §11 dan `docs/AUDIT-CAKUPAN-ACCURATE.md`. 40+ route `/contractor/*`, `/projects`, `/departments` terverifikasi di route runtime; test `test/contractor.test.ts`. Sisa kecil: fee kontraktor/diskon/PPN di RAB dan endpoint termin khusus.
 
 ## Daftar sumber yang diakses
 
