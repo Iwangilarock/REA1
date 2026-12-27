@@ -39,6 +39,9 @@ interface SettingsRow {
   klu_code: string;
   nitku: string;
   tax_address: string;
+  tax_address_source: string;
+  include_tax_invoice_number: boolean;
+  include_purchase_order_number: boolean;
   dpp_factor: string;
   default_receivable_aging_days: number;
   default_inventory_aging_days: number;
@@ -87,6 +90,9 @@ export interface SettingsInput {
   kluCode?: string;
   nitku?: string;
   taxAddress?: string;
+  taxAddressSource?: string;
+  includeTaxInvoiceNumber?: boolean;
+  includePurchaseOrderNumber?: boolean;
   dppFactor?: string;
   defaultReceivableAgingDays?: number | string;
   defaultInventoryAgingDays?: number | string;
@@ -111,7 +117,7 @@ async function ensureRow(db: Queryable, companyId: string): Promise<SettingsRow>
             smtp_host, smtp_port, smtp_secure, smtp_user, smtp_pass, smtp_from,
             default_warehouse_id, default_asset_life_months, default_asset_method,
             default_pph21_rate, default_pph26_rate,
-            is_pkp, pkp_registration_date, pkp_number, klu_code, nitku, tax_address, dpp_factor,
+            is_pkp, pkp_registration_date, pkp_number, klu_code,            nitku, tax_address, tax_address_source, include_tax_invoice_number, include_purchase_order_number, dpp_factor,
             default_receivable_aging_days, default_inventory_aging_days, commission_base,
             decimal_format, aging_base,
             access_hours_enabled, access_hours_start, access_hours_end,
@@ -161,6 +167,9 @@ async function toJson(db: Queryable, companyId: string, row: SettingsRow) {
     kluCode: row.klu_code ?? "",
     nitku: row.nitku ?? "",
     taxAddress: row.tax_address ?? "",
+    taxAddressSource: row.tax_address_source === "CUSTOMER" ? "CUSTOMER" : "INVOICE",
+    includeTaxInvoiceNumber: Boolean(row.include_tax_invoice_number),
+    includePurchaseOrderNumber: Boolean(row.include_purchase_order_number),
     dppFactor: row.dpp_factor === "11/12" ? "11/12" : "1",
     defaultReceivableAgingDays: Number(row.default_receivable_aging_days ?? 30),
     defaultInventoryAgingDays: Number(row.default_inventory_aging_days ?? 30),
@@ -322,6 +331,14 @@ export async function updateSettings(
   const kluCode = b.kluCode === undefined ? cur.klu_code : String(b.kluCode ?? "").trim();
   const nitku = b.nitku === undefined ? cur.nitku : String(b.nitku ?? "").trim();
   const taxAddress = b.taxAddress === undefined ? cur.tax_address : String(b.taxAddress ?? "").trim();
+  const taxAddressSource = b.taxAddressSource === undefined ? (cur.tax_address_source ?? "INVOICE") : String(b.taxAddressSource ?? "").trim();
+  if (taxAddressSource !== "CUSTOMER" && taxAddressSource !== "INVOICE") {
+    throw new LedgerError("Invalid taxAddressSource", 400);
+  }
+  const includeTaxInvoiceNumber = b.includeTaxInvoiceNumber === undefined
+    ? Boolean(cur.include_tax_invoice_number) : Boolean(b.includeTaxInvoiceNumber);
+  const includePurchaseOrderNumber = b.includePurchaseOrderNumber === undefined
+    ? Boolean(cur.include_purchase_order_number) : Boolean(b.includePurchaseOrderNumber);
   const dppFactor = b.dppFactor === undefined ? cur.dpp_factor : String(b.dppFactor ?? "").trim();
   if (dppFactor !== "1" && dppFactor !== "11/12") {
     throw new LedgerError("Invalid dppFactor", 400);
@@ -368,10 +385,11 @@ export async function updateSettings(
             default_warehouse_id = $26, default_asset_life_months = $27,
             default_asset_method = $28, default_pph21_rate = $29, default_pph26_rate = $30,
             is_pkp = $31, pkp_registration_date = $32, pkp_number = $33, klu_code = $34,
-            nitku = $35, tax_address = $36, dpp_factor = $37,
-            default_receivable_aging_days = $38, default_inventory_aging_days = $39,
-            commission_base = $40, decimal_format = $41, aging_base = $42,
-            access_hours_enabled = $43, access_hours_start = $44, access_hours_end = $45
+            nitku = $35, tax_address = $36, tax_address_source = $37,
+            include_tax_invoice_number = $38, include_purchase_order_number = $39, dpp_factor = $40,
+            default_receivable_aging_days = $41, default_inventory_aging_days = $42,
+            commission_base = $43, decimal_format = $44, aging_base = $45,
+            access_hours_enabled = $46, access_hours_start = $47, access_hours_end = $48
       WHERE company_id = $25`,
     [address, phone, email, npwp, fiscalYearStartMonth, taxEnabled, fmt(taxRate), invoiceFooter, dateFormat,
      defaultUnit, defaultBrand, defaultPaymentTermDays, negativeStockAllowed, quantityDecimals,
@@ -379,7 +397,8 @@ export async function updateSettings(
      smtpHost, smtpPort, smtpSecure, smtpUser, smtpPass, smtpFrom, ctx.companyId,
      defaultWarehouseId || null, defaultAssetLifeMonths, defaultAssetMethod,
      fmt(defaultPph21Rate), fmt(defaultPph26Rate),
-     isPkp, pkpRegistrationDate || null, pkpNumber, kluCode, nitku, taxAddress, dppFactor,
+     isPkp, pkpRegistrationDate || null, pkpNumber, kluCode, nitku, taxAddress, taxAddressSource,
+     includeTaxInvoiceNumber, includePurchaseOrderNumber, dppFactor,
      defaultReceivableAgingDays, defaultInventoryAgingDays, commissionBase, decimalFormat, agingBase,
      accessHoursEnabled, accessHoursStart, accessHoursEnd],
   );

@@ -119,7 +119,7 @@ Legenda status (dicek ke kode `src/ledger`, `src/auth`, `db/migrations`, `docs/F
 
 **Aturan penting.** Data harus persis seperti SKT/SKP; NPWP tanpa spasi/tanda baca; alamat jangan alamat domisili bila berbeda dengan alamat terdaftar.
 
-**Status.** **SEBAGIAN** — `company_settings.npwp` ada (dan `tax_enabled`, `tax_rate`), belum ada PKP/nomor pengukuhan/KLU/NITKU, pilihan alamat pajak, referensi e-Faktur, maupun DPP 11/12. *Cek kode* bila DPP dihitung di `tax.service.ts` (bukan preferensi).
+**Status.** **SEBAGIAN** — identitas PKP/nomor pengukuhan/KLU/NITKU, alamat pajak, DPP 11/12, pilihan sumber alamat pajak, dan referensi nomor faktur/PO sudah tersedia di `company_settings`; integrasi penerapan referensi ke seluruh output e-Faktur masih bertahap.
 
 ---
 

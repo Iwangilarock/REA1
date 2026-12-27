@@ -551,3 +551,8 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - `createSalesInvoice` menerima `shippingMethodId`, memvalidasi perusahaan dan status aktif, lalu menyimpan relasinya. Metode tidak ditemukan menghasilkan 404; metode nonaktif ditolak 400.
   - Test `test/f93-invoice-shipping-method.test.ts` memverifikasi resolusi lintas perusahaan/status aktif.
 
+- **F94**: Preferensi profil pajak perusahaan:
+  - Migrasi `0082_f94_tax_profile_preferences.sql` menambah sumber alamat pajak (`CUSTOMER|INVOICE`) serta toggle menyertakan nomor faktur pajak dan nomor PO.
+  - `settings.service.ts` mengekspos, menyimpan, dan memvalidasi ketiga preferensi melalui `GET/PUT /settings`.
+  - Test `test/f94-tax-preferences.test.ts` memverifikasi persistensi dan penolakan nilai sumber alamat yang tidak dikenal.
+
