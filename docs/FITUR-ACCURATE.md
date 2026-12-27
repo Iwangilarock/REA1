@@ -500,3 +500,9 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - `settings.service.ts` (F81): validasi PUT `/api/v1/settings` → `decimalFormat` hanya `ID|EN` (`Invalid decimalFormat`), `dateFormat` hanya `YYYY-MM-DD|DD/MM/YYYY` (`Invalid date format`); respons memuat kedua field.
   - `public/index.html`: pilihan Format Tanggal & Format Desimal Angka sudah ada di form Pengaturan Umum (`setDateFormat`, `setDecimalFormat`) dan dikirim lewat PUT settings; kini berpengaruh ke cetakan.
   - Test `test/f83-print-format.test.ts` (3 tes: default ID + YYYY-MM-DD, EN + DD/MM/YYYY lewat PUT settings, tolak nilai tidak valid).
+
+- **F84**: Kertas **F4** (215mm × 330mm) untuk desain cetakan:
+  - `print-template.service.ts`: `PAPER_SIZES` + `"F4"`; peta `PAPER_CSS` (`F4` → `215mm 330mm`, ukuran lain tetap nama CSS `A4`/`A5`/`LETTER`) dipakai di `@page { size: ... }` `renderDocument`.
+  - Migrasi `0077_f84_print_paper_f4.sql`: constraint `print_templates_paper_size_check` diperluas ke `A4,A5,LETTER,F4`.
+  - `public/index.html`: opsi `F4` di select Kertas (`#ptPaper`).
+  - Test `test/f84-print-paper-f4.test.ts` (1 tes: POST template paperSize F4 → `@page size: 215mm 330mm`, A4 tetap `A4`, `B5` ditolak `Invalid paper size`).

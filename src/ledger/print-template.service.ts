@@ -14,7 +14,9 @@ export const PRINT_DOC_TYPES = [
   "PURCHASE_ORDER",
 ] as const;
 export type PrintDocType = (typeof PRINT_DOC_TYPES)[number];
-const PAPER_SIZES = ["A4", "A5", "LETTER"];
+const PAPER_SIZES = ["A4", "A5", "LETTER", "F4"];
+// CSS @page has no named "F4"; emit explicit dimensions.
+const PAPER_CSS: Record<string, string> = { A4: "A4", A5: "A5", LETTER: "LETTER", F4: "215mm 330mm" };
 
 export const PRINT_LAYOUT_TYPES = ["TEXT", "IMAGE", "TABLE", "QR", "BARCODE"] as const;
 export type PrintLayoutType = (typeof PRINT_LAYOUT_TYPES)[number];
@@ -680,7 +682,7 @@ export async function renderDocument(
 <meta charset="utf-8" />
 <title>${esc(title)} ${esc(doc.number)}</title>
 <style>
-@page { size: ${paperSize}; margin: 10mm; }
+@page { size: ${PAPER_CSS[paperSize] ?? paperSize}; margin: 10mm; }
 body { font-family: Arial, Helvetica, sans-serif; font-size: 12px; color: #111; margin: 0; }
 .sheet { page-break-after: always; }
 .sheet:last-child { page-break-after: auto; }
