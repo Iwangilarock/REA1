@@ -161,7 +161,7 @@ Legenda status (dicek ke kode `src/ledger`, `src/auth`, `db/migrations`, `docs/F
 
 **Aturan penting.** Format desimal hanya berlaku di daftar transaksi; dasar umur (faktur vs jatuh tempo) mengubah sebaran kolom umur di laporan umur piutang/utang.
 
-**Status.** **BELUM** — belum ada kolom setting untuk format angka/tanggal, rentang umur, umur persediaan, atau dasar komisi. *Cek kode* di `reports.service.ts` untuk aging (kalau ada, masih hardcoded).
+**Status.** **SEBAGIAN** — sudah ada: `general.agingBase` (INVOICE_DATE/DUE_DATE), `general.defaultReceivableAgingDays`, `general.defaultInventoryAgingDays`, `general.commissionBase` (F81), `general.decimalFormat` (ID/EN) dan `general.dateFormat` (YYYY-MM-DD/DD/MM/YYYY) yang dipakai di render desain cetakan (F83). Belum: format angka/tanggal di daftar transaksi & laporan UI, rentang umur kustom, identitas/template email transaksi.
 
 ---
 

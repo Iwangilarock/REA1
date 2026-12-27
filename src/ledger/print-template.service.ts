@@ -377,17 +377,35 @@ function esc(value: unknown): string {
     .replace(/'/g, "&#39;");
 }
 
-const amountFmt = new Intl.NumberFormat("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const amountFmts: Record<string, Intl.NumberFormat> = {
+  ID: new Intl.NumberFormat("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+  EN: new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+};
+const qtyFmts: Record<string, Intl.NumberFormat> = {
+  ID: new Intl.NumberFormat("id-ID", { maximumFractionDigits: 4 }),
+  EN: new Intl.NumberFormat("en-US", { maximumFractionDigits: 4 }),
+};
 
-function amount(value: unknown): string {
-  const n = Number(value ?? 0);
-  return Number.isFinite(n) ? amountFmt.format(n) : esc(value);
+function checkDecimalFormat(value: string | undefined): "ID" | "EN" {
+  return value === "EN" ? "EN" : "ID";
 }
 
-function qtyFmt(value: unknown): string {
+function amount(value: unknown, decimalFormat: "ID" | "EN" = "ID"): string {
+  const n = Number(value ?? 0);
+  return Number.isFinite(n) ? amountFmts[decimalFormat].format(n) : esc(value);
+}
+
+function qtyFmt(value: unknown, decimalFormat: "ID" | "EN" = "ID"): string {
   const n = Number(value ?? 0);
   if (!Number.isFinite(n)) return esc(value);
-  return new Intl.NumberFormat("id-ID", { maximumFractionDigits: 4 }).format(n);
+  return qtyFmts[decimalFormat].format(n);
+}
+
+function displayDate(value: unknown, dateFormat: string): string {
+  const s = value instanceof Date ? value.toISOString().slice(0, 10) : String(value ?? "");
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return s;
+  return dateFormat === "DD/MM/YYYY" ? `${m[3]}/${m[2]}/${m[1]}` : `${m[1]}-${m[2]}-${m[3]}`;
 }
 
 interface PrintDoc {
@@ -475,7 +493,7 @@ function lineAttrsHtml(l: Record<string, unknown>): string {
   return `<div class="line-attr">${attrs.map((a) => `${esc(a.name)}: ${esc(a.value)}`).join(" · ")}</div>`;
 }
 
-function renderTableElement(e: PrintLayoutElement, doc: PrintDoc): string {
+function renderTableElement(e: PrintLayoutElement, doc: PrintDoc, decimalFormat: "ID" | "EN"): string {
   const labels: Record<string, string> = {
     no: "No", description: "Deskripsi", qty: "Qty", unitPrice: "Harga Satuan", amount: "Jumlah",
   };
@@ -483,9 +501,9 @@ function renderTableElement(e: PrintLayoutElement, doc: PrintDoc): string {
     e.columns.map((c) => {
       if (c === "no") return `<td class="c">${i + 1}</td>`;
       if (c === "description") return `<td>${esc(l.description)}${lineAttrsHtml(l)}</td>`;
-      if (c === "qty") return `<td class="num">${qtyFmt(l.qty)}</td>`;
-      if (c === "unitPrice") return `<td class="num">${amount(l.unit_price)}</td>`;
-      return `<td class="num">${amount(l.amount)}</td>`;
+      if (c === "qty") return `<td class="num">${qtyFmt(l.qty, decimalFormat)}</td>`;
+      if (c === "unitPrice") return `<td class="num">${amount(l.unit_price, decimalFormat)}</td>`;
+      return `<td class="num">${amount(l.amount, decimalFormat)}</td>`;
     }).join("");
   const rows = (doc.lines ?? []).map((l, i) => `<tr>${cells(l, i)}</tr>`).join("");
   return `<table class="lines" style="font-size:${e.fontSize}px;${e.border ? "" : "border-collapse:collapse;border:none;"}">
@@ -506,7 +524,7 @@ function renderBarcodeSvg(kind: "QR" | "BARCODE", text: string): string {
   }
 }
 
-function renderLayoutElement(e: PrintLayoutElement, doc: PrintDoc, vars: Record<string, string>): string {
+function renderLayoutElement(e: PrintLayoutElement, doc: PrintDoc, vars: Record<string, string>, decimalFormat: "ID" | "EN"): string {
   const style = [
     `width:${e.width}%`,
     `font-size:${e.fontSize}px`,
@@ -519,7 +537,7 @@ function renderLayoutElement(e: PrintLayoutElement, doc: PrintDoc, vars: Record<
   let inner = "";
   if (e.type === "TEXT") inner = `<div style="white-space:pre-wrap">${esc(text)}</div>`;
   else if (e.type === "IMAGE") inner = `<img src="${esc(text)}" alt="" style="width:${e.width}%;height:${e.height}px;object-fit:contain" />`;
-  else if (e.type === "TABLE") return `<div class="el el-table" data-el="TABLE">${renderTableElement(e, doc)}</div>`;
+  else if (e.type === "TABLE") return `<div class="el el-table" data-el="TABLE">${renderTableElement(e, doc, decimalFormat)}</div>`;
   else inner = `<div class="el-svg" style="height:${e.height}px">${renderBarcodeSvg(e.type, text)}</div>`;
   return `<div class="el" data-el="${e.type}" style="${style}">${inner}</div>`;
 }
@@ -552,6 +570,9 @@ export async function renderDocument(
   const headerText = tpl?.header_text ?? "";
   const footerText = tpl?.footer_text || settings.invoiceFooter || "";
   const layout = tpl ? layoutOf(tpl) : [];
+  const decimalFormat = checkDecimalFormat(settings.decimalFormat);
+  const dateFormat = settings.dateFormat ?? "YYYY-MM-DD";
+  const docDate = displayDate(doc.date, dateFormat);
   const vars: Record<string, string> = {
     company_name: settings.companyName ?? "",
     company_address: settings.address ?? "",
@@ -561,18 +582,18 @@ export async function renderDocument(
     doc_type: docType,
     title,
     doc_number: doc.number,
-    doc_date: doc.date,
+    doc_date: docDate,
     partner: doc.partner,
     status: doc.status,
     memo: doc.memo ?? "",
-    subtotal: amount(doc.subtotal),
-    tax: doc.tax === null ? "" : amount(doc.tax),
-    total: amount(doc.total),
+    subtotal: amount(doc.subtotal, decimalFormat),
+    tax: doc.tax === null ? "" : amount(doc.tax, decimalFormat),
+    total: amount(doc.total, decimalFormat),
     fob: doc.fob ?? "",
     delivery_term: doc.deliveryTermName ?? "",
   };
   const renderPlacement = (placement: PrintLayoutPlacement) =>
-    layout.filter((e) => e.placement === placement).map((e) => renderLayoutElement(e, doc, vars)).join("");
+    layout.filter((e) => e.placement === placement).map((e) => renderLayoutElement(e, doc, vars, decimalFormat)).join("");
 
   const companyLines = [settings.companyName, settings.address, settings.phone, settings.email, settings.npwp ? `NPWP: ${settings.npwp}` : ""]
     .map((s) => String(s ?? "").trim())
@@ -580,7 +601,7 @@ export async function renderDocument(
 
   const metaRows: [string, string][] = [
     ["Nomor", doc.number],
-    ["Tanggal", doc.date],
+    ["Tanggal", docDate],
     [doc.partnerLabel, doc.partner],
     ["Status", doc.status],
   ];
@@ -599,18 +620,18 @@ export async function renderDocument(
       return `<tr>
         <td class="c">${i + 1}</td>
         <td>${esc(l.description)}${attrHtml}</td>
-        <td class="num">${qtyFmt(l.qty)}</td>
-        <td class="num">${amount(l.unit_price)}</td>
-        <td class="num">${amount(l.amount)}</td>
+        <td class="num">${qtyFmt(l.qty, decimalFormat)}</td>
+        <td class="num">${amount(l.unit_price, decimalFormat)}</td>
+        <td class="num">${amount(l.amount, decimalFormat)}</td>
       </tr>`;
     })
     .join("");
 
   const totals = [
-    `<tr><td>Subtotal</td><td class="num">${amount(doc.subtotal)}</td></tr>`,
+    `<tr><td>Subtotal</td><td class="num">${amount(doc.subtotal, decimalFormat)}</td></tr>`,
   ];
-  if (showTax && doc.tax !== null) totals.push(`<tr><td>Pajak</td><td class="num">${amount(doc.tax)}</td></tr>`);
-  totals.push(`<tr><td><b>Total</b></td><td class="num"><b>${amount(doc.total)}</b></td></tr>`);
+  if (showTax && doc.tax !== null) totals.push(`<tr><td>Pajak</td><td class="num">${amount(doc.tax, decimalFormat)}</td></tr>`);
+  totals.push(`<tr><td><b>Total</b></td><td class="num"><b>${amount(doc.total, decimalFormat)}</b></td></tr>`);
 
   const signature = showSignature
     ? `<table class="sign"><tr>

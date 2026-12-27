@@ -493,3 +493,10 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - API `POST/PATCH /api/v1/print-templates` menerima `layout`; `GET /api/v1/print-templates` mengembalikan `layout` ternormalisasi; `PATCH` tanpa `layout` mempertahankan layout lama.
   - `public/index.html`: bagian "Editor Layout Visual" (tipe, isi/URL, posisi, font, rata, lebar, tinggi, kolom, bold, border), pratinjau daftar elemen dengan tombol naik/turun/hapus, ikut tersimpan saat Simpan Cetakan dan dimuat saat Edit.
   - Test `test/f82-print-layout-editor.test.ts` (3 tes: validasi, CRUD layout, render semua tipe + escaping).
+
+- **F83**: Format angka & tanggal tersambung ke desain cetakan:
+  - `print-template.service.ts`: `amount`/`qtyFmt` menerima `decimalFormat` (`ID` = `1.234.567,89` / `EN` = `1,234,567.89`, default `ID` untuk nilai tak dikenal); `displayDate` mengonversi `YYYY-MM-DD` → `DD/MM/YYYY` saat `settings.dateFormat = "DD/MM/YYYY"`, selain itu `YYYY-MM-DD`.
+  - Dipakai di seluruh output `renderDocument`: tabel meta (`Tanggal`), tabel baris (`qty`, `unitPrice`, `amount`), total (`Subtotal`/`Pajak`/`Total`), elemen layout `TABLE`, dan variabel `{{doc_date}}`/`{{subtotal}}`/`{{tax}}`/`{{total}}`.
+  - `settings.service.ts` (F81): validasi PUT `/api/v1/settings` → `decimalFormat` hanya `ID|EN` (`Invalid decimalFormat`), `dateFormat` hanya `YYYY-MM-DD|DD/MM/YYYY` (`Invalid date format`); respons memuat kedua field.
+  - `public/index.html`: pilihan Format Tanggal & Format Desimal Angka sudah ada di form Pengaturan Umum (`setDateFormat`, `setDecimalFormat`) dan dikirim lewat PUT settings; kini berpengaruh ke cetakan.
+  - Test `test/f83-print-format.test.ts` (3 tes: default ID + YYYY-MM-DD, EN + DD/MM/YYYY lewat PUT settings, tolak nilai tidak valid).
