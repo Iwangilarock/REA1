@@ -559,5 +559,10 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - **F95**: Variabel profil pajak pada desain cetakan:
   - `print-template.service.ts` menyediakan variabel layout `{{tax_pkp_number}}`, `{{tax_klu}}`, `{{tax_nitku}}`, `{{tax_address}}`, `{{tax_address_source}}`, `{{include_tax_invoice_number}}`, dan `{{include_purchase_order_number}}` dari preferensi profil pajak perusahaan.
   - Variabel dapat dipakai pada elemen teks, QR, atau barcode di seluruh placement desain cetakan; nilai kosong tetap aman bila profil belum diisi.
+
+- **F97**: Pemeriksaan kelengkapan profil pajak perusahaan:
+  - Endpoint `GET /api/v1/settings/tax-profile-completeness` mengembalikan `required`, `missing`, dan `complete` berdasarkan NPWP serta field PKP (nomor PKP, KLU, NITKU, alamat pajak) bila perusahaan ditandai PKP.
+  - Endpoint memakai permission modul `settings` dan membaca konfigurasi terbaru tanpa migrasi database.
+  - Test `test/f97-tax-profile-completeness.test.ts` memverifikasi profil tidak lengkap terdeteksi dan menjadi lengkap setelah field diisi.
   - Test `test/f95-tax-profile-print-vars.test.ts` memverifikasi profil pajak tampil pada output HTML cetakan.
 

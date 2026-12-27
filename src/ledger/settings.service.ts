@@ -54,6 +54,14 @@ interface SettingsRow {
   updated_at: string | Date;
 }
 
+export async function getTaxProfileCompleteness(db: Queryable, companyId: string) {
+  const s = await getSettings(db, companyId);
+  const required = ["npwp"];
+  if (s.isPkp) required.push("pkpNumber", "kluCode", "nitku", "taxAddress");
+  const missing = required.filter((key) => !String((s as Record<string, unknown>)[key] ?? "").trim());
+  return { complete: missing.length === 0, missing, required };
+}
+
 export interface SettingsInput {
   address?: string;
   phone?: string;

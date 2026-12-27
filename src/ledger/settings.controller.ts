@@ -3,7 +3,7 @@ import type { Request } from "express";
 import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
-import { getSettings, updateSettings, type SettingsInput } from "./settings.service.js";
+import { getSettings, getTaxProfileCompleteness, updateSettings, type SettingsInput } from "./settings.service.js";
 import {
   getModulePreferences,
   listModulePreferences,
@@ -23,6 +23,13 @@ export class SettingsController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "settings");
     return getSettings(db, ctx.companyId);
+  }
+
+  @Get("settings/tax-profile-completeness")
+  async taxProfileCompleteness(@Req() req: Request) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "settings");
+    return getTaxProfileCompleteness(db, ctx.companyId);
   }
 
   @Put("settings")

@@ -454,7 +454,9 @@ Legenda status (dicek ke kode `src/ledger`, `src/auth`, `db/migrations`, `docs/F
 
 **Aturan penting.** Hanya dokumen yang tersimpan dengan template berulang yang bisa dijalankan; satu periode dijalankan sekali (status Tereksekusi mencegah dobel).
 
-**Status.** **ADA** (F96) — template tersimpan di `recurring_transactions` dengan jadwal, CRUD, preview jatuh tempo read-only, dan endpoint run.
+**Status.** **ADA (F96)** — template tersimpan di `recurring_transactions` dengan jadwal, CRUD, preview jatuh tempo read-only, dan endpoint run.
+
+**Status F97.** **ADA** — endpoint `GET /api/v1/settings/tax-profile-completeness` menilai NPWP dan kelengkapan field PKP dari preferensi perusahaan.
 
 ---
 
