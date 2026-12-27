@@ -166,7 +166,7 @@ async function toJson(db: Queryable, companyId: string, row: SettingsRow) {
     defaultInventoryAgingDays: Number(row.default_inventory_aging_days ?? 30),
     commissionBase: row.commission_base ?? "INVOICE",
     decimalFormat: row.decimal_format ?? "ID",
-    agingBase: row.aging_base ?? "INVOICE_DATE",
+    agingBase: row.aging_base ?? "DUE_DATE",
     accessHoursEnabled: Boolean(row.access_hours_enabled),
     accessHoursStart: row.access_hours_start ?? "08:00",
     accessHoursEnd: row.access_hours_end ?? "17:00",

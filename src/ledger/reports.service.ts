@@ -1,6 +1,7 @@
 import type { Queryable } from "../db.js";
 import { dec, fmt, LedgerError, type AccountType } from "../ledger.js";
 import { divAmount } from "./inventory.service.js";
+import { getModulePreferenceValues } from "./module-preferences.service.js";
 
 function isValidDate(s: string | undefined): s is string {
   if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
@@ -20,10 +21,48 @@ function daysBetween(from: string, to: string): number {
   return Math.round((b - a) / 86400000);
 }
 
+type AgingConfig = {
+  base: "INVOICE_DATE" | "DUE_DATE";
+  days: number;
+  buckets: string[];
+};
+
+async function agingConfig(db: Queryable, companyId: string): Promise<AgingConfig> {
+  const p = await getModulePreferenceValues(db, companyId, "general");
+  const base = String(p.agingBase) === "INVOICE_DATE" ? "INVOICE_DATE" : "DUE_DATE";
+  const raw = Number(p.defaultReceivableAgingDays);
+  const days = Number.isInteger(raw) && raw >= 1 ? raw : 30;
+  return { base, days, buckets: ["1_" + days, `${days + 1}_${days * 2}`, `${days * 2 + 1}_${days * 3}`, `OVER_${days * 3}`] };
+}
+
+function agingBucket(days: number, cfg: AgingConfig): string {
+  if (days <= 0) return "CURRENT";
+  if (days <= cfg.days) return cfg.buckets[0];
+  if (days <= cfg.days * 2) return cfg.buckets[1];
+  if (days <= cfg.days * 3) return cfg.buckets[2];
+  return cfg.buckets[3];
+}
+
+function agingTotalKey(bucket: string): string {
+  return bucket === "CURRENT" ? "current" : bucket.startsWith("OVER_") ? `over_${bucket.slice(5)}` : `d${bucket}`;
+}
+
+function agingResult(cfg: AgingConfig, sums: Record<string, bigint>) {
+  const out: Record<string, string> = {};
+  let total = 0n;
+  for (const k of ["CURRENT", ...cfg.buckets]) {
+    out[agingTotalKey(k)] = fmt(sums[k]);
+    total += sums[k];
+  }
+  out.total = fmt(total);
+  return { aging_base: cfg.base, bucket_days: cfg.days, totals: out };
+}
+
 export async function agingReceivable(db: Queryable, companyId: string, asOfRaw: string | undefined) {
   if (!asOfRaw) throw new LedgerError("asOf required", 400);
   if (!isValidDate(asOfRaw)) throw new LedgerError("Invalid date", 400);
   const asOf = asOfRaw;
+  const cfg = await agingConfig(db, companyId);
 
   const r = await db.query<{
     id: string; number: string; customer_name: string; date: string | Date; due_date: string | Date | null;
@@ -47,7 +86,8 @@ export async function agingReceivable(db: Queryable, companyId: string, asOfRaw:
     [companyId, asOf],
   );
 
-  const totals = { current: 0n, d1_30: 0n, d31_60: 0n, d61_90: 0n, over_90: 0n };
+  const sums: Record<string, bigint> = { CURRENT: 0n };
+  for (const b of cfg.buckets) sums[b] = 0n;
   const rows: {
     invoice_id: string; number: string; customer_name: string; date: string; invoice_date: string;
     due_date: string; receivable: string; paid: string; outstanding: string; days: number; bucket: string;
@@ -62,13 +102,9 @@ export async function agingReceivable(db: Queryable, companyId: string, asOfRaw:
     const paid = dec(inv.paid);
     const outstanding = receivable - paid - dec(inv.returned) - dec(inv.applied);
     if (outstanding <= 0n) continue;
-    const days = daysBetween(dueDate, asOf);
-    let bucket: string;
-    if (days <= 0) { bucket = "CURRENT"; totals.current += outstanding; }
-    else if (days <= 30) { bucket = "1_30"; totals.d1_30 += outstanding; }
-    else if (days <= 60) { bucket = "31_60"; totals.d31_60 += outstanding; }
-    else if (days <= 90) { bucket = "61_90"; totals.d61_90 += outstanding; }
-    else { bucket = "OVER_90"; totals.over_90 += outstanding; }
+    const days = daysBetween(cfg.base === "DUE_DATE" ? dueDate : date, asOf);
+    const bucket = agingBucket(days, cfg);
+    sums[bucket] += outstanding;
     rows.push({
       invoice_id: inv.id,
       number: inv.number,
@@ -87,14 +123,7 @@ export async function agingReceivable(db: Queryable, companyId: string, asOfRaw:
 
   return {
     as_of: asOf,
-    totals: {
-      current: fmt(totals.current),
-      d1_30: fmt(totals.d1_30),
-      d31_60: fmt(totals.d31_60),
-      d61_90: fmt(totals.d61_90),
-      over_90: fmt(totals.over_90),
-      total: fmt(totals.current + totals.d1_30 + totals.d31_60 + totals.d61_90 + totals.over_90),
-    },
+    ...agingResult(cfg, sums),
     rows,
   };
 }
@@ -103,6 +132,7 @@ export async function agingPayable(db: Queryable, companyId: string, asOfRaw: st
   if (!asOfRaw) throw new LedgerError("asOf required", 400);
   if (!isValidDate(asOfRaw)) throw new LedgerError("Invalid date", 400);
   const asOf = asOfRaw;
+  const cfg = await agingConfig(db, companyId);
 
   const r = await db.query<{
     id: string; number: string; supplier_name: string; date: string | Date; due_date: string | Date | null;
@@ -124,7 +154,8 @@ export async function agingPayable(db: Queryable, companyId: string, asOfRaw: st
     [companyId, asOf],
   );
 
-  const totals = { current: 0n, d1_30: 0n, d31_60: 0n, d61_90: 0n, over_90: 0n };
+  const sums: Record<string, bigint> = { CURRENT: 0n };
+  for (const b of cfg.buckets) sums[b] = 0n;
   const rows: {
     invoice_id: string; number: string; supplier_name: string; date: string; invoice_date: string;
     due_date: string; payable: string; paid: string; outstanding: string; days: number; bucket: string;
@@ -139,13 +170,9 @@ export async function agingPayable(db: Queryable, companyId: string, asOfRaw: st
     const paid = dec(inv.paid);
     const outstanding = payable - paid - dec(inv.returned) - dec(inv.applied);
     if (outstanding <= 0n) continue;
-    const days = daysBetween(dueDate, asOf);
-    let bucket: string;
-    if (days <= 0) { bucket = "CURRENT"; totals.current += outstanding; }
-    else if (days <= 30) { bucket = "1_30"; totals.d1_30 += outstanding; }
-    else if (days <= 60) { bucket = "31_60"; totals.d31_60 += outstanding; }
-    else if (days <= 90) { bucket = "61_90"; totals.d61_90 += outstanding; }
-    else { bucket = "OVER_90"; totals.over_90 += outstanding; }
+    const days = daysBetween(cfg.base === "DUE_DATE" ? dueDate : date, asOf);
+    const bucket = agingBucket(days, cfg);
+    sums[bucket] += outstanding;
     rows.push({
       invoice_id: inv.id,
       number: inv.number,
@@ -164,14 +191,7 @@ export async function agingPayable(db: Queryable, companyId: string, asOfRaw: st
 
   return {
     as_of: asOf,
-    totals: {
-      current: fmt(totals.current),
-      d1_30: fmt(totals.d1_30),
-      d31_60: fmt(totals.d31_60),
-      d61_90: fmt(totals.d61_90),
-      over_90: fmt(totals.over_90),
-      total: fmt(totals.current + totals.d1_30 + totals.d31_60 + totals.d61_90 + totals.over_90),
-    },
+    ...agingResult(cfg, sums),
     rows,
   };
 }

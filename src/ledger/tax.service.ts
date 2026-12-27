@@ -60,17 +60,44 @@ async function ensureSeeded(db: Queryable, companyId: string): Promise<void> {
     const code = defaultTaxAccountCode(t.kind, pref);
     const acc = await accountByCode(db, companyId, code);
     await db.query(
-      `INSERT INTO taxes (id, company_id, code, name, kind, rate, account_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (company_id, code) DO NOTHING`,
-      [randomUUID(), companyId, t.code, t.name, t.kind, t.rate, acc.id],
+      `INSERT INTO taxes (id, company_id, code, name, kind, rate, account_id, sales_account_id, purchase_account_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (company_id, code) DO NOTHING`,
+      [
+        randomUUID(),
+        companyId,
+        t.code,
+        t.name,
+        t.kind,
+        t.rate,
+        acc.id,
+        t.kind === "PPN_OUT" ? acc.id : null,
+        t.kind === "PPN_IN" ? acc.id : null,
+      ],
     );
   }
 }
 
-async function rowToJson(db: Queryable, companyId: string, row: {
-  id: string; code: string; name: string; kind: string; rate: string; account_id: string; is_active: boolean;
-}) {
-  const acc = await db.query<{ code: string }>(`SELECT code FROM accounts WHERE id = $1`, [row.account_id]);
+type TaxRow = {
+  id: string;
+  code: string;
+  name: string;
+  kind: string;
+  rate: string;
+  account_id: string;
+  sales_account_id: string | null;
+  purchase_account_id: string | null;
+  is_active: boolean;
+};
+
+const TAX_SELECT = `SELECT t.id, t.code, t.name, t.kind, t.rate, t.account_id, t.sales_account_id,
+                          t.purchase_account_id, t.is_active,
+                          a.code AS account_code, sa.code AS sales_account_code, pa.code AS purchase_account_code
+                     FROM taxes t
+                     LEFT JOIN accounts a ON a.id = t.account_id
+                     LEFT JOIN accounts sa ON sa.id = t.sales_account_id
+                     LEFT JOIN accounts pa ON pa.id = t.purchase_account_id`;
+
+function rowToJson(row: TaxRow & { account_code?: string; sales_account_code?: string; purchase_account_code?: string }) {
   return {
     id: row.id,
     code: row.code,
@@ -78,28 +105,55 @@ async function rowToJson(db: Queryable, companyId: string, row: {
     kind: row.kind,
     rate: fmt(dec(row.rate)),
     account_id: row.account_id,
-    account_code: acc.rows[0]?.code ?? "",
+    account_code: row.account_code ?? "",
+    sales_account_id: row.sales_account_id,
+    sales_account_code: row.sales_account_code ?? "",
+    purchase_account_id: row.purchase_account_id,
+    purchase_account_code: row.purchase_account_code ?? "",
     is_active: Boolean(row.is_active),
   };
 }
 
+async function assertAccount(db: Queryable, companyId: string, accountId: string): Promise<string> {
+  const chk = await db.query(`SELECT 1 FROM accounts WHERE id = $1 AND company_id = $2`, [accountId, companyId]);
+  if (!chk.rows.length) throw new LedgerError("Account not found", 400);
+  return accountId;
+}
+
+/** Akun pajak untuk transaksi: akun penjualan/pembelian master, fallback akun utama. */
+export async function resolveTaxAccount(
+  db: Queryable,
+  companyId: string,
+  taxId: string,
+  direction: "SALES" | "PURCHASE",
+): Promise<string> {
+  const r = await db.query<{ account_id: string; sales_account_id: string | null; purchase_account_id: string | null }>(
+    `SELECT account_id, sales_account_id, purchase_account_id FROM taxes WHERE id = $1 AND company_id = $2`,
+    [taxId, companyId],
+  );
+  const row = r.rows[0];
+  if (!row) throw new LedgerError("Tax not found", 404);
+  return (direction === "SALES" ? row.sales_account_id : row.purchase_account_id) ?? row.account_id;
+}
+
 export async function listTaxes(db: Queryable, companyId: string) {
   await ensureSeeded(db, companyId);
-  const r = await db.query<{
-    id: string; code: string; name: string; kind: string; rate: string; account_id: string; is_active: boolean;
-  }>(
-    `SELECT id, code, name, kind, rate, account_id, is_active FROM taxes WHERE company_id = $1 ORDER BY code`,
-    [companyId],
-  );
-  const data = [];
-  for (const row of r.rows) data.push(await rowToJson(db, companyId, row));
-  return { data };
+  const r = await db.query<TaxRow>(`${TAX_SELECT} WHERE t.company_id = $1 ORDER BY t.code`, [companyId]);
+  return { data: r.rows.map(rowToJson) };
 }
 
 export async function createTax(
   db: Queryable,
   ctx: { companyId: string; userId: string },
-  body: { code?: string; name?: string; kind?: string; rate?: string | number; accountId?: string },
+  body: {
+    code?: string;
+    name?: string;
+    kind?: string;
+    rate?: string | number;
+    accountId?: string;
+    salesAccountId?: string | null;
+    purchaseAccountId?: string | null;
+  },
 ) {
   await ensureSeeded(db, ctx.companyId);
   if (!body?.code || !body?.name || !body?.kind) throw new LedgerError("code, name and kind required", 400);
@@ -111,15 +165,18 @@ export async function createTax(
   const kind = body.kind as TaxKind;
   let accountId = body.accountId;
   if (!accountId) accountId = (await accountByCode(db, ctx.companyId, defaultTaxAccountCode(kind, taxPref))).id;
-  else {
-    const chk = await db.query(`SELECT 1 FROM accounts WHERE id = $1 AND company_id = $2`, [accountId, ctx.companyId]);
-    if (!chk.rows.length) throw new LedgerError("Account not found", 400);
-  }
+  else await assertAccount(db, ctx.companyId, accountId);
+  const salesAccountId = body.salesAccountId
+    ? await assertAccount(db, ctx.companyId, body.salesAccountId)
+    : kind === "PPN_OUT" ? accountId : null;
+  const purchaseAccountId = body.purchaseAccountId
+    ? await assertAccount(db, ctx.companyId, body.purchaseAccountId)
+    : kind === "PPN_IN" ? accountId : null;
   const id = randomUUID();
   await db.query(
-    `INSERT INTO taxes (id, company_id, code, name, kind, rate, account_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-    [id, ctx.companyId, body.code, body.name, body.kind, fmt(rate), accountId],
+    `INSERT INTO taxes (id, company_id, code, name, kind, rate, account_id, sales_account_id, purchase_account_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+    [id, ctx.companyId, body.code, body.name, body.kind, fmt(rate), accountId, salesAccountId, purchaseAccountId],
   );
   await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "CREATE", entity: "tax", entityId: id, detail: { code: body.code } });
   return (await listTaxes(db, ctx.companyId)).data.find((t) => t.id === id);
@@ -129,10 +186,22 @@ export async function updateTax(
   db: Queryable,
   ctx: { companyId: string; userId: string },
   id: string,
-  body: { name?: string; rate?: string | number; isActive?: boolean },
+  body: {
+    name?: string;
+    rate?: string | number;
+    isActive?: boolean;
+    salesAccountId?: string | null;
+    purchaseAccountId?: string | null;
+  },
 ) {
-  const cur = await db.query<{ name: string; rate: string; is_active: boolean }>(
-    `SELECT name, rate, is_active FROM taxes WHERE id = $1 AND company_id = $2`,
+  const cur = await db.query<{
+    name: string;
+    rate: string;
+    is_active: boolean;
+    sales_account_id: string | null;
+    purchase_account_id: string | null;
+  }>(
+    `SELECT name, rate, is_active, sales_account_id, purchase_account_id FROM taxes WHERE id = $1 AND company_id = $2`,
     [id, ctx.companyId],
   );
   const row = cur.rows[0];
@@ -140,18 +209,26 @@ export async function updateTax(
   const name = body.name ?? row.name;
   const rate = body.rate !== undefined ? validRate(body.rate) : dec(row.rate);
   const isActive = body.isActive === undefined ? row.is_active : body.isActive;
-  await db.query(`UPDATE taxes SET name = $1, rate = $2, is_active = $3 WHERE id = $4 AND company_id = $5`, [
-    name,
-    fmt(rate),
-    isActive,
-    id,
-    ctx.companyId,
-  ]);
+  const salesAccountId =
+    body.salesAccountId === undefined
+      ? row.sales_account_id
+      : body.salesAccountId
+        ? await assertAccount(db, ctx.companyId, body.salesAccountId)
+        : null;
+  const purchaseAccountId =
+    body.purchaseAccountId === undefined
+      ? row.purchase_account_id
+      : body.purchaseAccountId
+        ? await assertAccount(db, ctx.companyId, body.purchaseAccountId)
+        : null;
+  await db.query(
+    `UPDATE taxes SET name = $1, rate = $2, is_active = $3, sales_account_id = $4, purchase_account_id = $5
+      WHERE id = $6 AND company_id = $7`,
+    [name, fmt(rate), isActive, salesAccountId, purchaseAccountId, id, ctx.companyId],
+  );
   await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "UPDATE", entity: "tax", entityId: id, detail: { name } });
-  const r = await db.query<{
-    id: string; code: string; name: string; kind: string; rate: string; account_id: string; is_active: boolean;
-  }>(`SELECT id, code, name, kind, rate, account_id, is_active FROM taxes WHERE id = $1`, [id]);
-  return rowToJson(db, ctx.companyId, r.rows[0]);
+  const r = await db.query<TaxRow>(`${TAX_SELECT} WHERE t.id = $1 AND t.company_id = $2`, [id, ctx.companyId]);
+  return rowToJson(r.rows[0]);
 }
 
 export async function deleteTax(

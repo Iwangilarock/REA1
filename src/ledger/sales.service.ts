@@ -18,6 +18,7 @@ import { resolveContact } from "./master-data.service.js";
 import { normalizeFob, resolveDeliveryTerm } from "./shipping.service.js";
 import { resolveSalesperson } from "./sales-advanced.service.js";
 import { getModulePreferenceValues } from "./module-preferences.service.js";
+import { resolveTaxAccount } from "./tax.service.js";
 import { applyPriceAdjustments } from "./price-adjustment.service.js";
 import { attachLineAttributes, saveLineAttributes } from "./custom-attribute.service.js";
 
@@ -761,6 +762,7 @@ export async function createSalesInvoice(
     salesCategoryId?: string;
     giftVoucherCodes?: string[];
     giftVoucherCode?: string;
+    taxId?: string;
     lines: SalesLineInput[];
   },
 ) {
@@ -895,7 +897,9 @@ export async function createSalesInvoice(
   const salesPref = await salesPrefs(db, ctx.companyId);
   const revenueAccount = await accountIdByCode(db, ctx.companyId, salesPref.salesAccount);
   const accruedAccount = await accountIdByCode(db, ctx.companyId, "1190");
-  const vatAccount = await accountIdByCode(db, ctx.companyId, "2110");
+  const vatAccount = body.taxId
+    ? await resolveTaxAccount(db, ctx.companyId, body.taxId, "SALES")
+    : await accountIdByCode(db, ctx.companyId, "2110");
   const arAccount = await accountIdByCode(db, ctx.companyId, "1200");
 
   let creditAccount = revenueAccount;

@@ -139,6 +139,7 @@ export class PurchasingController {
       poId?: string;
       taxAmount?: string | number;
       memo?: string;
+      taxId?: string;
       lines: PurchaseLineInput[];
     },
   ) {

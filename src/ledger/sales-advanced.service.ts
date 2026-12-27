@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError } from "../ledger.js";
 import { resolveItemId } from "./inventory.service.js";
+import { getModulePreferenceValues } from "./module-preferences.service.js";
 
 export const PRICE_TIER_TYPES = ["SALES", "PURCHASE"] as const;
 export type PriceTierType = (typeof PRICE_TIER_TYPES)[number];
@@ -291,7 +292,7 @@ export async function salesCommissionReport(
   query: { from?: string; to?: string } = {},
 ) {
   const params: unknown[] = [companyId];
-  let where = `si.company_id = $1 AND si.status = 'POSTED' AND si.salesperson_id IS NOT NULL`;
+  let where = `si.company_id = $1 AND si.status IN ('POSTED','PAID') AND si.salesperson_id IS NOT NULL`;
   if (query.from) {
     params.push(query.from);
     where += ` AND si.date >= $${params.length}`;
@@ -299,6 +300,11 @@ export async function salesCommissionReport(
   if (query.to) {
     params.push(query.to);
     where += ` AND si.date <= $${params.length}`;
+  }
+  const pref = await getModulePreferenceValues(db, companyId, "general");
+  const commissionBase = String(pref.commissionBase) === "PAID" ? "PAID" : "INVOICE";
+  if (commissionBase === "PAID") {
+    where += ` AND si.status = 'PAID'`;
   }
   const r = await db.query<{
     salesperson_id: string; code: string; name: string; commission_percent: string;

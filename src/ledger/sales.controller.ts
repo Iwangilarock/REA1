@@ -154,6 +154,7 @@ export class SalesController {
       salesCategoryId?: string;
       giftVoucherCodes?: string[];
       giftVoucherCode?: string;
+      taxId?: string;
       lines: SalesLineInput[];
     },
   ) {

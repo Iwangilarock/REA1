@@ -133,7 +133,15 @@ export class TaxController {
   @Post("taxes")
   async create(
     @Req() req: Request,
-    @Body() body: { code: string; name: string; kind: string; rate?: string | number; accountId?: string },
+    @Body() body: {
+      code: string;
+      name: string;
+      kind: string;
+      rate?: string | number;
+      accountId?: string;
+      salesAccountId?: string | null;
+      purchaseAccountId?: string | null;
+    },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
@@ -145,7 +153,13 @@ export class TaxController {
   async update(
     @Req() req: Request,
     @Param("id") id: string,
-    @Body() body: { name?: string; rate?: string | number; isActive?: boolean },
+    @Body() body: {
+      name?: string;
+      rate?: string | number;
+      isActive?: boolean;
+      salesAccountId?: string | null;
+      purchaseAccountId?: string | null;
+    },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");

@@ -472,3 +472,15 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - Respons buat faktur memuat `priceDifference`.
   - Test `test/f80-purchase-prefs.test.ts` (7 tes: default preferensi & validasi, ALWAYS murah/mahal, NEVER, SAME_PERIOD beda/sama periode, tolak qty berlebih).
   - Baseline: `npx tsc -p tsconfig.json --noEmit` exit 0; `npx vitest run` 88 file / 775 tes passed.
+
+- **F81**: Akun pajak per master dan sambungan preferensi umur/komisi:
+  - Migrasi `0075_f81_tax_master_accounts.sql`: kolom `taxes.sales_account_id` dan `taxes.purchase_account_id` (UUID, FK ke `accounts`).
+  - `tax.service.ts`: `TAX_SELECT` join 3 akun (`a`, `sa`, `pa`), `rowToJson` memuat `sales_account_id/code`, `purchase_account_id/code`; `createTax`/`updateTax` menerima `salesAccountId`/`purchaseAccountId` (null = kosong), validasi kode duplikat dan akun tak ada (`Account not found`); seed default PPN_OUT → akun penjualan, PPN_IN → akun pembelian.
+  - `tax.controller.ts`: body create menerima `salesAccountId`, `purchaseAccountId`; body update juga `isActive`.
+  - `sales.service.ts`/`sales.controller.ts`: faktur penjualan menerima `taxId`; `vatAccount = resolveTaxAccount(taxId, "SALES")` fallback `2110`.
+  - `purchasing.service.ts`/`purchasing.controller.ts`: faktur pembelian menerima `taxId`; `vatAccount = resolveTaxAccount(taxId, "PURCHASE")` fallback `1150`.
+  - `reports.service.ts`: aging piutang/hutang memakai preferensi `general.agingBase` (`INVOICE_DATE|DUE_DATE`) dan `general.defaultReceivableAgingDays`; bucket dinamis `1_D`, `(D+1)_(2D)`, `(2D+1)_(3D)`, `OVER_(3D)`; respons memuat `aging_base`, `bucket_days`, `totals.{current,d1_D,over_3D,total}`.
+  - `cash-inventory-reports.service.ts`: aging persediaan memakai `general.defaultInventoryAgingDays`; `bucketKeys` dinamis `0-D`, `(D+1)-2D`, `(2D+1)-3D`, `(3D+1)-6D`, `>6D`; validasi bucket `Invalid bucket (...)`; CSV memakai `bucketKeys`.
+  - `sales-advanced.service.ts`: laporan komisi memakai `general.commissionBase`; `PAID` hanya menghitung faktur berstatus `PAID`, default `INVOICE` menghitung `POSTED`+`PAID`.
+  - `public/index.html`: form master pajak tambah pilihan Akun Penjualan/Akun Pembelian; tabel menampilkan kolom akun penjualan/pembelian.
+  - Test `test/f81-tax-master-aging-prefs.test.ts` (6 tes).

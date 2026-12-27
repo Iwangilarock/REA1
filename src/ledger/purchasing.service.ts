@@ -14,6 +14,7 @@ import {
 import { resolveDueDate } from "./terms.js";
 import { resolveContact } from "./master-data.service.js";
 import { getModulePreferenceValues } from "./module-preferences.service.js";
+import { resolveTaxAccount } from "./tax.service.js";
 import { attachLineAttributes, saveLineAttributes } from "./custom-attribute.service.js";
 
 const SCALE = 10000n;
@@ -645,6 +646,7 @@ export async function createPurchaseInvoice(
     dueDate?: string;
     extraCosts?: { name?: string; amount: string | number }[];
     roundingAmount?: string | number;
+    taxId?: string;
     lines: PurchaseLineInput[];
   },
 ) {
@@ -692,7 +694,9 @@ export async function createPurchaseInvoice(
   const purchasePref = await purchasePrefs(db, ctx.companyId);
   const accruedAccount = await accountIdByCode(db, ctx.companyId, purchasePref.accruedPurchaseAccount);
   const inventoryAccount = await accountIdByCode(db, ctx.companyId, purchasePref.purchaseAccount);
-  const vatAccount = await accountIdByCode(db, ctx.companyId, "1150");
+  const vatAccount = body.taxId
+    ? await resolveTaxAccount(db, ctx.companyId, body.taxId, "PURCHASE")
+    : await accountIdByCode(db, ctx.companyId, "1150");
   const apAccount = await accountIdByCode(db, ctx.companyId, "2100");
   const roundingAccount = await accountIdByCode(db, ctx.companyId, purchasePref.roundingAccount);
   const differenceAccount = await accountIdByCode(db, ctx.companyId, purchasePref.differenceAccount);

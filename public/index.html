@@ -1908,10 +1908,12 @@
               <option value="PPH_4_2">PPh 4 ayat 2</option>
             </select></label>
             <label>Tarif (%)<input id="taxRate" type="number" step="0.01" /></label>
+            <label>Akun Penjualan<select id="taxSalesAccount"></select></label>
+            <label>Akun Pembelian<select id="taxPurchaseAccount"></select></label>
             <button id="taxSave">Tambah Pajak</button>
           </div>
           <p id="taxMsg" class="msg"></p>
-          <table><thead><tr><th>Kode</th><th>Nama</th><th>Jenis</th><th class="num">Tarif %</th><th>Akun</th><th>Status</th><th></th></tr></thead><tbody id="taxBody"></tbody></table>
+          <table><thead><tr><th>Kode</th><th>Nama</th><th>Jenis</th><th class="num">Tarif %</th><th>Akun</th><th>Akun Penjualan</th><th>Akun Pembelian</th><th>Status</th><th></th></tr></thead><tbody id="taxBody"></tbody></table>
 
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Serial Faktur Pajak (NSFP)</h3>
           <div class="row" style="margin-bottom:8px">
@@ -6972,8 +6974,10 @@
         } catch (e) { setMsg("ctXmlMsg", e.message, "err"); }
         try {
           const t = await api("/taxes");
+          if (!$("taxSalesAccount").options.length) $("taxSalesAccount").innerHTML = accountOptions("");
+          if (!$("taxPurchaseAccount").options.length) $("taxPurchaseAccount").innerHTML = accountOptions("");
           $("taxBody").innerHTML = (t.data || []).map((x) => `<tr><td>${x.code}</td><td>${x.name}</td><td>${x.kind}</td>
-            <td class="num">${money(x.rate)}</td><td>${x.account_code || ""}</td><td>${x.is_active ? "Aktif" : "Nonaktif"}</td>
+            <td class="num">${money(x.rate)}</td><td>${x.account_code || ""}</td><td>${x.sales_account_code || ""}</td><td>${x.purchase_account_code || ""}</td><td>${x.is_active ? "Aktif" : "Nonaktif"}</td>
             <td><button class="ghost taxDel" data-id="${x.id}">Hapus</button></td></tr>`).join("");
           $("taxBody").querySelectorAll(".taxDel").forEach((b) => b.onclick = async () => {
             if (!confirm("Hapus pajak ini?")) return;
@@ -7141,9 +7145,12 @@
       };
       $("taxSave").onclick = async () => {
         try {
-          const r = await api("/taxes", { method: "POST", body: JSON.stringify({ code: $("taxCode").value, name: $("taxName").value, kind: $("taxKind").value, rate: $("taxRate").value || "0" }) });
+          const taxBody = { code: $("taxCode").value, name: $("taxName").value, kind: $("taxKind").value, rate: $("taxRate").value || "0" };
+          if ($("taxSalesAccount").value) taxBody.salesAccountId = $("taxSalesAccount").value;
+          if ($("taxPurchaseAccount").value) taxBody.purchaseAccountId = $("taxPurchaseAccount").value;
+          const r = await api("/taxes", { method: "POST", body: JSON.stringify(taxBody) });
           setMsg("taxMsg", `Pajak ${r.code} tersimpan`, "ok");
-          $("taxCode").value = ""; $("taxName").value = ""; $("taxRate").value = "";
+          $("taxCode").value = ""; $("taxName").value = ""; $("taxRate").value = ""; $("taxSalesAccount").value = ""; $("taxPurchaseAccount").value = "";
           await loadTaxTab();
         } catch (e) { setMsg("taxMsg", e.message, "err"); }
       };

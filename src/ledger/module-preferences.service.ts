@@ -31,7 +31,7 @@ export const MODULE_SPECS: Record<string, ModuleSpec> = {
       fiscalYearStartMonth: { label: "Tahun Buku Mulai Bulan", kind: "int", default: 1, min: 1, max: 12, column: "fiscal_year_start_month" },
       defaultReceivableAgingDays: { label: "Umur Piutang Default (hari)", kind: "int", default: 30, min: 1, max: 3650, column: "default_receivable_aging_days" },
       defaultInventoryAgingDays: { label: "Umur Persediaan Default (hari)", kind: "int", default: 30, min: 1, max: 3650, column: "default_inventory_aging_days" },
-      agingBase: { label: "Dasar Umur Piutang", kind: "enum", default: "INVOICE_DATE", options: ["INVOICE_DATE", "DUE_DATE"], column: "aging_base" },
+      agingBase: { label: "Dasar Umur Piutang", kind: "enum", default: "DUE_DATE", options: ["DUE_DATE", "INVOICE_DATE"], column: "aging_base" },
       decimalFormat: { label: "Format Desimal Angka", kind: "enum", default: "ID", options: ["ID", "EN"], column: "decimal_format" },
       commissionBase: { label: "Dasar Komisi", kind: "enum", default: "INVOICE", options: ["INVOICE", "PAID"], column: "commission_base" },
     },

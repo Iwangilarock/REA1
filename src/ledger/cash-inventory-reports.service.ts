@@ -5,6 +5,7 @@
 import type { Queryable } from "../db.js";
 import { dec, fmt, LedgerError } from "../ledger.js";
 import { requireDate, requireRange } from "./reports.service.js";
+import { getModulePreferenceValues } from "./module-preferences.service.js";
 import { replayFifo } from "./inventory.service.js";
 
 type Cell = string | number | null;
@@ -13,7 +14,18 @@ type Table = { filename: string; header: string[]; rows: Cell[][] };
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const AGE_BUCKET_KEYS = ["0-30", "31-60", "61-90", "91-180", ">180"] as const;
-export type AgeBucket = (typeof AGE_BUCKET_KEYS)[number];
+export type AgeBucket = string;
+
+function agingBucketKeys(days: number): string[] {
+  return [`0-${days}`, `${days + 1}-${days * 2}`, `${days * 2 + 1}-${days * 3}`, `${days * 3 + 1}-${days * 6}`, `>${days * 6}`];
+}
+
+async function inventoryAgingConfig(db: Queryable, companyId: string): Promise<{ days: number; keys: string[] }> {
+  const p = await getModulePreferenceValues(db, companyId, "general");
+  const raw = Number(p.defaultInventoryAgingDays);
+  const days = Number.isInteger(raw) && raw >= 1 ? raw : 30;
+  return { days, keys: agingBucketKeys(days) };
+}
 
 export type CashKindFilter = "ALL" | "RECEIPT" | "PAYMENT" | "TRANSFER" | "TRANSFER_IN";
 const CASH_KINDS: CashKindFilter[] = ["ALL", "RECEIPT", "PAYMENT", "TRANSFER", "TRANSFER_IN"];
@@ -60,21 +72,21 @@ function parseStatusFilter(v?: string): "ALL" | "RECONCILED" | "UNRECONCILED" {
   return s;
 }
 
-function parseBucket(v?: string): AgeBucket | null {
+function parseBucket(v: string | undefined, keys: string[]): AgeBucket | null {
   const s = (v ?? "").trim();
   if (!s) return null;
-  if (!(AGE_BUCKET_KEYS as readonly string[]).includes(s)) {
-    throw new LedgerError(`Invalid bucket (${AGE_BUCKET_KEYS.join(", ")})`, 400);
+  if (!keys.includes(s)) {
+    throw new LedgerError(`Invalid bucket (${keys.join(", ")})`, 400);
   }
-  return s as AgeBucket;
+  return s;
 }
 
-function ageBucket(days: number): AgeBucket {
-  if (days <= 30) return "0-30";
-  if (days <= 60) return "31-60";
-  if (days <= 90) return "61-90";
-  if (days <= 180) return "91-180";
-  return ">180";
+function ageBucket(days: number, base: number): AgeBucket {
+  if (days <= base) return `0-${base}`;
+  if (days <= base * 2) return `${base + 1}-${base * 2}`;
+  if (days <= base * 3) return `${base * 2 + 1}-${base * 3}`;
+  if (days <= base * 6) return `${base * 3 + 1}-${base * 6}`;
+  return `>${base * 6}`;
 }
 
 function ratio4(n: bigint, d: bigint): string {
@@ -1883,7 +1895,8 @@ async function collectAgingLayers(
   const asOf = optAsOf(asOfRaw);
   const itemId = optUuid(itemIdRaw, "itemId");
   const warehouseId = optUuid(warehouseIdRaw, "warehouseId");
-  const bucketFilter = parseBucket(bucketRaw);
+  const agingCfg = await inventoryAgingConfig(db, companyId);
+  const bucketFilter = parseBucket(bucketRaw, agingCfg.keys);
   if (itemId) await loadItem(db, companyId, itemId);
   if (warehouseId) await assertWarehouse(db, companyId, warehouseId);
   const params: unknown[] = [companyId, asOf];
@@ -1922,7 +1935,7 @@ async function collectAgingLayers(
     for (const l of res.layers) {
       if (l.qty <= 0n) continue;
       const ageDays = Math.max(0, dayDiff(l.date, asOf));
-      const bucket = ageBucket(ageDays);
+      const bucket = ageBucket(ageDays, agingCfg.days);
       if (bucketFilter && bucket !== bucketFilter) continue;
       layers.push({
         itemId: c.item_id,
@@ -1960,18 +1973,15 @@ export interface InventoryAgingRow {
   oldestAgeDays: number | null;
 }
 
-function emptyBuckets(): Record<AgeBucket, { qty: bigint; value: bigint }> {
-  return {
-    "0-30": { qty: 0n, value: 0n },
-    "31-60": { qty: 0n, value: 0n },
-    "61-90": { qty: 0n, value: 0n },
-    "91-180": { qty: 0n, value: 0n },
-    ">180": { qty: 0n, value: 0n },
-  };
+function emptyBuckets(keys: string[]): Record<AgeBucket, { qty: bigint; value: bigint }> {
+  const out: Record<AgeBucket, { qty: bigint; value: bigint }> = {};
+  for (const k of keys) out[k] = { qty: 0n, value: 0n };
+  return out;
 }
 
 export interface InventoryAgingReport {
   asOf: string;
+  bucketKeys: string[];
   rows: InventoryAgingRow[];
   totals: {
     buckets: Record<AgeBucket, { qty: string; value: string }>;
@@ -1996,6 +2006,7 @@ export async function inventoryAging(
     warehouseIdRaw,
     bucketRaw,
   );
+  const bucketKeys = (await inventoryAgingConfig(db, companyId)).keys;
   const map = new Map<
     string,
     {
@@ -2013,7 +2024,7 @@ export async function inventoryAging(
     if (!entry) {
       entry = {
         base: l,
-        buckets: emptyBuckets(),
+        buckets: emptyBuckets(bucketKeys),
         totalQty: 0n,
         totalValue: 0n,
         oldestDate: null,
@@ -2030,7 +2041,7 @@ export async function inventoryAging(
       entry.oldestAgeDays = l.ageDays;
     }
   }
-  const totBuckets = emptyBuckets();
+  const totBuckets = emptyBuckets(bucketKeys);
   let totQty = 0n;
   let totVal = 0n;
   const rows: InventoryAgingRow[] = [];
@@ -2041,7 +2052,7 @@ export async function inventoryAging(
   );
   for (const e of entries) {
     const buckets = {} as Record<AgeBucket, { qty: string; value: string }>;
-    for (const k of AGE_BUCKET_KEYS) {
+    for (const k of bucketKeys) {
       buckets[k] = { qty: fmt(e.buckets[k].qty), value: fmt(e.buckets[k].value) };
       totBuckets[k].qty += e.buckets[k].qty;
       totBuckets[k].value += e.buckets[k].value;
@@ -2064,11 +2075,12 @@ export async function inventoryAging(
     });
   }
   const totBucketsOut = {} as Record<AgeBucket, { qty: string; value: string }>;
-  for (const k of AGE_BUCKET_KEYS) {
+  for (const k of bucketKeys) {
     totBucketsOut[k] = { qty: fmt(totBuckets[k].qty), value: fmt(totBuckets[k].value) };
   }
   return {
     asOf,
+    bucketKeys,
     rows,
     totals: { buckets: totBucketsOut, qty: fmt(totQty), value: fmt(totVal) },
   };
@@ -2084,7 +2096,7 @@ export async function inventoryAgingCsv(
 ): Promise<Table> {
   const rep = await inventoryAging(db, companyId, asOfRaw, itemIdRaw, warehouseIdRaw, bucketRaw);
   const header = ["Kode", "Nama Barang", "Satuan", "Gudang"];
-  for (const k of AGE_BUCKET_KEYS) {
+  for (const k of rep.bucketKeys) {
     header.push(`Qty ${k}`, `Nilai ${k}`);
   }
   header.push("Total Qty", "Total Nilai", "Tanggal Tertua", "Umur Tertua (Hari)");
@@ -2093,7 +2105,7 @@ export async function inventoryAgingCsv(
     header,
     rows: rep.rows.map((r) => {
       const row: Cell[] = [r.itemCode, r.itemName, r.unit, r.warehouseName];
-      for (const k of AGE_BUCKET_KEYS) {
+      for (const k of rep.bucketKeys) {
         row.push(r.buckets[k].qty, r.buckets[k].value);
       }
       row.push(r.totalQty, r.totalValue, r.oldestDate ?? "", r.oldestAgeDays ?? "");
