@@ -113,7 +113,7 @@ async function getLines(db: Queryable, companyId: string, workId: string) {
   }>(
     `SELECT id, item_id, description, qty, unit_cost, amount
        FROM order_work_lines WHERE order_work_id = $1 AND company_id = $2
-      ORDER BY created_at, id`,
+      ORDER BY description, id`,
     [workId, companyId],
   );
   return r.rows;

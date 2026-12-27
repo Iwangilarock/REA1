@@ -567,7 +567,7 @@ Dump `vendor-kat.txt` adalah halaman "Page Not Found", jadi tidak ada uraian fit
 |---|---|---|---|---|
 | 1 | Preferensi — umum (`company_settings`) | ADA | `0010_settings.sql`; `GET/PUT settings`; `module-preferences` 17 modul (`0066_f64_module_preferences.sql`) | alamat, telepon, email, npwp, tahun buku, tax_enabled, tax_rate, footer |
 | 1.1 | Tab Fitur (Perusahaan/Penjualan/Pembelian/Persediaan) | SEBAGIAN | `module_preferences` modul `general`/`sales`/`purchase`/`inventory` (`src/ledger/module-preferences.service.ts`) | toggle fitur per modul belum ada |
-| 1.2 | Preferensi Penjualan (nilai retur, termasuk pajak) | SEBAGIAN | `module_preferences.sales`: `defaultSalesAccount`, `salesInvoiceMemo`, `salesOrderMemo`, `deliveryMemo`, `defaultPaymentTermDays` | nilai retur & toggle pajak default belum |
+| 1.2 | Preferensi Penjualan (nilai retur, termasuk pajak) | ADA | `module_preferences.sales.salesReturnTaxMode` (`EXCLUDE|INCLUDE`); retur tanpa `taxAmount` menghitung pajak proporsional dari faktur saat INCLUDE | nilai eksplisit tetap dipakai |
 | 1.3 | Preferensi Pembelian (akun selisih, update stok) | SEBAGIAN | `module_preferences.purchase`: `defaultPurchaseAccount`, `purchaseInvoiceMemo`, `purchaseOrderMemo`, `receiptMemo`, `defaultPaymentTermDays` | toggle update harga/qty penerimaan & akun selisih belum |
 | 1.4 | Preferensi Akun (akun default) | ADA | `MODULE_SPECS` 17 modul: `bank`, `accounting`, `manufacturing`, `projects`, `fixed-assets`, `shipping`, `expense`, `inventory`, dll. | sisa akun hardcoded `accountByCode` di payroll/tax |
 | 1.5 | Preferensi Pajak (NPWP, PKP, DPP 11/12) | SEBAGIAN | `company_settings.npwp`, `tax_enabled`, `tax_rate`, `default_pph21_rate`, `default_pph26_rate`; `module_preferences.tax` | PKP, pengukuhan, KLU, NITKU, alamat pajak, DPP 11/12 belum |
@@ -600,6 +600,6 @@ Dump `vendor-kat.txt` adalah halaman "Page Not Found", jadi tidak ada uraian fit
 ### Hitungan
 
 - **ADA**: 23 — Preferensi — umum (`company_settings`), Preferensi Akun (akun default), Akses Grup + batas anggaran operator, Approval / Penyetuju transaksi, Pengguna, Penomoran otomatis/fleksibel, Desain Cetakan, Cabang, Departemen & Proyek, Syarat Pembayaran, Pengiriman, FOB, Karyawan, Gaji/Tunjangan (master), Pencatatan Gaji + PPh 21, Transaksi Berulang (per periode + massal), Proses Akhir Bulan, Pencatatan Beban (akrual), Kategori Pelanggan, Kategori Penjualan, Kategori Barang, Merek Barang, Kategori Pemasok.
-- **SEBAGIAN**: 7 — Tab Fitur (Perusahaan/Penjualan/Pembelian/Persediaan), Preferensi Penjualan (nilai retur, termasuk pajak), Preferensi Pembelian (akun selisih, update stok), Preferensi Pajak (NPWP, PKP, DPP 11/12), Preferensi Persetujuan (toggle), Preferensi Lain-lain (format, umur, komisi, email), Pajak — master, tipe, PPh 23.
+- **SEBAGIAN**: 6 — Tab Fitur (Perusahaan/Penjualan/Pembelian/Persediaan), Preferensi Pembelian (akun selisih, update stok), Preferensi Pajak (NPWP, PKP, DPP 11/12), Preferensi Persetujuan (toggle), Preferensi Lain-lain (format, umur, komisi, email), Pajak — master, tipe, PPh 23.
 - **BELUM**: 1 — Atribut Tambahan.
 - **Prioritas tersisa**: kelengkapan data pajak perusahaan (PKP/KLU/NITKU/DPP 11-12), editor layout cetakan.

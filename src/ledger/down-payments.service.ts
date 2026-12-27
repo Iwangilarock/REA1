@@ -793,6 +793,14 @@ async function createReturn(
     tax = dec(body.taxAmount);
     if (tax < 0n) throw new LedgerError("taxAmount cannot be negative", 400);
   }
+  if (kind === "SALES" && body.taxAmount === undefined) {
+    const salesPref = await getModulePreferenceValues(db, ctx.companyId, "sales");
+    if (salesPref.salesReturnTaxMode === "INCLUDE") {
+      const invoiceTax = dec((invRow as { tax_amount?: string }).tax_amount ?? "0");
+      const invoiceTotal = dec((invRow as { total?: string }).total ?? "0");
+      if (invoiceTax > 0n && invoiceTotal > 0n) tax = invoiceTax * total / invoiceTotal;
+    }
+  }
   if (total + tax <= 0n) throw new LedgerError("Return total must be greater than 0", 400);
 
   const exchangeLines = Array.isArray(body.exchangeLines) && body.exchangeLines.length > 0

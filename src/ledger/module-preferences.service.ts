@@ -49,6 +49,7 @@ export const MODULE_SPECS: Record<string, ModuleSpec> = {
       salesOrderMemo: { label: "Catatan Default Pesanan Penjualan", kind: "string", default: "" },
       deliveryMemo: { label: "Catatan Default Pengiriman", kind: "string", default: "" },
       defaultPaymentTermDays: { label: "Termin Bayar Default (hari)", kind: "int", default: 30, min: 0, max: 3650, column: "default_payment_term_days" },
+      salesReturnTaxMode: { label: "Pajak Retur Penjualan", kind: "enum", default: "EXCLUDE", options: ["INCLUDE", "EXCLUDE"] },
     },
   },
   purchase: {

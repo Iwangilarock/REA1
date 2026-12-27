@@ -549,18 +549,19 @@ function attrVarKey(name: unknown): string {
 }
 
 function attrVarsOf(doc: PrintDoc): Record<string, string> {
-  const out: Record<string, string> = {};
+  const values = new Map<string, Set<string>>();
   for (const l of doc.lines ?? []) {
     const attrs = Array.isArray(l.attributes) ? (l.attributes as Array<Record<string, unknown>>) : [];
     for (const a of attrs) {
       const key = attrVarKey(a.name);
       const val = String(a.value ?? "").trim();
       if (key === "attr_" || !val) continue;
-      const prev = out[key];
-      if (!prev) out[key] = val;
-      else if (!prev.split(", ").includes(val)) out[key] = `${prev}, ${val}`;
+      if (!values.has(key)) values.set(key, new Set());
+      values.get(key)!.add(val);
     }
   }
+  const out: Record<string, string> = {};
+  for (const [key, vals] of values) out[key] = [...vals].sort((a, b) => b.localeCompare(a)).join(", ");
   return out;
 }
 

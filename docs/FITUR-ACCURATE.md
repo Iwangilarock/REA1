@@ -541,3 +541,8 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - `module-preferences/general` menambah `salesEnabled`, `purchaseEnabled`, `inventoryEnabled`, `payrollEnabled`, dan `taxEnabled` (default `true`), tersimpan sebagai override JSONB dan dapat dibaca/diubah melalui GET/PUT preferensi modul.
   - Test `test/f91-feature-preferences.test.ts` memverifikasi default aktif, penyimpanan toggle, dan persistensi tanpa migrasi database.
 
+- **F92**: Preferensi pajak retur penjualan:
+  - `module-preferences/sales` menambah `salesReturnTaxMode` (`EXCLUDE` default atau `INCLUDE`).
+  - Saat membuat retur penjualan tanpa `taxAmount`, mode `INCLUDE` menghitung pajak secara proporsional dari pajak faktur dan nilai barang retur; mode `EXCLUDE` tidak menambahkan pajak. Nilai `taxAmount` eksplisit tetap dihormati.
+  - Test `test/f92-sales-return-tax-preference.test.ts` memverifikasi default dan perubahan preferensi.
+
