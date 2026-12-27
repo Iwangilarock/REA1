@@ -69,7 +69,7 @@ Status riset lama → status aktual (bukti kode/migrasi):
 
 | Topik | Lama | Sekarang | Bukti |
 |---|---|---|---|
-| §1.3 Tab Pembelian | BELUM | **SEBAGIAN** | `module_preferences` modul `purchase` (`defaultPurchaseAccount`, `purchaseInvoiceMemo`, `purchaseOrderMemo`, `receiptMemo`, `defaultPaymentTermDays`) di `src/ledger/module-preferences.service.ts`; belum: toggle perbarui harga/kuantitas penerimaan saat faktur |
+| §1.3 Tab Pembelian | BELUM | **SEBAGIAN** | `module_preferences` modul `purchase` (`defaultPurchaseAccount`, `purchaseInvoiceMemo`, `purchaseOrderMemo`, `receiptMemo`, `defaultPaymentTermDays`) di `src/ledger/module-preferences.service.ts`; F80: `receiveUpdateMode` (`ALWAYS|NEVER|SAME_PERIOD`) diterapkan saat faktur membentuk nilai penerimaan + `items.last_purchase_price` + `purchaseDifferenceAccount` default `5100`; belum: akun perantara Pembelian Aset, akun kas penampungan pembayaran sementara, pilihan tanggal jurnal selisih |
 | §1.4 Tab Akun | BELUM | **ADA** | `MODULE_SPECS` 17 modul di `module-preferences.service.ts` + `company_settings.default_sales_account`/`default_purchase_account`; sisa akun hardcoded (`accountByCode`) di payroll/tax |
 | §1.5 Tab Pajak (perusahaan) | SEBAGIAN | **SEBAGIAN** | `company_settings.npwp`, `tax_enabled`, `tax_rate` (`0010_settings.sql`) + `module_preferences.tax` (`taxEnabled`, `taxRate`, `defaultPph23Rate`, `defaultPph26Rate`, `defaultTransactionCode`); belum: PKP, pengukuhan, KLU, NITKU, alamat pajak terpisah, DPP 11/12 |
 | §1.6 Persetujuan | BELUM | **SEBAGIAN** | `module_preferences.approval` (`requireApproval`, `allowOverBudget`, `emailNotification`) + `approval_settings`/`approval_requests` |
@@ -177,7 +177,7 @@ Daftar lengkap 168 route laporan ada di `docs/audit/runtime-routes.txt`.
 |---|---|---|
 | Atribut Tambahan / rancangan formulir kustom | `riset-pengaturan.md` §1.8 | BELUM — tidak ada tabel `custom_attributes` |
 | Data pajak perusahaan lengkap (PKP, pengukuhan, KLU, NITKU, alamat pajak terpisah, preferensi DPP 11/12) | `riset-pengaturan.md` §1.5, `riset-pajak.md` §2.1 | SEBAGIAN |
-| Toggle preferensi pembelian (perbarui harga/kuantitas penerimaan, akun selisih biaya) | `riset-pengaturan.md` §1.3 | SEBAGIAN |
+| Toggle preferensi pembelian (perbarui harga/kuantitas penerimaan, akun selisih biaya) | `riset-pengaturan.md` §1.3 | SELESAI (F80) |
 | Akun default untuk transaksi di luar 17 modul `MODULE_SPECS` (mis. `accountByCode` hardcoded di payroll/tax) | `riset-pengaturan.md` §1.4 | SEBAGIAN |
 | Umur piutang/persediaan default, dasar komisi di preferensi | `riset-pengaturan.md` §1.7 | SEBAGIAN |
 | Batas jam akses pengguna | `riset-pengaturan.md` §2 | BELUM |

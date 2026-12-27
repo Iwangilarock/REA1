@@ -38,6 +38,7 @@ async function purchasePrefs(
   purchaseMemo: string;
   accruedPurchaseAccount: string;
   roundingAccount: string;
+  differenceAccount: string;
   receiveUpdateMode: string;
 }> {
   const p = await getModulePreferenceValues(db, companyId, "purchase");
@@ -46,8 +47,26 @@ async function purchasePrefs(
     purchaseMemo: String(p.purchaseInvoiceMemo ?? ""),
     accruedPurchaseAccount: String(p.accruedPurchaseAccount || "2150"),
     roundingAccount: String(p.purchaseRoundingAccount || "6900"),
+    differenceAccount: String(p.purchaseDifferenceAccount || "5100"),
     receiveUpdateMode: String(p.receiveUpdateMode || "ALWAYS"),
   };
+}
+
+async function receiptsSamePeriod(
+  db: Queryable,
+  companyId: string,
+  poId: string | undefined,
+  date: string,
+): Promise<boolean> {
+  if (!poId) return true;
+  const r = await db.query<{ period: string }>(
+    `SELECT DISTINCT to_char(date, 'YYYY-MM') AS period
+       FROM goods_receipts
+      WHERE company_id = $1 AND po_id = $2 AND status = 'POSTED'`,
+    [companyId, poId],
+  );
+  const period = String(date).slice(0, 7);
+  return r.rows.length === 0 || r.rows.every((row) => String(row.period).slice(0, 7) === period);
 }
 
 async function accountIdByCode(db: Queryable, companyId: string, code: string): Promise<string> {
@@ -308,6 +327,17 @@ async function receivedQtyForPoLine(db: Queryable, companyId: string, poLineId: 
        JOIN goods_receipts gr ON gr.id = grl.receipt_id
       WHERE grl.company_id = $1 AND grl.po_line_id = $2 AND gr.status = 'POSTED'`,
     [companyId, poLineId],
+  );
+  return dec(r.rows[0]?.qty ?? "0");
+}
+
+async function receivedQtyForPo(db: Queryable, companyId: string, poId: string): Promise<bigint> {
+  const r = await db.query<{ qty: string }>(
+    `SELECT COALESCE(SUM(grl.qty),0) AS qty
+       FROM goods_receipt_lines grl
+       JOIN goods_receipts gr ON gr.id = grl.receipt_id
+      WHERE grl.company_id = $1 AND gr.po_id = $2 AND gr.status = 'POSTED'`,
+    [companyId, poId],
   );
   return dec(r.rows[0]?.qty ?? "0");
 }
@@ -665,23 +695,33 @@ export async function createPurchaseInvoice(
   const vatAccount = await accountIdByCode(db, ctx.companyId, "1150");
   const apAccount = await accountIdByCode(db, ctx.companyId, "2100");
   const roundingAccount = await accountIdByCode(db, ctx.companyId, purchasePref.roundingAccount);
+  const differenceAccount = await accountIdByCode(db, ctx.companyId, purchasePref.differenceAccount);
 
   if (body.poId && expenseAccountIds.length > 0) {
     throw new LedgerError("Expense lines cannot be used with a purchase order", 400);
   }
 
   let debitAccount = inventoryAccount;
+  let receivedValue = 0n;
   if (body.poId) {
     const po = await getPoRow(db, ctx.companyId, body.poId);
     void po;
-    const receivedValue = await receivedValueForPo(db, ctx.companyId, body.poId);
+    receivedValue = await receivedValueForPo(db, ctx.companyId, body.poId);
     if (receivedValue <= 0n) {
       throw new LedgerError("No goods received for this purchase order", 400);
     }
-    if (linesTotal > receivedValue) {
-      throw new LedgerError("Invoice total exceeds received goods value", 400);
+    const receivedQty = await receivedQtyForPo(db, ctx.companyId, body.poId);
+    const invoiceQty = lines.filter((l) => !l.accountId).reduce((acc, l) => acc + l.qty, 0n);
+    if (invoiceQty > receivedQty) {
+      throw new LedgerError("Invoice quantity exceeds received quantity", 400);
     }
     debitAccount = accruedAccount;
+  }
+  // ALWAYS: nilai penerimaan diperbarui mengikuti faktur. NEVER: tidak diperbarui.
+  // SAME_PERIOD: hanya bila tanggal faktur dan penerimaan barang satu periode.
+  let updateReceivedValue = purchasePref.receiveUpdateMode === "ALWAYS";
+  if (purchasePref.receiveUpdateMode === "SAME_PERIOD") {
+    updateReceivedValue = await receiptsSamePeriod(db, ctx.companyId, body.poId, body.date);
   }
 
   const goodsTotal = lines.filter((l) => !l.accountId).reduce((acc, l) => acc + l.amount, 0n);
@@ -691,7 +731,19 @@ export async function createPurchaseInvoice(
     expenseByAccount.set(l.accountId, (expenseByAccount.get(l.accountId) ?? 0n) + l.amount);
   }
   const journalLines: { accountId: string; debit?: string; credit?: string }[] = [];
-  if (goodsTotal > 0n) journalLines.push({ accountId: debitAccount, debit: fmt(goodsTotal) });
+  const priceDifference = body.poId && goodsTotal > 0n ? goodsTotal - receivedValue : 0n;
+  if (body.poId && goodsTotal > 0n) {
+    // Pelunasan Utang Belum Ditagih sebesar nilai penerimaan; selisih harga masuk persediaan
+    // (bila penerimaan diperbarui) atau akun selisih biaya pembelian.
+    if (receivedValue > 0n) journalLines.push({ accountId: accruedAccount, debit: fmt(receivedValue) });
+    if (priceDifference > 0n) {
+      journalLines.push({ accountId: updateReceivedValue ? inventoryAccount : differenceAccount, debit: fmt(priceDifference) });
+    } else if (priceDifference < 0n) {
+      journalLines.push({ accountId: updateReceivedValue ? inventoryAccount : differenceAccount, credit: fmt(-priceDifference) });
+    }
+  } else if (goodsTotal > 0n) {
+    journalLines.push({ accountId: debitAccount, debit: fmt(goodsTotal) });
+  }
   for (const [accountId, amount] of expenseByAccount) {
     journalLines.push({ accountId, debit: fmt(amount) });
   }
@@ -739,6 +791,11 @@ export async function createPurchaseInvoice(
       [lineId, ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount), l.itemId, l.accountId],
     );
     await saveLineAttributes(db, ctx, "PURCHASE_INVOICE", id, lineId, l.attributes);
+    if (updateReceivedValue && l.itemId) {
+      await db.query(`UPDATE items SET last_purchase_price = $1 WHERE id = $2 AND company_id = $3`, [
+        fmt(l.unitPrice), l.itemId, ctx.companyId,
+      ]);
+    }
   }
   await audit(db, {
     companyId: ctx.companyId,
@@ -746,7 +803,7 @@ export async function createPurchaseInvoice(
     action: "POST",
     entity: "purchase_invoice",
     entityId: id,
-    detail: { number, journal: journal.number, total: fmt(total), tax: fmt(tax) },
+    detail: { number, journal: journal.number, total: fmt(total), tax: fmt(tax), priceDifference: fmt(priceDifference) },
   });
   return {
     id,
@@ -765,6 +822,7 @@ export async function createPurchaseInvoice(
     taxAmount: fmt(tax),
     total: fmt(total),
     totalPayable: fmt(total + tax),
+    priceDifference: fmt(priceDifference),
     journalId: journal.id,
     journalNumber: journal.number,
   };

@@ -458,3 +458,12 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - `public/index.html` tab Pengaturan: form tambah atribut, daftar atribut + hapus, pilihan atribut per jenis formulir (Faktur Penjualan/Pembelian).
   - Test `test/f79-custom-attributes.test.ts` (6 tes).
   - Baseline: `npx tsc -p tsconfig.json --noEmit` exit 0; `npx vitest run` 87 file / 768 tes passed.
+
+- **F80**: Preferensi pembelian — pembaruan harga/kuantitas penerimaan saat faktur pembelian (`docs/source/riset-pengaturan.md` §1.3):
+  - `module-preferences.service.ts`: field `purchase.purchaseDifferenceAccount` (Akun Selisih Biaya Pembelian, default `5100`); label `receiveUpdateMode` menjadi "Perbarui Harga/Kuantitas Penerimaan saat Faktur Pembelian" (`ALWAYS|NEVER|SAME_PERIOD`).
+  - `purchasing.service.ts` `createPurchaseInvoice`: debit Utang Belum Ditagih `2150` = nilai penerimaan barang (`receivedValue`), bukan total faktur. Selisih harga (`goodsTotal - receivedValue`) dibukukan ke Persediaan `1300` (debit bila faktur lebih mahal, kredit bila lebih murah) saat pembaruan diterapkan, atau ke akun selisih biaya pembelian (`purchaseDifferenceAccount`, default `5100`) saat tidak diterapkan.
+  - Mode: `ALWAYS` → nilai penerimaan & `items.last_purchase_price` diperbarui dari faktur; `NEVER` → tidak diperbarui; `SAME_PERIOD` → hanya bila periode (`YYYY-MM`) tanggal faktur sama dengan seluruh penerimaan barang PO terkait.
+  - Validasi kuantitas: faktur ditolak 400 `Invoice quantity exceeds received quantity` bila total qty barang faktur melebihi total qty barang diterima (sebelumnya membandingkan nilai uang).
+  - Respons buat faktur memuat `priceDifference`.
+  - Test `test/f80-purchase-prefs.test.ts` (7 tes: default preferensi & validasi, ALWAYS murah/mahal, NEVER, SAME_PERIOD beda/sama periode, tolak qty berlebih).
+  - Baseline: `npx tsc -p tsconfig.json --noEmit` exit 0; `npx vitest run` 88 file / 775 tes passed.
