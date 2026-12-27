@@ -351,7 +351,7 @@ Legenda status (dicek ke kode `src/ledger`, `src/auth`, `db/migrations`, `docs/F
 
 **Aturan penting.** Bisa berfungsi untuk piutang pelanggan maupun utang pemasok; daftar tampil lewat ikon tabel di halaman syarat pembayaran.
 
-**Status.** **ADA** — `payment_terms` (migrasi `0014_misc.sql`): `name`, `days`, `is_active`; endpoint `POST/GET/PATCH payment-terms` (F14); `resolveDueDate()` di `src/ledger/terms.ts` menghitung jatuh tempo (`date + days`) dan dipakai faktur jual/beli; dropdown di faktur. Belum: skema cicilan bertahap (hanya satu `days`).
+**Status.** **ADA** — `payment_terms` (migrasi `0014_misc.sql`) + cicilan bertahap `payment_term_installments` (F87, migrasi `0079_f87_payment_term_installments.sql`); endpoint `POST/GET/PATCH payment-terms` (F14), `POST` menerima `installments` dengan total persentase 100%; `resolveDueDate()` memakai hari cicilan terakhir sebagai jatuh tempo akhir. Belum: jadwal penagihan cicilan menjadi piutang terpisah per termin.
 
 ---
 

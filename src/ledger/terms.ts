@@ -22,13 +22,17 @@ export async function resolveDueDate(
 ): Promise<{ dueDate: string; paymentTermId: string | null }> {
   if (!isValidDateStr(date)) throw new LedgerError("Invalid date", 400);
   if (paymentTermId) {
-    const r = await db.query<{ days: number }>(
-      `SELECT days FROM payment_terms WHERE id = $1 AND company_id = $2`,
+    const r = await db.query<{ days: number; final_days: number }>(
+      `SELECT pt.days, COALESCE(MAX(pti.days), pt.days) AS final_days
+         FROM payment_terms pt
+         LEFT JOIN payment_term_installments pti ON pti.payment_term_id = pt.id
+        WHERE pt.id = $1 AND pt.company_id = $2
+        GROUP BY pt.id, pt.days`,
       [paymentTermId, companyId],
     );
     const term = r.rows[0];
     if (!term) throw new LedgerError("Payment term not found", 404);
-    return { dueDate: addDaysUtc(date, Number(term.days)), paymentTermId };
+    return { dueDate: addDaysUtc(date, Number(term.final_days)), paymentTermId };
   }
   if (dueDate) {
     if (!isValidDateStr(dueDate)) throw new LedgerError("Invalid dueDate", 400);

@@ -513,7 +513,9 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - `public/index.html`: placeholder input Isi / URL / Variabel menyebut `{{attr_warna}}`.
   - Test `test/f85-print-attribute-vars.test.ts` (2 tes: gabung nilai unik terurut dari beberapa baris + variabel kosong; dokumen tanpa atribut tetap render).
 
-- **F86**: Akses pengguna per desain cetakan (`allowedUserIds`):
+- **F87**: Syarat pembayaran bertahap: migrasi `0079_f87_payment_term_installments.sql` menambah `payment_term_installments` (urutan, persentase, hari jatuh tempo). `createPaymentTerm` menerima `installments`, memvalidasi persentase total 100% dan menyimpan jadwal. `resolveDueDate` memakai hari cicilan terakhir sebagai jatuh tempo akhir faktur, tetap kompatibel dengan syarat satu jatuh tempo.
+  - Test `test/f87-payment-term-installments.test.ts` memverifikasi tanggal jatuh tempo memakai offset cicilan terakhir.
+
   - Migrasi `0078_f86_print_template_access.sql`: `print_templates.allowed_user_ids JSONB NOT NULL DEFAULT '[]'`.
   - `print-template.service.ts`: field `allowedUserIds` di input/output; `checkAllowedUserIds` (harus array UUID unik, semua anggota perusahaan → error `Invalid user id` / `User not found`); `canViewTemplate` (array kosong = semua; OWNER/ADMIN selalu boleh); filter daftar di `listPrintTemplates`; `resolveTemplate` tolak `No access to print template` (403) bila templateId terbatas, default terbatas yang tak boleh dilihat → fallback cetakan bawaan; `renderDocument` menerima `viewer { userId, role }`.
   - `print.controller.ts`: teruskan `{ userId: ctx.userId, role: ctx.role }` ke daftar dan cetak.

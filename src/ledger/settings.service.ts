@@ -427,7 +427,7 @@ export async function listPaymentTerms(db: Queryable, companyId: string) {
 export async function createPaymentTerm(
   db: Queryable,
   ctx: { companyId: string; userId: string },
-  body: { name?: string; days?: number | string },
+  body: { name?: string; days?: number | string; installments?: { installmentNo?: number; percent?: number | string; days?: number | string }[] },
 ) {
   const name = String(body?.name ?? "").trim();
   if (!name) throw new LedgerError("name required", 400);
@@ -440,6 +440,20 @@ export async function createPaymentTerm(
     `INSERT INTO payment_terms (id, company_id, name, days) VALUES ($1,$2,$3,$4)`,
     [id, ctx.companyId, name, days],
   );
+  const installments = Array.isArray(body?.installments) ? body.installments : [];
+  let totalPercent = 0;
+  for (let i = 0; i < installments.length; i += 1) {
+    const x = installments[i] ?? {};
+    const no = Number(x.installmentNo ?? i + 1);
+    const percent = Number(x.percent);
+    const offset = Number(x.days);
+    if (!Number.isInteger(no) || no < 1 || !Number.isFinite(percent) || percent <= 0 || percent > 100 || !Number.isInteger(offset) || offset < 0) {
+      throw new LedgerError("Invalid payment term installment", 400);
+    }
+    totalPercent += percent;
+    await db.query(`INSERT INTO payment_term_installments (id, payment_term_id, installment_no, percent, days) VALUES ($1,$2,$3,$4,$5)`, [randomUUID(), id, no, percent, offset]);
+  }
+  if (installments.length && Math.abs(totalPercent - 100) > 0.0001) throw new LedgerError("Payment term installment percentages must total 100", 400);
   await audit(db, {
     companyId: ctx.companyId, userId: ctx.userId, action: "CREATE", entity: "payment_term", entityId: id,
     detail: { name, days },
