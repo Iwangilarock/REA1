@@ -506,3 +506,9 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - Migrasi `0077_f84_print_paper_f4.sql`: constraint `print_templates_paper_size_check` diperluas ke `A4,A5,LETTER,F4`.
   - `public/index.html`: opsi `F4` di select Kertas (`#ptPaper`).
   - Test `test/f84-print-paper-f4.test.ts` (1 tes: POST template paperSize F4 → `@page size: 215mm 330mm`, A4 tetap `A4`, `B5` ditolak `Invalid paper size`).
+
+- **F85**: Variabel atribut tambahan di desain cetakan (`{{attr_<nama>}}`):
+  - `print-template.service.ts`: `attrVarKey` (nama atribut → huruf kecil, non-alfanumerik jadi `_`, prefix `attr_`) + `attrVarsOf` (kumpulkan nilai atribut semua baris dokumen; unik; digabung `, `); spread ke `vars` `renderDocument` sehingga berlaku di elemen `TEXT`/`QR`/`BARCODE` semua placement.
+  - Contoh: atribut "Warna Produk" → `{{attr_warna_produk}}`; "Tanggal Kirim" → `{{attr_tanggal_kirim}}`. Variabel tak dikenal → string kosong.
+  - `public/index.html`: placeholder input Isi / URL / Variabel menyebut `{{attr_warna}}`.
+  - Test `test/f85-print-attribute-vars.test.ts` (2 tes: gabung nilai unik terurut dari beberapa baris + variabel kosong; dokumen tanpa atribut tetap render).

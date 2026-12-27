@@ -483,6 +483,26 @@ function fmtSum(a: string, b: string): string {
   return Number.isFinite(n) ? n.toFixed(4) : "0.0000";
 }
 
+function attrVarKey(name: unknown): string {
+  return "attr_" + String(name ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+}
+
+function attrVarsOf(doc: PrintDoc): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const l of doc.lines ?? []) {
+    const attrs = Array.isArray(l.attributes) ? (l.attributes as Array<Record<string, unknown>>) : [];
+    for (const a of attrs) {
+      const key = attrVarKey(a.name);
+      const val = String(a.value ?? "").trim();
+      if (key === "attr_" || !val) continue;
+      const prev = out[key];
+      if (!prev) out[key] = val;
+      else if (!prev.split(", ").includes(val)) out[key] = `${prev}, ${val}`;
+    }
+  }
+  return out;
+}
+
 const LAYOUT_VAR_RE = /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g;
 
 function layoutText(text: string, vars: Record<string, string>): string {
@@ -593,6 +613,7 @@ export async function renderDocument(
     total: amount(doc.total, decimalFormat),
     fob: doc.fob ?? "",
     delivery_term: doc.deliveryTermName ?? "",
+    ...attrVarsOf(doc),
   };
   const renderPlacement = (placement: PrintLayoutPlacement) =>
     layout.filter((e) => e.placement === placement).map((e) => renderLayoutElement(e, doc, vars, decimalFormat)).join("");

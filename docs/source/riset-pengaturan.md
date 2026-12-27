@@ -279,7 +279,7 @@ Legenda status (dicek ke kode `src/ledger`, `src/auth`, `db/migrations`, `docs/F
 
 **Aturan penting.** Ukuran layout menyesuaikan kertas (A4/F4); buat desain per tipe transaksi utama; simpan backup desain sebelum eksperimen.
 
-**Status.** **SEBAGIAN** — tabel `print_templates` (F28) + kolom `layout` JSONB (F82) dengan elemen `TEXT`, `IMAGE`, `TABLE`, `QR`, `BARCODE` dan editor di halaman Pengaturan. Belum ada: akses pengguna per desain, skrip atribut tambahan. Kertas A4/A5/LETTER/F4 tersedia (F84). *(Menu-tree: `accurate__company__print-layout`.)*
+**Status.** **SEBAGIAN** — tabel `print_templates` (F28) + kolom `layout` JSONB (F82) dengan elemen `TEXT`, `IMAGE`, `TABLE`, `QR`, `BARCODE` dan editor di halaman Pengaturan. Belum ada: akses pengguna per desain. Variabel atribut tambahan `{{attr_<nama>}}` tersedia (F85). Kertas A4/A5/LETTER/F4 tersedia (F84). *(Menu-tree: `accurate__company__print-layout`.)*
 
 ---
 
