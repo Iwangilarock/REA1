@@ -68,6 +68,36 @@ import {
   withholdingTaxReport,
   withholdingTaxReportCsv,
 } from "./finance-reports.service.js";
+import {
+  cashList,
+  cashListCsv,
+  bankStatement,
+  bankStatementCsv,
+  cashFlowByAccount,
+  cashFlowByAccountCsv,
+  bankReconciliation,
+  bankReconciliationCsv,
+  postdatedCheques,
+  postdatedChequesCsv,
+  bankTransactionStatus,
+  bankTransactionStatusCsv,
+  cashSummaryByBank,
+  cashSummaryByBankCsv,
+  cashActivityDetail,
+  cashActivityDetailCsv,
+  stockCard,
+  stockCardCsv,
+  inventoryValue,
+  inventoryValueCsv,
+  inventoryValueDetail,
+  inventoryValueDetailCsv,
+  inventoryAging,
+  inventoryAgingCsv,
+  inventoryAgingDetail,
+  inventoryAgingDetailCsv,
+  stockAvailability,
+  stockAvailabilityCsv,
+} from "./cash-inventory-reports.service.js";
 import { budgetVariance } from "./misc.service.js";
 import { balanceByDimension, profitLossByDimension } from "./dimension-reports.service.js";
 import {
@@ -822,6 +852,386 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     const table = await withholdingTaxReportCsv(db, ctx.companyId, kind, from, to);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/cash-list")
+  async cashList(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("bankAccountId") bankAccountId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return cashList(db, ctx.companyId, from, to, bankAccountId);
+  }
+
+  @Get("reports/cash-list.csv")
+  async cashListCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("bankAccountId") bankAccountId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await cashListCsv(db, ctx.companyId, from, to, bankAccountId);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/bank-statement")
+  async bankStatement(
+    @Req() req: Request,
+    @Query("bankAccountId") bankAccountId?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return bankStatement(db, ctx.companyId, bankAccountId, from, to);
+  }
+
+  @Get("reports/bank-statement.csv")
+  async bankStatementCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("bankAccountId") bankAccountId?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await bankStatementCsv(db, ctx.companyId, bankAccountId, from, to);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/cash-flow-by-account")
+  async cashFlowByAccount(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("bankAccountId") bankAccountId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return cashFlowByAccount(db, ctx.companyId, from, to, bankAccountId);
+  }
+
+  @Get("reports/cash-flow-by-account.csv")
+  async cashFlowByAccountCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("bankAccountId") bankAccountId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await cashFlowByAccountCsv(db, ctx.companyId, from, to, bankAccountId);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/bank-reconciliation")
+  async bankReconciliation(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("bankAccountId") bankAccountId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return bankReconciliation(db, ctx.companyId, from, to, bankAccountId);
+  }
+
+  @Get("reports/bank-reconciliation.csv")
+  async bankReconciliationCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("bankAccountId") bankAccountId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await bankReconciliationCsv(db, ctx.companyId, from, to, bankAccountId);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/postdated-cheques")
+  async postdatedCheques(
+    @Req() req: Request,
+    @Query("asOf") asOf?: string,
+    @Query("days") days?: string,
+    @Query("bankAccountId") bankAccountId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return postdatedCheques(db, ctx.companyId, asOf, days, bankAccountId);
+  }
+
+  @Get("reports/postdated-cheques.csv")
+  async postdatedChequesCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("asOf") asOf?: string,
+    @Query("days") days?: string,
+    @Query("bankAccountId") bankAccountId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await postdatedChequesCsv(db, ctx.companyId, asOf, days, bankAccountId);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/bank-transaction-status")
+  async bankTransactionStatus(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("bankAccountId") bankAccountId?: string,
+    @Query("status") status?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return bankTransactionStatus(db, ctx.companyId, from, to, bankAccountId, status);
+  }
+
+  @Get("reports/bank-transaction-status.csv")
+  async bankTransactionStatusCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("bankAccountId") bankAccountId?: string,
+    @Query("status") status?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await bankTransactionStatusCsv(db, ctx.companyId, from, to, bankAccountId, status);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/cash-summary")
+  async cashSummaryByBank(
+    @Req() req: Request,
+    @Query("kind") kind?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("bankAccountId") bankAccountId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return cashSummaryByBank(db, ctx.companyId, kind, from, to, bankAccountId);
+  }
+
+  @Get("reports/cash-summary.csv")
+  async cashSummaryByBankCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("kind") kind?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("bankAccountId") bankAccountId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await cashSummaryByBankCsv(db, ctx.companyId, kind, from, to, bankAccountId);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/cash-activity")
+  async cashActivityDetail(
+    @Req() req: Request,
+    @Query("kind") kind?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("bankAccountId") bankAccountId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return cashActivityDetail(db, ctx.companyId, kind, from, to, bankAccountId);
+  }
+
+  @Get("reports/cash-activity.csv")
+  async cashActivityDetailCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("kind") kind?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("bankAccountId") bankAccountId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await cashActivityDetailCsv(db, ctx.companyId, kind, from, to, bankAccountId);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/stock-card")
+  async stockCard(
+    @Req() req: Request,
+    @Query("itemId") itemId?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("warehouseId") warehouseId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return stockCard(db, ctx.companyId, itemId, from, to, warehouseId);
+  }
+
+  @Get("reports/stock-card.csv")
+  async stockCardCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("itemId") itemId?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("warehouseId") warehouseId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await stockCardCsv(db, ctx.companyId, itemId, from, to, warehouseId);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/inventory-value")
+  async inventoryValue(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("itemId") itemId?: string,
+    @Query("warehouseId") warehouseId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return inventoryValue(db, ctx.companyId, from, to, itemId, warehouseId);
+  }
+
+  @Get("reports/inventory-value.csv")
+  async inventoryValueCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("itemId") itemId?: string,
+    @Query("warehouseId") warehouseId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await inventoryValueCsv(db, ctx.companyId, from, to, itemId, warehouseId);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/inventory-value-detail")
+  async inventoryValueDetail(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("itemId") itemId?: string,
+    @Query("warehouseId") warehouseId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return inventoryValueDetail(db, ctx.companyId, from, to, itemId, warehouseId);
+  }
+
+  @Get("reports/inventory-value-detail.csv")
+  async inventoryValueDetailCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("itemId") itemId?: string,
+    @Query("warehouseId") warehouseId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await inventoryValueDetailCsv(db, ctx.companyId, from, to, itemId, warehouseId);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/inventory-aging")
+  async inventoryAging(
+    @Req() req: Request,
+    @Query("asOf") asOf?: string,
+    @Query("itemId") itemId?: string,
+    @Query("warehouseId") warehouseId?: string,
+    @Query("bucket") bucket?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return inventoryAging(db, ctx.companyId, asOf, itemId, warehouseId, bucket);
+  }
+
+  @Get("reports/inventory-aging.csv")
+  async inventoryAgingCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("asOf") asOf?: string,
+    @Query("itemId") itemId?: string,
+    @Query("warehouseId") warehouseId?: string,
+    @Query("bucket") bucket?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await inventoryAgingCsv(db, ctx.companyId, asOf, itemId, warehouseId, bucket);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/inventory-aging-detail")
+  async inventoryAgingDetail(
+    @Req() req: Request,
+    @Query("asOf") asOf?: string,
+    @Query("itemId") itemId?: string,
+    @Query("warehouseId") warehouseId?: string,
+    @Query("bucket") bucket?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return inventoryAgingDetail(db, ctx.companyId, asOf, itemId, warehouseId, bucket);
+  }
+
+  @Get("reports/inventory-aging-detail.csv")
+  async inventoryAgingDetailCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("asOf") asOf?: string,
+    @Query("itemId") itemId?: string,
+    @Query("warehouseId") warehouseId?: string,
+    @Query("bucket") bucket?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await inventoryAgingDetailCsv(db, ctx.companyId, asOf, itemId, warehouseId, bucket);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/stock-availability")
+  async stockAvailability(
+    @Req() req: Request,
+    @Query("asOf") asOf?: string,
+    @Query("itemId") itemId?: string,
+    @Query("warehouseId") warehouseId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return stockAvailability(db, ctx.companyId, asOf, itemId, warehouseId);
+  }
+
+  @Get("reports/stock-availability.csv")
+  async stockAvailabilityCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("asOf") asOf?: string,
+    @Query("itemId") itemId?: string,
+    @Query("warehouseId") warehouseId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    const table = await stockAvailabilityCsv(db, ctx.companyId, asOf, itemId, warehouseId);
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));

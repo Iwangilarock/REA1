@@ -1540,6 +1540,63 @@
             <button class="ghost" data-adv="withholding-tax">Laporan PPh 23</button>
             <button class="ghost" data-advcsv="withholding-tax">CSV PPh 23</button>
           </div>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Laporan Kas/Bank &amp; Persediaan (F76)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Rekening<select id="f76Bank"><option value="">Semua</option></select></label>
+            <label>Barang<select id="f76Item"><option value="">Semua</option></select></label>
+            <label>Gudang<select id="f76Warehouse"><option value="">Semua</option></select></label>
+            <label>Per<input id="f76AsOf" type="date" /></label>
+            <label>Hari<input id="f76Days" type="number" min="0" value="30" style="width:70px" /></label>
+            <label>Status<select id="f76Status">
+              <option value="">Semua</option>
+              <option value="UNRECONCILED">Belum Terekonsiliasi</option>
+              <option value="RECONCILED">Terekonsiliasi</option>
+            </select></label>
+            <label>Umur<select id="f76Bucket">
+              <option value="">Semua</option>
+              <option value="0-30">0-30</option>
+              <option value="31-60">31-60</option>
+              <option value="61-90">61-90</option>
+              <option value="91-180">91-180</option>
+              <option value="&gt;180">&gt;180</option>
+            </select></label>
+            <label>Jenis<select id="f76Kind">
+              <option value="">Semua</option>
+              <option value="RECEIPT">Penerimaan</option>
+              <option value="PAYMENT">Pembayaran</option>
+              <option value="TRANSFER">Transfer</option>
+              <option value="TRANSFER_IN">Transfer Masuk</option>
+            </select></label>
+            <button class="ghost" data-adv="cash-list">Daftar Kas</button>
+            <button class="ghost" data-advcsv="cash-list">CSV Daftar Kas</button>
+            <button class="ghost" data-adv="bank-statement">Rekening Koran</button>
+            <button class="ghost" data-advcsv="bank-statement">CSV Rekening Koran</button>
+            <button class="ghost" data-adv="cash-flow-by-account">Arus Kas per Akun</button>
+            <button class="ghost" data-advcsv="cash-flow-by-account">CSV Arus Kas per Akun</button>
+            <button class="ghost" data-adv="bank-reconciliation">Rekonsiliasi Bank</button>
+            <button class="ghost" data-advcsv="bank-reconciliation">CSV Rekonsiliasi Bank</button>
+            <button class="ghost" data-adv="bank-transaction-status">Status Transaksi Bank</button>
+            <button class="ghost" data-advcsv="bank-transaction-status">CSV Status Transaksi Bank</button>
+            <button class="ghost" data-adv="postdated-cheques">Giro Mundur</button>
+            <button class="ghost" data-advcsv="postdated-cheques">CSV Giro Mundur</button>
+            <button class="ghost" data-adv="cash-summary">Ringkasan per Bank</button>
+            <button class="ghost" data-advcsv="cash-summary">CSV Ringkasan per Bank</button>
+            <button class="ghost" data-adv="cash-activity">Rincian Pembayaran/Penerimaan</button>
+            <button class="ghost" data-advcsv="cash-activity">CSV Rincian Pembayaran/Penerimaan</button>
+            <button class="ghost" data-adv="stock-card">Kartu Stok</button>
+            <button class="ghost" data-advcsv="stock-card">CSV Kartu Stok</button>
+            <button class="ghost" data-adv="inventory-value">Nilai Persediaan</button>
+            <button class="ghost" data-advcsv="inventory-value">CSV Nilai Persediaan</button>
+            <button class="ghost" data-adv="inventory-value-detail">Rincian Nilai Persediaan</button>
+            <button class="ghost" data-advcsv="inventory-value-detail">CSV Rincian Nilai Persediaan</button>
+            <button class="ghost" data-adv="inventory-aging">Umur Persediaan</button>
+            <button class="ghost" data-advcsv="inventory-aging">CSV Umur Persediaan</button>
+            <button class="ghost" data-adv="inventory-aging-detail">Rincian Umur Persediaan</button>
+            <button class="ghost" data-advcsv="inventory-aging-detail">CSV Rincian Umur Persediaan</button>
+            <button class="ghost" data-adv="stock-availability">Ketersediaan Stok</button>
+            <button class="ghost" data-advcsv="stock-availability">CSV Ketersediaan Stok</button>
+          </div>
           <p id="advMsg" class="msg"></p>
           <div id="advSummary" class="row" style="margin-bottom:8px;gap:16px"></div>
           <div style="overflow-x:auto"><table id="advTable"><thead id="advHead"></thead><tbody id="advBody"></tbody></table></div>
@@ -6022,6 +6079,77 @@
 
       const F74_ADV = ["balance-sheet-skontro", "financial-ratios", "cash-projection", "financial-focus", "income-statement-budget", "financial-charts"];
       const F75_ADV = ["unpaid-invoices", "customer-statement", "supplier-statement", "customer-dso", "receivable-credit-limits", "payables-by-month", "invoice-payments", "withholding-tax"];
+      const F76_ADV = ["cash-list", "bank-statement", "cash-flow-by-account", "bank-reconciliation", "bank-transaction-status", "postdated-cheques", "cash-summary", "cash-activity", "stock-card", "inventory-value", "inventory-value-detail", "inventory-aging", "inventory-aging-detail", "stock-availability"];
+      async function loadF76Lists() {
+        try {
+          const [b, i, w] = await Promise.all([api("/bank-accounts"), api("/items"), api("/warehouses")]);
+          if ($("f76Bank")) $("f76Bank").innerHTML = `<option value="">Semua</option>` + (b.data || []).map((x) => `<option value="${x.id}">${x.name}</option>`).join("");
+          if ($("f76Item")) $("f76Item").innerHTML = `<option value="">Semua</option>` + (i.data || []).map((x) => `<option value="${x.id}">${x.code} - ${x.name}</option>`).join("");
+          if ($("f76Warehouse")) $("f76Warehouse").innerHTML = `<option value="">Semua</option>` + (w.data || []).map((x) => `<option value="${x.id}">${x.name}</option>`).join("");
+        } catch (e) { /* daftar pendukung opsional */ }
+      }
+      loadF76Lists();
+      function f76Query(name) {
+        const q = new URLSearchParams();
+        const today = new Date().toISOString().slice(0, 10);
+        const from = $("advFrom").value;
+        const to = $("advTo").value;
+        const asOf = ($("f76AsOf") && $("f76AsOf").value) || to || today;
+        const bank = $("f76Bank") ? $("f76Bank").value : "";
+        const item = $("f76Item") ? $("f76Item").value : "";
+        const wh = $("f76Warehouse") ? $("f76Warehouse").value : "";
+        const days = ($("f76Days") && $("f76Days").value) || "30";
+        const status = $("f76Status") ? $("f76Status").value : "";
+        const bucket = $("f76Bucket") ? $("f76Bucket").value : "";
+        const kind = $("f76Kind") ? $("f76Kind").value : "";
+        if (name === "cash-list" || name === "cash-flow-by-account") {
+          if (from) q.set("from", from);
+          if (to) q.set("to", to);
+          if (bank) q.set("bankAccountId", bank);
+        } else if (name === "bank-statement") {
+          if (bank) q.set("bankAccountId", bank);
+          if (from) q.set("from", from);
+          if (to) q.set("to", to);
+        } else if (name === "bank-reconciliation") {
+          if (from) q.set("from", from);
+          if (to) q.set("to", to);
+          if (bank) q.set("bankAccountId", bank);
+        } else if (name === "bank-transaction-status") {
+          if (from) q.set("from", from);
+          if (to) q.set("to", to);
+          if (bank) q.set("bankAccountId", bank);
+          if (status) q.set("status", status);
+        } else if (name === "postdated-cheques") {
+          q.set("asOf", asOf);
+          q.set("days", days);
+          if (bank) q.set("bankAccountId", bank);
+        } else if (name === "cash-summary" || name === "cash-activity") {
+          if (kind) q.set("kind", kind);
+          if (from) q.set("from", from);
+          if (to) q.set("to", to);
+          if (bank) q.set("bankAccountId", bank);
+        } else if (name === "stock-card") {
+          if (item) q.set("itemId", item);
+          if (wh) q.set("warehouseId", wh);
+          if (from) q.set("from", from);
+          if (to) q.set("to", to);
+        } else if (name === "inventory-value" || name === "inventory-value-detail") {
+          if (from) q.set("from", from);
+          if (to) q.set("to", to);
+          if (item) q.set("itemId", item);
+          if (wh) q.set("warehouseId", wh);
+        } else if (name === "inventory-aging" || name === "inventory-aging-detail") {
+          q.set("asOf", asOf);
+          if (item) q.set("itemId", item);
+          if (wh) q.set("warehouseId", wh);
+          if (name === "inventory-aging" && bucket) q.set("bucket", bucket);
+        } else if (name === "stock-availability") {
+          q.set("asOf", asOf);
+          if (item) q.set("itemId", item);
+          if (wh) q.set("warehouseId", wh);
+        }
+        return q;
+      }
       function f75Query(name) {
         const q = new URLSearchParams();
         const today = new Date().toISOString().slice(0, 10);
@@ -6058,7 +6186,7 @@
         return q;
       }
       function advQuery(name) {
-        return F75_ADV.includes(name) ? f75Query(name) : f74Query(name);
+        return F76_ADV.includes(name) ? f76Query(name) : F75_ADV.includes(name) ? f75Query(name) : f74Query(name);
       }
       function f74Query(name) {
         const q = new URLSearchParams();
@@ -6100,7 +6228,7 @@
       document.querySelectorAll("[data-adv]").forEach((b) => b.onclick = async () => {
         const name = b.dataset.adv;
         try {
-          if (F74_ADV.includes(name) || F75_ADV.includes(name)) {
+          if (F74_ADV.includes(name) || F75_ADV.includes(name) || F76_ADV.includes(name)) {
             const r = await api(`/reports/${name}?${advQuery(name).toString()}`);
             let rows, summary;
             if (name === "balance-sheet-skontro") {
@@ -6140,6 +6268,17 @@
             } else if (name === "customer-statement" || name === "supplier-statement") {
               rows = r.rows || [];
               summary = `Pihak: <b>${r.party}</b> · Saldo awal: <b>${r.openingBalance}</b> · Saldo akhir: <b>${r.totals.closingBalance}</b> · Belum lunas: <b>${r.unpaidTotal}</b>`;
+            } else if (name === "bank-reconciliation") {
+              rows = r.accounts || [];
+              summary = `Saldo buku: <b>${r.totals.bookBalance}</b> · Saldo koran: <b>${r.totals.statementBalance}</b> · Selisih: <b>${r.totals.difference}</b> · Riwayat: <b>${(r.reconciliations || []).length}</b>`;
+            } else if (name === "inventory-aging") {
+              rows = (r.rows || []).map((x) => ({
+                Kode: x.itemCode, Nama: x.itemName, Gudang: x.warehouseName,
+                "0-30": x.buckets["0-30"].qty, "31-60": x.buckets["31-60"].qty, "61-90": x.buckets["61-90"].qty,
+                "91-180": x.buckets["91-180"].qty, ">180": x.buckets[">180"].qty,
+                "Total Qty": x.totalQty, "Total Nilai": x.totalValue, "Umur Tertua": x.oldestAgeDays,
+              }));
+              summary = `Total qty: <b>${r.totals.qty}</b> · Total nilai: <b>${r.totals.value}</b>`;
             } else if (name === "payables-by-month") {
               rows = (r.rows || []).map((x) => ({
                 Bulan: x.month, Pembelian: x.purchases, Pembayaran: x.payments, Retur: x.returns,

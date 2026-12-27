@@ -686,7 +686,7 @@ export async function stockReport(
 
 // ------------------------------------------------------------------- FIFO
 
-interface FifoLayer {
+export interface FifoLayer {
   seq: number;
   date: string;
   refType: string | null;
@@ -714,12 +714,13 @@ function adjustLayerValues(layers: FifoLayer[], diff: bigint): void {
   }
 }
 
-async function replayFifo(
+export async function replayFifo(
   db: Queryable,
   companyId: string,
   itemId: string,
   warehouseId: string,
   consumeQty = 0n,
+  asOf?: string,
 ): Promise<{ layers: FifoLayer[]; totalCost: bigint; layersUsed: { qty: bigint; unitCost: bigint }[] }> {
   const r = await db.query<{
     type: string;
@@ -732,8 +733,9 @@ async function replayFifo(
     `SELECT type, date, qty, unit_cost, amount, ref_type
        FROM item_movements
       WHERE company_id = $1 AND item_id = $2 AND warehouse_id = $3
+        AND ($4::date IS NULL OR date <= $4::date)
       ORDER BY date ASC, created_at ASC, id ASC`,
-    [companyId, itemId, warehouseId],
+    [companyId, itemId, warehouseId, asOf ?? null],
   );
   const layers: FifoLayer[] = [];
   let seq = 0;
