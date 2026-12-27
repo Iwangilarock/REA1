@@ -119,7 +119,7 @@ Legenda status (dicek ke kode `src/ledger`, `src/auth`, `db/migrations`, `docs/F
 
 **Aturan penting.** Data harus persis seperti SKT/SKP; NPWP tanpa spasi/tanda baca; alamat jangan alamat domisili bila berbeda dengan alamat terdaftar.
 
-**Status.** **SEBAGIAN** — identitas PKP/nomor pengukuhan/KLU/NITKU, alamat pajak, DPP 11/12, pilihan sumber alamat pajak, dan referensi nomor faktur/PO sudah tersedia di `company_settings`; integrasi penerapan referensi ke seluruh output e-Faktur masih bertahap.
+**Status.** **SEBAGIAN** — identitas PKP/nomor pengukuhan/KLU/NITKU, alamat pajak, DPP 11/12, pilihan sumber alamat pajak, dan referensi nomor faktur/PO sudah tersedia di `company_settings`; variabel profil pajak pada desain cetakan tersedia lewat F95, sementara integrasi penerapan referensi ke seluruh output e-Faktur masih bertahap.
 
 ---
 

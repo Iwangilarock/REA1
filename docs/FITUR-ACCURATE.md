@@ -556,3 +556,8 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - `settings.service.ts` mengekspos, menyimpan, dan memvalidasi ketiga preferensi melalui `GET/PUT /settings`.
   - Test `test/f94-tax-preferences.test.ts` memverifikasi persistensi dan penolakan nilai sumber alamat yang tidak dikenal.
 
+- **F95**: Variabel profil pajak pada desain cetakan:
+  - `print-template.service.ts` menyediakan variabel layout `{{tax_pkp_number}}`, `{{tax_klu}}`, `{{tax_nitku}}`, `{{tax_address}}`, `{{tax_address_source}}`, `{{include_tax_invoice_number}}`, dan `{{include_purchase_order_number}}` dari preferensi profil pajak perusahaan.
+  - Variabel dapat dipakai pada elemen teks, QR, atau barcode di seluruh placement desain cetakan; nilai kosong tetap aman bila profil belum diisi.
+  - Test `test/f95-tax-profile-print-vars.test.ts` memverifikasi profil pajak tampil pada output HTML cetakan.
+
