@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import type { AuthContext } from "../auth/auth.service.js";
 import { audit, LedgerError, postJournal, type JournalLineInput } from "../ledger.js";
-import { requireAdmin } from "./access.service.js";
+import { assertWithinBudget, requireAdmin } from "./access.service.js";
 import { createSalesInvoice, createSalesOrder } from "./sales.service.js";
 import { createPurchaseInvoice, createPurchaseOrder } from "./purchasing.service.js";
 
@@ -238,6 +238,7 @@ async function approveRow(
       if (!payload.date || !Array.isArray(payload.lines)) {
         throw new LedgerError("Invalid approval payload", 400);
       }
+      await assertWithinBudget(db, { companyId: row.company_id, userId: row.requested_by ?? ctx.userId, role: ctx.role } as AuthContext, String(payload.date), payload.lines as JournalLineInput[]);
       const journal = await postJournal(db, {
         companyId: row.company_id,
         date: String(payload.date),

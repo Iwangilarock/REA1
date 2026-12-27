@@ -533,3 +533,7 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - `misc.controller.ts` menambahkan `GET/POST/PATCH /shipping-methods` dengan permission `settings` dan `requireWrite` untuk perubahan.
   - Test `test/f89-shipping-methods.test.ts` memverifikasi CRUD dan normalisasi kode.
 
+- **F90**: Penegakan batas anggaran saat persetujuan jurnal:
+  - `approval.service.ts` menjalankan kembali `assertWithinBudget` sebelum jurnal berstatus APPROVED diposting, sehingga jalur approval tidak dapat melewati batas anggaran operator.
+  - Test `test/f90-approval-budget-guard.test.ts` memverifikasi operator ditolak saat jurnal melampaui anggaran.
+

@@ -199,7 +199,7 @@ Legenda status (dicek ke kode `src/ledger`, `src/auth`, `db/migrations`, `docs/F
 - Opsi "Buat Transaksi Melebihi Limit Anggaran" yang tidak dicentang membuat transaksi operator ditolak saat anggaran akun terkait terlampaui.
 - Penamaan grup sebaiknya spesifik (per fungsi/cabang); review berkala.
 
-**Status.** **SEBAGIAN** — `memberships.role` hanya `OWNER/ADMIN/VIEWER`; belum ada tabel grup, hak akses per menu, pembatasan jam, atau pengecekan limit anggaran per pengguna. Tabel `budgets` ada (endpoint `POST/GET/DELETE budgets`), tetapi bukan pembatasan operator. *Cek kode* di `auth` untuk middleware role.
+**Status.** **ADA** — `access_groups`, `group_permissions`, `user_groups`, `user_branches`; permission modul dan `allow_over_budget` ditegakkan pada jurnal manual serta saat persetujuan jurnal (F90).
 
 ---
 
