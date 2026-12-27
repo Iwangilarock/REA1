@@ -484,3 +484,12 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - `sales-advanced.service.ts`: laporan komisi memakai `general.commissionBase`; `PAID` hanya menghitung faktur berstatus `PAID`, default `INVOICE` menghitung `POSTED`+`PAID`.
   - `public/index.html`: form master pajak tambah pilihan Akun Penjualan/Akun Pembelian; tabel menampilkan kolom akun penjualan/pembelian.
   - Test `test/f81-tax-master-aging-prefs.test.ts` (6 tes).
+
+- **F82**: Editor layout visual desain cetakan:
+  - Migrasi `0076_f82_print_layout.sql`: kolom `print_templates.layout` JSONB default `'[]'`.
+  - `print-template.service.ts`: tipe elemen `TEXT`, `IMAGE`, `TABLE`, `QR`, `BARCODE` (`PRINT_LAYOUT_TYPES`), posisi `HEADER|BODY|FOOTER`, properti `fontSize` 6–80 (default 12), `bold`, `align` LEFT/CENTER/RIGHT (default LEFT), `border`, `width` 1–100% (default 100), `height` 10–400 px (default 80), `columns` (`no`,`description`,`qty`,`unitPrice`,`amount`, default semua untuk `TABLE`). Validasi `checkLayout`: max 30 elemen, `text` wajib untuk semua kecuali `TABLE`, max 2000 karakter, URL `IMAGE` wajib `http(s)://` atau `data:image/`; pesan error `Invalid layout: ...` (400).
+  - Variabel teks: `{{company_name}}`, `{{company_address}}`, `{{company_phone}}`, `{{company_email}}`, `{{company_npwp}}`, `{{doc_type}}`, `{{title}}`, `{{doc_number}}`, `{{doc_date}}`, `{{partner}}`, `{{status}}`, `{{memo}}`, `{{subtotal}}`, `{{tax}}`, `{{total}}`, `{{fob}}`, `{{delivery_term}}`; variabel tak dikenal diganti kosong. Teks di-escape HTML.
+  - Render: elemen `HEADER` di blok header, `BODY` setelah tabel meta sebelum tabel baris, `FOOTER` setelah tanda tangan sebelum teks footer. QR & barcode digambar sebagai SVG lewat `bwip-js` (`qrcode` / `code128`).
+  - API `POST/PATCH /api/v1/print-templates` menerima `layout`; `GET /api/v1/print-templates` mengembalikan `layout` ternormalisasi; `PATCH` tanpa `layout` mempertahankan layout lama.
+  - `public/index.html`: bagian "Editor Layout Visual" (tipe, isi/URL, posisi, font, rata, lebar, tinggi, kolom, bold, border), pratinjau daftar elemen dengan tombol naik/turun/hapus, ikut tersimpan saat Simpan Cetakan dan dimuat saat Edit.
+  - Test `test/f82-print-layout-editor.test.ts` (3 tes: validasi, CRUD layout, render semua tipe + escaping).

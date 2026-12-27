@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { toSVG as bwipToSVG } from "bwip-js";
 import type { Queryable } from "../db.js";
 import { audit, LedgerError } from "../ledger.js";
 import { getSettings } from "./settings.service.js";
@@ -14,6 +15,25 @@ export const PRINT_DOC_TYPES = [
 ] as const;
 export type PrintDocType = (typeof PRINT_DOC_TYPES)[number];
 const PAPER_SIZES = ["A4", "A5", "LETTER"];
+
+export const PRINT_LAYOUT_TYPES = ["TEXT", "IMAGE", "TABLE", "QR", "BARCODE"] as const;
+export type PrintLayoutType = (typeof PRINT_LAYOUT_TYPES)[number];
+export const PRINT_LAYOUT_PLACEMENTS = ["HEADER", "BODY", "FOOTER"] as const;
+export type PrintLayoutPlacement = (typeof PRINT_LAYOUT_PLACEMENTS)[number];
+export const PRINT_TABLE_COLUMNS = ["no", "description", "qty", "unitPrice", "amount"] as const;
+
+export interface PrintLayoutElement {
+  type: PrintLayoutType;
+  text: string;
+  placement: PrintLayoutPlacement;
+  fontSize: number;
+  bold: boolean;
+  align: "LEFT" | "CENTER" | "RIGHT";
+  border: boolean;
+  width: number;
+  height: number;
+  columns: string[];
+}
 
 const DOC_TITLES: Record<PrintDocType, string> = {
   SALES_INVOICE: "INVOICE",
@@ -35,6 +55,7 @@ interface PrintTemplateRow {
   show_tax: boolean;
   show_signature: boolean;
   is_default: boolean;
+  layout: PrintLayoutElement[] | string | null;
   created_at: string | Date;
   updated_at: string | Date;
 }
@@ -50,6 +71,7 @@ export interface PrintTemplateJson {
   showTax: boolean;
   showSignature: boolean;
   isDefault: boolean;
+  layout: PrintLayoutElement[];
   updatedAt: string | Date;
 }
 
@@ -63,6 +85,20 @@ export interface PrintTemplateInput {
   showTax?: boolean;
   showSignature?: boolean;
   isDefault?: boolean;
+  layout?: unknown;
+}
+
+function layoutOf(r: PrintTemplateRow): PrintLayoutElement[] {
+  if (Array.isArray(r.layout)) return r.layout;
+  if (typeof r.layout === "string") {
+    try {
+      const parsed = JSON.parse(r.layout);
+      return Array.isArray(parsed) ? (parsed as PrintLayoutElement[]) : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
 }
 
 function printTemplateJson(r: PrintTemplateRow): PrintTemplateJson {
@@ -77,6 +113,7 @@ function printTemplateJson(r: PrintTemplateRow): PrintTemplateJson {
     showTax: Boolean(r.show_tax),
     showSignature: Boolean(r.show_signature),
     isDefault: Boolean(r.is_default),
+    layout: layoutOf(r),
     updatedAt: r.updated_at,
   };
 }
@@ -99,10 +136,75 @@ function checkCopyCount(value: unknown): number {
   return n;
 }
 
+function checkLayout(value: unknown): PrintLayoutElement[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new LedgerError("Invalid layout: must be an array", 400);
+  if (value.length > 30) throw new LedgerError("Invalid layout: max 30 elements", 400);
+  return value.map((raw, idx) => {
+    const e = (raw ?? {}) as Record<string, unknown>;
+    const n = idx + 1;
+    const type = String(e.type ?? "").trim().toUpperCase();
+    if (!(PRINT_LAYOUT_TYPES as readonly string[]).includes(type)) {
+      throw new LedgerError(`Invalid layout: element ${n} type`, 400);
+    }
+    const text = String(e.text ?? "").trim();
+    if (type !== "TABLE" && !text) throw new LedgerError(`Invalid layout: element ${n} text required`, 400);
+    if (text.length > 2000) throw new LedgerError(`Invalid layout: element ${n} text too long`, 400);
+    if (type === "IMAGE" && !/^(https?:\/\/|data:image\/)/i.test(text)) {
+      throw new LedgerError(`Invalid layout: element ${n} image url must be http(s) or data:image`, 400);
+    }
+    const placement = String(e.placement ?? "BODY").trim().toUpperCase();
+    if (!(PRINT_LAYOUT_PLACEMENTS as readonly string[]).includes(placement)) {
+      throw new LedgerError(`Invalid layout: element ${n} placement`, 400);
+    }
+    const fontSize = e.fontSize === undefined ? 12 : Number(e.fontSize);
+    if (!Number.isInteger(fontSize) || fontSize < 6 || fontSize > 80) {
+      throw new LedgerError(`Invalid layout: element ${n} fontSize must be integer 6..80`, 400);
+    }
+    const align = String(e.align ?? "LEFT").trim().toUpperCase();
+    if (!["LEFT", "CENTER", "RIGHT"].includes(align)) {
+      throw new LedgerError(`Invalid layout: element ${n} align`, 400);
+    }
+    const width = e.width === undefined ? 100 : Number(e.width);
+    if (!Number.isFinite(width) || width < 1 || width > 100) {
+      throw new LedgerError(`Invalid layout: element ${n} width must be 1..100`, 400);
+    }
+    const height = e.height === undefined ? 80 : Number(e.height);
+    if (!Number.isFinite(height) || height < 10 || height > 400) {
+      throw new LedgerError(`Invalid layout: element ${n} height must be 10..400`, 400);
+    }
+    let columns: string[] = [];
+    if (type === "TABLE") {
+      const rawCols = e.columns === undefined ? [...PRINT_TABLE_COLUMNS] : e.columns;
+      if (!Array.isArray(rawCols) || rawCols.length === 0) {
+        throw new LedgerError(`Invalid layout: element ${n} columns required`, 400);
+      }
+      for (const c of rawCols) {
+        if (!(PRINT_TABLE_COLUMNS as readonly string[]).includes(String(c))) {
+          throw new LedgerError(`Invalid layout: element ${n} column ${String(c)}`, 400);
+        }
+      }
+      columns = [...new Set(rawCols.map((c) => String(c)))];
+    }
+    return {
+      type: type as PrintLayoutType,
+      text,
+      placement: placement as PrintLayoutPlacement,
+      fontSize,
+      bold: Boolean(e.bold),
+      align: align as PrintLayoutElement["align"],
+      border: Boolean(e.border),
+      width,
+      height,
+      columns,
+    };
+  });
+}
+
 async function templateRow(db: Queryable, companyId: string, id: string): Promise<PrintTemplateRow> {
   const r = await db.query<PrintTemplateRow>(
     `SELECT id, company_id, doc_type, name, header_text, footer_text, paper_size, copy_count,
-            show_tax, show_signature, is_default, created_at, updated_at
+            show_tax, show_signature, is_default, layout, created_at, updated_at
        FROM print_templates WHERE id = $1 AND company_id = $2`,
     [id, companyId],
   );
@@ -115,7 +217,7 @@ export async function listPrintTemplates(db: Queryable, companyId: string, docTy
   const dt = docType ? checkDocType(docType) : null;
   const r = await db.query<PrintTemplateRow>(
     `SELECT id, company_id, doc_type, name, header_text, footer_text, paper_size, copy_count,
-            show_tax, show_signature, is_default, created_at, updated_at
+            show_tax, show_signature, is_default, layout, created_at, updated_at
        FROM print_templates
       WHERE company_id = $1 AND ($2::text IS NULL OR doc_type = $2)
       ORDER BY doc_type, name`,
@@ -139,6 +241,7 @@ export async function createPrintTemplate(
   if (dup.rows.length) throw new LedgerError("Print template name already exists", 400);
   const paperSize = body.paperSize === undefined ? "A4" : checkPaperSize(body.paperSize);
   const copyCount = body.copyCount === undefined ? 1 : checkCopyCount(body.copyCount);
+  const layout = checkLayout(body.layout);
   const isDefault = Boolean(body.isDefault);
   if (isDefault) {
     await db.query(`UPDATE print_templates SET is_default = false WHERE company_id = $1 AND doc_type = $2`, [
@@ -149,8 +252,8 @@ export async function createPrintTemplate(
   const id = randomUUID();
   await db.query(
     `INSERT INTO print_templates
-       (id, company_id, doc_type, name, header_text, footer_text, paper_size, copy_count, show_tax, show_signature, is_default)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+       (id, company_id, doc_type, name, header_text, footer_text, paper_size, copy_count, show_tax, show_signature, is_default, layout)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
     [
       id, ctx.companyId, docType, name,
       String(body.headerText ?? ""), String(body.footerText ?? ""),
@@ -158,6 +261,7 @@ export async function createPrintTemplate(
       body.showTax === undefined ? true : Boolean(body.showTax),
       body.showSignature === undefined ? true : Boolean(body.showSignature),
       isDefault,
+      JSON.stringify(layout),
     ],
   );
   await audit(db, {
@@ -189,6 +293,7 @@ export async function updatePrintTemplate(
   const footerText = body.footerText === undefined ? cur.footer_text : String(body.footerText ?? "");
   const showTax = body.showTax === undefined ? Boolean(cur.show_tax) : Boolean(body.showTax);
   const showSignature = body.showSignature === undefined ? Boolean(cur.show_signature) : Boolean(body.showSignature);
+  const layout = body.layout === undefined ? layoutOf(cur) : checkLayout(body.layout);
   const isDefault = body.isDefault === undefined ? Boolean(cur.is_default) : Boolean(body.isDefault);
   if (isDefault) {
     await db.query(
@@ -199,9 +304,9 @@ export async function updatePrintTemplate(
   await db.query(
     `UPDATE print_templates
         SET name = $1, header_text = $2, footer_text = $3, paper_size = $4, copy_count = $5,
-            show_tax = $6, show_signature = $7, is_default = $8, updated_at = now()
-      WHERE id = $9 AND company_id = $10`,
-    [name, headerText, footerText, paperSize, copyCount, showTax, showSignature, isDefault, id, ctx.companyId],
+            show_tax = $6, show_signature = $7, is_default = $8, layout = $9, updated_at = now()
+      WHERE id = $10 AND company_id = $11`,
+    [name, headerText, footerText, paperSize, copyCount, showTax, showSignature, isDefault, JSON.stringify(layout), id, ctx.companyId],
   );
   await audit(db, {
     companyId: ctx.companyId, userId: ctx.userId, action: "UPDATE", entity: "print_template", entityId: id,
@@ -254,7 +359,7 @@ async function resolveTemplate(
   }
   const r = await db.query<PrintTemplateRow>(
     `SELECT id, company_id, doc_type, name, header_text, footer_text, paper_size, copy_count,
-            show_tax, show_signature, is_default, created_at, updated_at
+            show_tax, show_signature, is_default, layout, created_at, updated_at
        FROM print_templates
       WHERE company_id = $1 AND doc_type = $2 AND is_default = true
       ORDER BY updated_at DESC LIMIT 1`,
@@ -358,6 +463,67 @@ function fmtSum(a: string, b: string): string {
   return Number.isFinite(n) ? n.toFixed(4) : "0.0000";
 }
 
+const LAYOUT_VAR_RE = /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g;
+
+function layoutText(text: string, vars: Record<string, string>): string {
+  return String(text ?? "").replace(LAYOUT_VAR_RE, (_m, key: string) => (key in vars ? vars[key] : ""));
+}
+
+function lineAttrsHtml(l: Record<string, unknown>): string {
+  const attrs = Array.isArray(l.attributes) ? (l.attributes as Array<Record<string, unknown>>) : [];
+  if (!attrs.length) return "";
+  return `<div class="line-attr">${attrs.map((a) => `${esc(a.name)}: ${esc(a.value)}`).join(" · ")}</div>`;
+}
+
+function renderTableElement(e: PrintLayoutElement, doc: PrintDoc): string {
+  const labels: Record<string, string> = {
+    no: "No", description: "Deskripsi", qty: "Qty", unitPrice: "Harga Satuan", amount: "Jumlah",
+  };
+  const cells = (l: Record<string, unknown>, i: number) =>
+    e.columns.map((c) => {
+      if (c === "no") return `<td class="c">${i + 1}</td>`;
+      if (c === "description") return `<td>${esc(l.description)}${lineAttrsHtml(l)}</td>`;
+      if (c === "qty") return `<td class="num">${qtyFmt(l.qty)}</td>`;
+      if (c === "unitPrice") return `<td class="num">${amount(l.unit_price)}</td>`;
+      return `<td class="num">${amount(l.amount)}</td>`;
+    }).join("");
+  const rows = (doc.lines ?? []).map((l, i) => `<tr>${cells(l, i)}</tr>`).join("");
+  return `<table class="lines" style="font-size:${e.fontSize}px;${e.border ? "" : "border-collapse:collapse;border:none;"}">
+    <thead><tr>${e.columns.map((c) => `<th class="${c === "no" ? "c" : c === "description" ? "" : "num"}">${labels[c]}</th>`).join("")}</tr></thead>
+    <tbody>${rows}</tbody>
+  </table>`;
+}
+
+function renderBarcodeSvg(kind: "QR" | "BARCODE", text: string): string {
+  if (!text.trim()) return "";
+  try {
+    const svg = kind === "QR"
+      ? bwipToSVG({ bcid: "qrcode", text, scale: 2 })
+      : bwipToSVG({ bcid: "code128", text, scale: 2, height: 10 });
+    return svg;
+  } catch {
+    return "";
+  }
+}
+
+function renderLayoutElement(e: PrintLayoutElement, doc: PrintDoc, vars: Record<string, string>): string {
+  const style = [
+    `width:${e.width}%`,
+    `font-size:${e.fontSize}px`,
+    `font-weight:${e.bold ? 700 : 400}`,
+    `text-align:${e.align.toLowerCase()}`,
+    e.border ? "border:1px solid #333;padding:4px 6px" : "",
+    "margin:4px 0",
+  ].filter(Boolean).join(";");
+  const text = layoutText(e.text, vars);
+  let inner = "";
+  if (e.type === "TEXT") inner = `<div style="white-space:pre-wrap">${esc(text)}</div>`;
+  else if (e.type === "IMAGE") inner = `<img src="${esc(text)}" alt="" style="width:${e.width}%;height:${e.height}px;object-fit:contain" />`;
+  else if (e.type === "TABLE") return `<div class="el el-table" data-el="TABLE">${renderTableElement(e, doc)}</div>`;
+  else inner = `<div class="el-svg" style="height:${e.height}px">${renderBarcodeSvg(e.type, text)}</div>`;
+  return `<div class="el" data-el="${e.type}" style="${style}">${inner}</div>`;
+}
+
 export interface RenderResult {
   docType: PrintDocType;
   number: string;
@@ -385,6 +551,28 @@ export async function renderDocument(
   const showSignature = tpl?.show_signature ?? true;
   const headerText = tpl?.header_text ?? "";
   const footerText = tpl?.footer_text || settings.invoiceFooter || "";
+  const layout = tpl ? layoutOf(tpl) : [];
+  const vars: Record<string, string> = {
+    company_name: settings.companyName ?? "",
+    company_address: settings.address ?? "",
+    company_phone: settings.phone ?? "",
+    company_email: settings.email ?? "",
+    company_npwp: settings.npwp ?? "",
+    doc_type: docType,
+    title,
+    doc_number: doc.number,
+    doc_date: doc.date,
+    partner: doc.partner,
+    status: doc.status,
+    memo: doc.memo ?? "",
+    subtotal: amount(doc.subtotal),
+    tax: doc.tax === null ? "" : amount(doc.tax),
+    total: amount(doc.total),
+    fob: doc.fob ?? "",
+    delivery_term: doc.deliveryTermName ?? "",
+  };
+  const renderPlacement = (placement: PrintLayoutPlacement) =>
+    layout.filter((e) => e.placement === placement).map((e) => renderLayoutElement(e, doc, vars)).join("");
 
   const companyLines = [settings.companyName, settings.address, settings.phone, settings.email, settings.npwp ? `NPWP: ${settings.npwp}` : ""]
     .map((s) => String(s ?? "").trim())
@@ -441,18 +629,21 @@ export async function renderDocument(
       <div class="company">
         ${companyLines.map((l) => `<div>${esc(l)}</div>`).join("")}
         ${headerText ? `<div class="note">${esc(headerText)}</div>` : ""}
+        ${renderPlacement("HEADER")}
       </div>
     </div>
   </div>
   <table class="meta">
     ${metaRows.map(([k, v]) => `<tr><td class="k">${esc(k)}</td><td>: ${esc(v)}</td></tr>`).join("")}
   </table>
+  ${renderPlacement("BODY")}
   <table class="lines">
     <thead><tr><th class="c">No</th><th>Deskripsi</th><th class="num">Qty</th><th class="num">Harga Satuan</th><th class="num">Jumlah</th></tr></thead>
     <tbody>${lineRows}</tbody>
   </table>
   <table class="totals">${totals.join("")}</table>
   ${signature}
+  ${renderPlacement("FOOTER")}
   ${footerText ? `<div class="footer">${esc(footerText)}</div>` : ""}
 </div>`;
 
@@ -484,6 +675,9 @@ table.lines th, table.lines td { border: 1px solid #333; padding: 4px 6px; }
 table.lines .c, table.meta .c { text-align: center; }
 table.lines .num { text-align: right; white-space: nowrap; }
 .line-attr { font-size: 10px; color: #555; margin-top: 2px; }
+.el { box-sizing: border-box; overflow: hidden; }
+.el-svg svg { height: 100%; width: 100%; }
+.el-image img { display: inline-block; }
 table.totals { margin-top: 8px; margin-left: auto; border-collapse: collapse; }
 table.totals td { padding: 2px 8px; }
 table.totals td.num { text-align: right; white-space: nowrap; }

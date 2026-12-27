@@ -1760,6 +1760,34 @@
             <button id="ptSave">Simpan Cetakan</button>
             <button id="ptReset" class="ghost">Reset Form</button>
           </div>
+          <div style="border:1px solid var(--bd);padding:8px;margin-bottom:8px">
+            <h4 style="font-size:13px;margin:0 0 6px">Editor Layout Visual</h4>
+            <div class="row">
+              <label>Tipe Elemen<select id="ptElType">
+                <option value="TEXT">Teks</option>
+                <option value="IMAGE">Gambar</option>
+                <option value="TABLE">Tabel Baris</option>
+                <option value="QR">QR Code</option>
+                <option value="BARCODE">Barcode</option>
+              </select></label>
+              <label style="flex:1 1 260px">Isi / URL / Variabel<input id="ptElText" placeholder="{{company_name}} / {{doc_number}} / {{total}}" /></label>
+              <label>Posisi<select id="ptElPlacement">
+                <option value="HEADER">Header</option>
+                <option value="BODY" selected>Body</option>
+                <option value="FOOTER">Footer</option>
+              </select></label>
+              <label>Font (px)<input id="ptElFontSize" type="number" min="6" max="80" value="12" style="width:70px" /></label>
+              <label>Rata<select id="ptElAlign"><option value="LEFT">Kiri</option><option value="CENTER">Tengah</option><option value="RIGHT">Kanan</option></select></label>
+              <label>Lebar %<input id="ptElWidth" type="number" min="1" max="100" value="100" style="width:70px" /></label>
+              <label>Tinggi px<input id="ptElHeight" type="number" min="10" max="400" value="80" style="width:70px" /></label>
+              <label>Kolom (Tabel)<input id="ptElColumns" placeholder="no,description,qty,unitPrice,amount" /></label>
+              <label>Bold<input id="ptElBold" type="checkbox" /></label>
+              <label>Border<input id="ptElBorder" type="checkbox" /></label>
+              <button id="ptElAdd" class="ghost">Tambah Elemen</button>
+            </div>
+            <div id="ptLayoutPreview" style="border:1px dashed var(--bd);padding:6px;min-height:40px;background:#fff"></div>
+            <p id="ptElMsg" class="msg"></p>
+          </div>
           <p id="ptMsg" class="msg"></p>
           <table>
             <thead><tr><th>Jenis</th><th>Nama</th><th>Kertas</th><th class="num">Salinan</th><th>Pajak</th><th>Tanda Tangan</th><th>Default</th><th></th></tr></thead>
@@ -6485,7 +6513,7 @@
           if (cur) el.value = cur;
         } catch (e) { /* terms optional */ }
       }
-      const settingsState = { deliveryTerms: [], printTemplates: [], dtEditing: null, ptEditing: null };
+      const settingsState = { deliveryTerms: [], printTemplates: [], dtEditing: null, ptEditing: null, ptLayout: [] };
 
       async function loadDeliveryTerms() {
         try {
@@ -6536,6 +6564,67 @@
         } catch (e) { setMsg("dtMsg", e.message, "err"); }
       };
 
+      const escHtml = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+      function renderPtLayout() {
+        const box = $("ptLayoutPreview");
+        if (!settingsState.ptLayout.length) {
+          box.innerHTML = `<div style="color:var(--mut);font-size:12px">Belum ada elemen.</div>`;
+          return;
+        }
+        box.innerHTML = settingsState.ptLayout.map((e, i) => {
+          const content = e.type === "TABLE"
+            ? `<b>Tabel</b> kolom: ${escHtml((e.columns || []).join(", "))}`
+            : e.type === "IMAGE"
+              ? `<b>Gambar</b> <img src="${escHtml(e.text)}" alt="" style="height:${e.height}px;max-width:100%;vertical-align:middle" />`
+              : `<b>${escHtml(e.type)}</b> ${escHtml(e.text)}`;
+          return `<div style="display:flex;align-items:flex-start;gap:6px;margin:4px 0">
+            <div style="width:${e.width}%;border:${e.border ? "1px solid #333" : "1px dashed var(--bd)"};padding:2px 4px;font-size:${e.fontSize}px;font-weight:${e.bold ? 700 : 400};text-align:${(e.align || "LEFT").toLowerCase()};overflow:hidden">
+              <span style="font-size:10px;color:var(--mut)">[${escHtml(e.placement)}]</span> ${content}
+            </div>
+            <button class="ghost" data-pt-el-up="${i}" ${i === 0 ? "disabled" : ""}>↑</button>
+            <button class="ghost" data-pt-el-down="${i}" ${i === settingsState.ptLayout.length - 1 ? "disabled" : ""}>↓</button>
+            <button class="ghost" data-pt-el-del="${i}">Hapus</button>
+          </div>`;
+        }).join("");
+        box.querySelectorAll("[data-pt-el-up]").forEach((b) => b.onclick = () => {
+          const i = Number(b.dataset.ptElUp);
+          if (i > 0) { [settingsState.ptLayout[i - 1], settingsState.ptLayout[i]] = [settingsState.ptLayout[i], settingsState.ptLayout[i - 1]]; renderPtLayout(); }
+        });
+        box.querySelectorAll("[data-pt-el-down]").forEach((b) => b.onclick = () => {
+          const i = Number(b.dataset.ptElDown);
+          if (i < settingsState.ptLayout.length - 1) { [settingsState.ptLayout[i + 1], settingsState.ptLayout[i]] = [settingsState.ptLayout[i], settingsState.ptLayout[i + 1]]; renderPtLayout(); }
+        });
+        box.querySelectorAll("[data-pt-el-del]").forEach((b) => b.onclick = () => {
+          settingsState.ptLayout.splice(Number(b.dataset.ptElDel), 1);
+          renderPtLayout();
+        });
+      }
+      $("ptElAdd").onclick = () => {
+        const type = $("ptElType").value;
+        const text = $("ptElText").value.trim();
+        if (type !== "TABLE" && !text) { setMsg("ptElMsg", "Isi elemen wajib diisi", "err"); return; }
+        const el = {
+          type,
+          text,
+          placement: $("ptElPlacement").value,
+          fontSize: Number($("ptElFontSize").value || 12),
+          bold: $("ptElBold").checked,
+          align: $("ptElAlign").value,
+          border: $("ptElBorder").checked,
+          width: Number($("ptElWidth").value || 100),
+          height: Number($("ptElHeight").value || 80),
+          columns: type === "TABLE"
+            ? ($("ptElColumns").value.trim() || "no,description,qty,unitPrice,amount").split(",").map((s) => s.trim()).filter(Boolean)
+            : [],
+        };
+        if (settingsState.ptLayout.length >= 30) { setMsg("ptElMsg", "Maksimal 30 elemen", "err"); return; }
+        settingsState.ptLayout.push(el);
+        $("ptElText").value = "";
+        $("ptElColumns").value = "";
+        setMsg("ptElMsg", "", "");
+        renderPtLayout();
+      };
+
       async function loadPrintTemplates() {
         try {
           const r = await api("/print-templates");
@@ -6563,6 +6652,9 @@
             $("ptDefault").checked = !!t.isDefault;
             $("ptHeader").value = t.headerText || "";
             $("ptFooter").value = t.footerText || "";
+            settingsState.ptLayout = Array.isArray(t.layout) ? JSON.parse(JSON.stringify(t.layout)) : [];
+            setMsg("ptElMsg", "", "");
+            renderPtLayout();
             setMsg("ptMsg", "Mode edit: " + t.name, "ok");
           });
           $("ptBody").querySelectorAll("[data-pt-default]").forEach((b) => b.onclick = async () => {
@@ -6588,6 +6680,9 @@
         $("ptName").value = ""; $("ptPaper").value = "A4"; $("ptCopy").value = "1";
         $("ptShowTax").checked = true; $("ptShowSign").checked = true; $("ptDefault").checked = false;
         $("ptHeader").value = ""; $("ptFooter").value = "";
+        settingsState.ptLayout = [];
+        renderPtLayout();
+        $("ptElMsg").textContent = "";
         $("ptMsg").textContent = "";
       }
       $("ptReset").onclick = resetPrintTemplateForm;
@@ -6603,6 +6698,7 @@
             isDefault: $("ptDefault").checked,
             headerText: $("ptHeader").value,
             footerText: $("ptFooter").value,
+            layout: settingsState.ptLayout,
           };
           if (settingsState.ptEditing) {
             await api("/print-templates/" + settingsState.ptEditing, { method: "PATCH", body: JSON.stringify(body) });

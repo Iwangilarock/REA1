@@ -1,0 +1,1 @@
+ALTER TABLE print_templates ADD COLUMN IF NOT EXISTS layout JSONB NOT NULL DEFAULT '[]'::jsonb;
