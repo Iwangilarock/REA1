@@ -34,6 +34,11 @@ export const MODULE_SPECS: Record<string, ModuleSpec> = {
       agingBase: { label: "Dasar Umur Piutang", kind: "enum", default: "DUE_DATE", options: ["DUE_DATE", "INVOICE_DATE"], column: "aging_base" },
       decimalFormat: { label: "Format Desimal Angka", kind: "enum", default: "ID", options: ["ID", "EN"], column: "decimal_format" },
       commissionBase: { label: "Dasar Komisi", kind: "enum", default: "INVOICE", options: ["INVOICE", "PAID"], column: "commission_base" },
+      salesEnabled: { label: "Fitur Penjualan Aktif", kind: "bool", default: true },
+      purchaseEnabled: { label: "Fitur Pembelian Aktif", kind: "bool", default: true },
+      inventoryEnabled: { label: "Fitur Persediaan Aktif", kind: "bool", default: true },
+      payrollEnabled: { label: "Fitur Gaji Aktif", kind: "bool", default: true },
+      taxEnabled: { label: "Fitur Pajak Aktif", kind: "bool", default: true },
     },
   },
   sales: {

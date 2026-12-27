@@ -537,3 +537,7 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - `approval.service.ts` menjalankan kembali `assertWithinBudget` sebelum jurnal berstatus APPROVED diposting, sehingga jalur approval tidak dapat melewati batas anggaran operator.
   - Test `test/f90-approval-budget-guard.test.ts` memverifikasi operator ditolak saat jurnal melampaui anggaran.
 
+- **F91**: Toggle fitur bisnis pada Preferensi Umum:
+  - `module-preferences/general` menambah `salesEnabled`, `purchaseEnabled`, `inventoryEnabled`, `payrollEnabled`, dan `taxEnabled` (default `true`), tersimpan sebagai override JSONB dan dapat dibaca/diubah melalui GET/PUT preferensi modul.
+  - Test `test/f91-feature-preferences.test.ts` memverifikasi default aktif, penyimpanan toggle, dan persistensi tanpa migrasi database.
+
