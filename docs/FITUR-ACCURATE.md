@@ -546,3 +546,8 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - Saat membuat retur penjualan tanpa `taxAmount`, mode `INCLUDE` menghitung pajak secara proporsional dari pajak faktur dan nilai barang retur; mode `EXCLUDE` tidak menambahkan pajak. Nilai `taxAmount` eksplisit tetap dihormati.
   - Test `test/f92-sales-return-tax-preference.test.ts` memverifikasi default dan perubahan preferensi.
 
+- **F93**: Metode pengiriman pada faktur penjualan:
+  - Migrasi `db/migrations/0081_f93_invoice_shipping_method.sql` menambah `sales_invoices.shipping_method_id` dengan foreign key ke master `shipping_methods`.
+  - `createSalesInvoice` menerima `shippingMethodId`, memvalidasi perusahaan dan status aktif, lalu menyimpan relasinya. Metode tidak ditemukan menghasilkan 404; metode nonaktif ditolak 400.
+  - Test `test/f93-invoice-shipping-method.test.ts` memverifikasi resolusi lintas perusahaan/status aktif.
+

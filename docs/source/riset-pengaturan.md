@@ -596,6 +596,7 @@ Dump `vendor-kat.txt` adalah halaman "Page Not Found", jadi tidak ada uraian fit
 | 18 | Kategori Barang | ADA | `master_categories` kind `ITEM` + `items.category_id` (`0017_master_accruals.sql`) | — |
 | 19 | Merek Barang | ADA | `brands` (`0041_f35_units_brands_prefs.sql`), `items.brand`, 4 route `brands`/`units` | — |
 | 20 | Kategori Pemasok | ADA | `master_categories` kind `SUPPLIER` + `contacts.category_id` (`0017_master_accruals.sql`) | sumber dump 404; status dari struktur kode |
+| 21 | Metode pengiriman pada faktur | ADA | `shipping_methods` + `sales_invoices.shipping_method_id` (`0081_f93_invoice_shipping_method.sql`) | hanya metode aktif satu perusahaan yang dapat dipilih |
 
 ### Hitungan
 

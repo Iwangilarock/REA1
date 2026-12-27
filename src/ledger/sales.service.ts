@@ -15,7 +15,7 @@ import {
 } from "./inventory.service.js";
 import { resolveDueDate } from "./terms.js";
 import { resolveContact } from "./master-data.service.js";
-import { normalizeFob, resolveDeliveryTerm } from "./shipping.service.js";
+import { normalizeFob, resolveDeliveryTerm, resolveShippingMethod } from "./shipping.service.js";
 import { resolveSalesperson } from "./sales-advanced.service.js";
 import { getModulePreferenceValues } from "./module-preferences.service.js";
 import { resolveTaxAccount } from "./tax.service.js";
@@ -752,6 +752,7 @@ export async function createSalesInvoice(
     paymentTermId?: string;
     dueDate?: string;
     deliveryTermId?: string;
+    shippingMethodId?: string;
     fob?: string;
     discountAmount?: string | number;
     discountTiers?: (string | number)[];
@@ -775,6 +776,7 @@ export async function createSalesInvoice(
   if (!body?.date || !customerName) throw new LedgerError("date and customerName required", 400);
   const due = await resolveDueDate(db, ctx.companyId, body.date, body.paymentTermId, body.dueDate);
   const deliveryTerm = await resolveDeliveryTerm(db, ctx.companyId, body.deliveryTermId);
+  const shippingMethod = await resolveShippingMethod(db, ctx.companyId, body.shippingMethodId);
   const fob = normalizeFob(body.fob);
   const salesperson = await resolveSalesperson(db, ctx.companyId, body.salespersonId);
 
@@ -960,16 +962,16 @@ export async function createSalesInvoice(
   await db.query(
     `INSERT INTO sales_invoices
        (id, company_id, number, date, customer_name, contact_id, so_id, status, tax_amount, total, journal_id, memo,
-        due_date, payment_term_id, project_id, delivery_term_id, fob, discount_amount, salesperson_id,
+        due_date, payment_term_id, project_id, delivery_term_id, shipping_method_id, fob, discount_amount, salesperson_id,
         sales_category_id, gift_voucher_amount, discount_tiers, withholding_amount, withholding_number,
         currency_code, exchange_rate, foreign_total, foreign_tax_amount, foreign_discount_amount,
         foreign_gift_voucher_amount, foreign_withholding_amount)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,'POSTED',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
-             $21,$22,$23,$24,$25,$26,$27,$28,$29,$30)`,
+     VALUES ($1,$2,$3,$4,$5,$6,$7,'POSTED',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,
+             $22,$23,$24,$25,$26,$27,$28,$29,$30,$31)`,
     [
       id, ctx.companyId, number, body.date, customerName, contactId,
       body.soId ?? null, fmt(baseTax), fmt(baseTotal), journal.id, memo,
-      due.dueDate, due.paymentTermId, projectId, deliveryTerm?.id ?? null, fob,
+      due.dueDate, due.paymentTermId, projectId, deliveryTerm?.id ?? null, shippingMethod?.id ?? null, fob,
       fmt(baseDiscount), salesperson?.id ?? null,
       salesCategoryId, fmt(baseVoucher),
       JSON.stringify(discountTiers.map((p) => fmt(p))), fmt(baseWithholding), withholdingNumber,

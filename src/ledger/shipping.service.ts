@@ -54,6 +54,21 @@ export async function updateShippingMethod(db: Queryable, ctx: { companyId: stri
   return shippingMethodJson({ ...row, code, name, description, is_active: isActive });
 }
 
+export async function resolveShippingMethod(
+  db: Queryable,
+  companyId: string,
+  id: string | null | undefined,
+): Promise<{ id: string; code: string; name: string } | null> {
+  if (!id) return null;
+  const r = await db.query<{ id: string; code: string; name: string; is_active: boolean }>(
+    `SELECT id, code, name, is_active FROM shipping_methods WHERE id = $1 AND company_id = $2`,
+    [id, companyId],
+  );
+  if (!r.rows.length) throw new LedgerError("Shipping method not found", 404);
+  if (!r.rows[0].is_active) throw new LedgerError("Shipping method is inactive", 400);
+  return { id: r.rows[0].id, code: r.rows[0].code, name: r.rows[0].name };
+}
+
 export function normalizeFob(value: unknown, fallback = ""): string {
   if (value === undefined || value === null) return fallback;
   const code = String(value).trim().toUpperCase();
