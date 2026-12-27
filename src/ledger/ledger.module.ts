@@ -39,6 +39,7 @@ import { ApprovalController } from "./approval.controller.js";
 import { ContractorController } from "./contractor.controller.js";
 import { IntegrationsController } from "./integrations.controller.js";
 import { PrintController } from "./print.controller.js";
+import { CustomAttributeController } from "./custom-attribute.controller.js";
 
 @Module({
   controllers: [
@@ -75,6 +76,7 @@ import { PrintController } from "./print.controller.js";
     ContractorController,
     IntegrationsController,
     PrintController,
+    CustomAttributeController,
   ],
 })
 export class LedgerModule {}

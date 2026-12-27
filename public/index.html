@@ -1765,6 +1765,29 @@
             <thead><tr><th>Jenis</th><th>Nama</th><th>Kertas</th><th class="num">Salinan</th><th>Pajak</th><th>Tanda Tangan</th><th>Default</th><th></th></tr></thead>
             <tbody id="ptBody"></tbody>
           </table>
+
+          <h3 style="font-size:14px;color:var(--mut)">Atribut Tambahan</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Nama<input id="caName" placeholder="Warna / Berat / Tanggal Kirim" /></label>
+            <label>Tipe Data<select id="caFieldType"><option value="TEXT">Teks</option><option value="NUMBER">Angka</option><option value="DATE">Tanggal</option></select></label>
+            <label>Bentuk Input<select id="caInputType"><option value="TEXT">Teks</option><option value="DROPDOWN">Dropdown</option></select></label>
+            <label style="flex:1 1 200px">Pilihan Dropdown (pisah koma)<input id="caOptions" placeholder="Merah, Biru, Hijau" /></label>
+            <button id="caSave">Tambah Atribut</button>
+            <button id="caReset" class="ghost">Reset</button>
+          </div>
+          <p id="caMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Nama</th><th>Tipe</th><th>Input</th><th>Pilihan</th><th></th></tr></thead>
+            <tbody id="caBody"></tbody>
+          </table>
+          <h3 style="font-size:14px;color:var(--mut)">Rancangan Formulir</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Jenis Form<select id="flDocType"><option value="SALES_INVOICE">Faktur Penjualan</option><option value="PURCHASE_INVOICE">Faktur Pembelian</option></select></label>
+            <button id="flSave">Simpan Rancangan</button>
+            <button id="flReset" class="ghost">Muat Ulang</button>
+          </div>
+          <p id="flMsg" class="msg"></p>
+          <div id="flBox" class="row"></div>
         </section>
 
         <section id="tab-dp" class="card hidden">
@@ -6645,7 +6668,68 @@
         } catch (e) { setMsg("brandMsg", e.message, "err"); }
       };
 
+      // -------------------------------------------------------- Atribut tambahan (F79)
+      const CA_TYPE_LABELS = { TEXT: "Teks", NUMBER: "Angka", DATE: "Tanggal" };
+      let caList = [];
+      async function loadCustomAttributesTab() {
+        try {
+          const r = await api("/custom-attributes");
+          caList = r.data || [];
+          $("caBody").innerHTML = caList.map((a) => `<tr>
+            <td>${a.name}</td><td>${CA_TYPE_LABELS[a.fieldType] || a.fieldType}</td>
+            <td>${a.inputType === "DROPDOWN" ? "Dropdown" : "Teks"}</td>
+            <td>${(a.options || []).join(", ")}</td>
+            <td><button class="ghost" data-ca-del="${a.id}">Hapus</button></td>
+          </tr>`).join("");
+          $("caBody").querySelectorAll("[data-ca-del]").forEach((b) => b.onclick = async () => {
+            try {
+              await api("/custom-attributes/" + b.dataset.caDel, { method: "DELETE" });
+              setMsg("caMsg", "Atribut dihapus", "ok");
+              await loadCustomAttributesTab();
+              await loadFormLayout();
+            } catch (e) { setMsg("caMsg", e.message, "err"); }
+          });
+        } catch (e) { setMsg("caMsg", e.message, "err"); }
+        await loadFormLayout();
+      }
+      async function loadFormLayout() {
+        try {
+          const docType = $("flDocType").value;
+          const r = await api("/form-layouts/" + docType);
+          const attrs = r.attributes || [];
+          $("flBox").innerHTML = attrs.length
+            ? attrs.map((a) => `<label style="flex:0 0 auto"><input type="checkbox" data-fl-id="${a.id}" ${a.visible ? "checked" : ""} /> ${a.name} <span style="color:var(--mut)">(${CA_TYPE_LABELS[a.fieldType] || a.fieldType})</span></label>`).join("")
+            : `<span style="color:var(--mut)">Belum ada atribut. Tambahkan atribut terlebih dahulu.</span>`;
+        } catch (e) { setMsg("flMsg", e.message, "err"); }
+      }
+      $("caReset").onclick = () => {
+        $("caName").value = ""; $("caFieldType").value = "TEXT"; $("caInputType").value = "TEXT"; $("caOptions").value = "";
+        setMsg("caMsg", "");
+      };
+      $("caSave").onclick = async () => {
+        try {
+          const options = $("caOptions").value.split(",").map((s) => s.trim()).filter(Boolean);
+          await api("/custom-attributes", { method: "POST", body: JSON.stringify({
+            name: $("caName").value, fieldType: $("caFieldType").value,
+            inputType: $("caInputType").value, options }) });
+          setMsg("caMsg", "Atribut ditambahkan", "ok");
+          $("caName").value = ""; $("caOptions").value = "";
+          await loadCustomAttributesTab();
+        } catch (e) { setMsg("caMsg", e.message, "err"); }
+      };
+      $("flDocType").onchange = loadFormLayout;
+      $("flReset").onclick = loadFormLayout;
+      $("flSave").onclick = async () => {
+        try {
+          const attributeIds = [...$("flBox").querySelectorAll("input[data-fl-id]:checked")].map((x) => x.dataset.flId);
+          await api("/form-layouts/" + $("flDocType").value, { method: "PUT", body: JSON.stringify({ attributeIds }) });
+          setMsg("flMsg", "Rancangan formulir disimpan (" + attributeIds.length + " atribut)", "ok");
+          await loadFormLayout();
+        } catch (e) { setMsg("flMsg", e.message, "err"); }
+      };
+
       async function loadSettingsTab() {
+        loadCustomAttributesTab();
         if (!$("setFyMonth").options.length) {
           const names = ["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
           $("setFyMonth").innerHTML = names.map((n, i) => `<option value="${i + 1}">${i + 1} — ${n}</option>`).join("");

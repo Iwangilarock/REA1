@@ -448,3 +448,13 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - `inventory.service.ts` + `purchasing.service.ts`: `lastPurchasePrice` pada item; penerimaan barang memperbarui harga beli terakhir kecuali `receiveUpdateMode === "NEVER"`.
   - Test `test/f78-prefs-tax-access.test.ts` (7 tes).
   - Baseline: `npx tsc -p tsconfig.json --noEmit` exit 0; `npx vitest run` 86 file / 762 tes passed.
+
+- **F79**: Atribut tambahan rincian transaksi (`db/migrations/0074_f79_custom_attributes.sql`):
+  - Tabel `custom_attributes` (nama, `field_type TEXT|NUMBER|DATE`, `input_type TEXT|DROPDOWN`, `options JSONB`, `is_active`, `sort_order`), `form_layouts` (per `company_id` + `doc_type` + atribut + urutan), `custom_attribute_values` (nilai per `doc_type`/`doc_id`/`line_id`/atribut).
+  - Batas per perusahaan: 15 TEXT, 10 NUMBER, 2 DATE; nama atribut unik; dropdown hanya untuk TEXT dan wajib punya opsi.
+  - `custom-attribute.service.ts` + `custom-attribute.controller.ts`: `GET/POST /custom-attributes`, `PATCH/DELETE /custom-attributes/:id`, `GET/PUT /form-layouts/:docType` (`SALES_INVOICE|PURCHASE_INVOICE`); izin modul `settings`, tulis butuh `requireWrite`.
+  - `sales.service.ts` + `purchasing.service.ts`: `lines[].attributes` (objek `{attributeId: value}`) disimpan saat buat faktur, divalidasi tipe/opsi/aktif, dan dilampirkan (`line.attributes`) saat faktur dibaca.
+  - `print-template.service.ts`: cetakan menampilkan `Nama: Nilai` di bawah deskripsi baris (`.line-attr`).
+  - `public/index.html` tab Pengaturan: form tambah atribut, daftar atribut + hapus, pilihan atribut per jenis formulir (Faktur Penjualan/Pembelian).
+  - Test `test/f79-custom-attributes.test.ts` (6 tes).
+  - Baseline: `npx tsc -p tsconfig.json --noEmit` exit 0; `npx vitest run` 87 file / 768 tes passed.

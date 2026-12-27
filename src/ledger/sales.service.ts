@@ -19,6 +19,7 @@ import { normalizeFob, resolveDeliveryTerm } from "./shipping.service.js";
 import { resolveSalesperson } from "./sales-advanced.service.js";
 import { getModulePreferenceValues } from "./module-preferences.service.js";
 import { applyPriceAdjustments } from "./price-adjustment.service.js";
+import { attachLineAttributes, saveLineAttributes } from "./custom-attribute.service.js";
 
 const SCALE = 10000n;
 
@@ -78,10 +79,12 @@ export interface SalesLineInput {
   unitPrice?: string | number;
   itemId?: string;
   discount?: string | number;
+  attributes?: Record<string, string | number | null>;
 }
 
 function normalizeLines(lines: SalesLineInput[] | undefined): {
   description: string; qty: bigint; unitPrice: bigint; amount: bigint; discount: bigint; itemId: string | null;
+  attributes: Record<string, string | number | null>;
 }[] {
   if (!Array.isArray(lines) || lines.length === 0) throw new LedgerError("lines required", 400);
   return lines.map((l, i) => {
@@ -97,7 +100,8 @@ function normalizeLines(lines: SalesLineInput[] | undefined): {
     }
     const amount = gross - discount;
     const itemId = typeof l.itemId === "string" && l.itemId ? l.itemId : null;
-    return { description: String(l.description ?? ""), qty, unitPrice, amount, discount, itemId };
+    const attributes = l.attributes && typeof l.attributes === "object" && !Array.isArray(l.attributes) ? l.attributes : {};
+    return { description: String(l.description ?? ""), qty, unitPrice, amount, discount, itemId, attributes };
   });
 }
 
@@ -976,12 +980,14 @@ export async function createSalesInvoice(
     );
   }
   for (const l of lines) {
+    const lineId = randomUUID();
     await db.query(
       `INSERT INTO sales_invoice_lines
          (id, company_id, invoice_id, description, qty, unit_price, amount, discount, item_id)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount), fmt(l.discount), l.itemId],
+      [lineId, ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount), fmt(l.discount), l.itemId],
     );
+    await saveLineAttributes(db, ctx, "SALES_INVOICE", id, lineId, l.attributes);
   }
   await audit(db, {
     companyId: ctx.companyId,
@@ -1092,7 +1098,7 @@ export async function getSalesInvoice(db: Queryable, companyId: string, id: stri
   const deducted = await returnsAndAppliedForInvoice(db, companyId, id);
   return {
     ...inv,
-    lines: lines.rows,
+    lines: await attachLineAttributes(db, companyId, "SALES_INVOICE", lines.rows),
     receipts: receipts.rows,
     total_receivable: fmt(receivable),
     paid_amount: fmt(paid),

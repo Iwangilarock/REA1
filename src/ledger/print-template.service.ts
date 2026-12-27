@@ -401,15 +401,21 @@ export async function renderDocument(
   if (doc.memo) metaRows.push(["Memo", doc.memo]);
 
   const lineRows = (doc.lines ?? [])
-    .map(
-      (l, i) => `<tr>
+    .map((l, i) => {
+      const attrs = Array.isArray(l.attributes) ? (l.attributes as Array<Record<string, unknown>>) : [];
+      const attrHtml = attrs.length
+        ? `<div class="line-attr">${attrs
+            .map((a) => `${esc(a.name)}: ${esc(a.value)}`)
+            .join(" · ")}</div>`
+        : "";
+      return `<tr>
         <td class="c">${i + 1}</td>
-        <td>${esc(l.description)}</td>
+        <td>${esc(l.description)}${attrHtml}</td>
         <td class="num">${qtyFmt(l.qty)}</td>
         <td class="num">${amount(l.unit_price)}</td>
         <td class="num">${amount(l.amount)}</td>
-      </tr>`,
-    )
+      </tr>`;
+    })
     .join("");
 
   const totals = [
@@ -477,6 +483,7 @@ table.lines { width: 100%; border-collapse: collapse; margin-top: 8px; }
 table.lines th, table.lines td { border: 1px solid #333; padding: 4px 6px; }
 table.lines .c, table.meta .c { text-align: center; }
 table.lines .num { text-align: right; white-space: nowrap; }
+.line-attr { font-size: 10px; color: #555; margin-top: 2px; }
 table.totals { margin-top: 8px; margin-left: auto; border-collapse: collapse; }
 table.totals td { padding: 2px 8px; }
 table.totals td.num { text-align: right; white-space: nowrap; }

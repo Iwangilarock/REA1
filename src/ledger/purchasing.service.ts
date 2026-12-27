@@ -14,6 +14,7 @@ import {
 import { resolveDueDate } from "./terms.js";
 import { resolveContact } from "./master-data.service.js";
 import { getModulePreferenceValues } from "./module-preferences.service.js";
+import { attachLineAttributes, saveLineAttributes } from "./custom-attribute.service.js";
 
 const SCALE = 10000n;
 
@@ -85,10 +86,12 @@ export interface PurchaseLineInput {
   unitPrice: string | number;
   itemId?: string;
   accountId?: string;
+  attributes?: Record<string, string | number | null>;
 }
 
 function normalizeLines(lines: PurchaseLineInput[] | undefined): {
   description: string; qty: bigint; unitPrice: bigint; amount: bigint; itemId: string | null; accountId: string | null;
+  attributes: Record<string, string | number | null>;
 }[] {
   if (!Array.isArray(lines) || lines.length === 0) throw new LedgerError("lines required", 400);
   return lines.map((l, i) => {
@@ -98,7 +101,8 @@ function normalizeLines(lines: PurchaseLineInput[] | undefined): {
     const amount = mulAmount(qty, unitPrice);
     const itemId = typeof l.itemId === "string" && l.itemId ? l.itemId : null;
     const accountId = typeof l.accountId === "string" && l.accountId ? l.accountId : null;
-    return { description: String(l.description ?? ""), qty, unitPrice, amount, itemId, accountId };
+    const attributes = l.attributes && typeof l.attributes === "object" && !Array.isArray(l.attributes) ? l.attributes : {};
+    return { description: String(l.description ?? ""), qty, unitPrice, amount, itemId, accountId, attributes };
   });
 }
 
@@ -727,12 +731,14 @@ export async function createPurchaseInvoice(
     ],
   );
   for (const l of lines) {
+    const lineId = randomUUID();
     await db.query(
       `INSERT INTO purchase_invoice_lines
          (id, company_id, invoice_id, description, qty, unit_price, amount, item_id, account_id)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      [randomUUID(), ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount), l.itemId, l.accountId],
+      [lineId, ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount), l.itemId, l.accountId],
     );
+    await saveLineAttributes(db, ctx, "PURCHASE_INVOICE", id, lineId, l.attributes);
   }
   await audit(db, {
     companyId: ctx.companyId,
@@ -814,7 +820,7 @@ export async function getPurchaseInvoice(db: Queryable, companyId: string, id: s
   const deducted = await returnsAndAppliedForInvoice(db, companyId, id);
   return {
     ...inv,
-    lines: lines.rows,
+    lines: await attachLineAttributes(db, companyId, "PURCHASE_INVOICE", lines.rows),
     payments: payments.rows,
     total_payable: fmt(payable),
     paid_amount: fmt(paid),
