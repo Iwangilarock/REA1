@@ -5,6 +5,55 @@ import { audit, LedgerError } from "../ledger.js";
 // Incoterms 2020 codes; empty = not set.
 export const FOB_TERMS = ["", "EXW", "FCA", "FAS", "FOB", "CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP"];
 
+export interface ShippingMethodRow {
+  id: string;
+  company_id: string;
+  code: string;
+  name: string;
+  description: string;
+  is_active: boolean;
+  created_at: string | Date;
+}
+
+function shippingMethodJson(r: ShippingMethodRow) {
+  return { id: r.id, code: r.code, name: r.name, description: r.description, isActive: Boolean(r.is_active), createdAt: r.created_at };
+}
+
+export async function listShippingMethods(db: Queryable, companyId: string) {
+  const r = await db.query<ShippingMethodRow>(`SELECT id, company_id, code, name, description, is_active, created_at FROM shipping_methods WHERE company_id = $1 ORDER BY code`, [companyId]);
+  return { data: r.rows.map(shippingMethodJson) };
+}
+
+export async function createShippingMethod(db: Queryable, ctx: { companyId: string; userId: string }, body: { code?: string; name?: string; description?: string }) {
+  const code = String(body?.code ?? "").trim().toUpperCase();
+  const name = String(body?.name ?? "").trim();
+  if (!code || !name) throw new LedgerError("code and name required", 400);
+  const dup = await db.query(`SELECT 1 FROM shipping_methods WHERE company_id = $1 AND code = $2`, [ctx.companyId, code]);
+  if (dup.rows.length) throw new LedgerError("Shipping method code already exists", 400);
+  const id = randomUUID();
+  await db.query(`INSERT INTO shipping_methods (id, company_id, code, name, description) VALUES ($1,$2,$3,$4,$5)`, [id, ctx.companyId, code, name, String(body?.description ?? "")]);
+  await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "CREATE", entity: "shipping_method", entityId: id, detail: { code, name } });
+  return shippingMethodJson({ id, company_id: ctx.companyId, code, name, description: String(body?.description ?? ""), is_active: true, created_at: new Date() });
+}
+
+export async function updateShippingMethod(db: Queryable, ctx: { companyId: string; userId: string }, id: string, body: { code?: string; name?: string; description?: string; isActive?: boolean }) {
+  const cur = await db.query<ShippingMethodRow>(`SELECT id, company_id, code, name, description, is_active, created_at FROM shipping_methods WHERE id = $1 AND company_id = $2`, [id, ctx.companyId]);
+  const row = cur.rows[0];
+  if (!row) throw new LedgerError("Shipping method not found", 404);
+  const code = body.code === undefined ? row.code : String(body.code).trim().toUpperCase();
+  const name = body.name === undefined ? row.name : String(body.name).trim();
+  if (!code || !name) throw new LedgerError("code and name required", 400);
+  if (body.code !== undefined) {
+    const dup = await db.query(`SELECT 1 FROM shipping_methods WHERE company_id = $1 AND code = $2 AND id <> $3`, [ctx.companyId, code, id]);
+    if (dup.rows.length) throw new LedgerError("Shipping method code already exists", 400);
+  }
+  const description = body.description === undefined ? row.description : String(body.description);
+  const isActive = body.isActive === undefined ? Boolean(row.is_active) : Boolean(body.isActive);
+  await db.query(`UPDATE shipping_methods SET code=$1, name=$2, description=$3, is_active=$4 WHERE id=$5 AND company_id=$6`, [code, name, description, isActive, id, ctx.companyId]);
+  await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "UPDATE", entity: "shipping_method", entityId: id, detail: { code, name, isActive } });
+  return shippingMethodJson({ ...row, code, name, description, is_active: isActive });
+}
+
 export function normalizeFob(value: unknown, fallback = ""): string {
   if (value === undefined || value === null) return fallback;
   const code = String(value).trim().toUpperCase();

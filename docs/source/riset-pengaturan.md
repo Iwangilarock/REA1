@@ -367,7 +367,7 @@ Legenda status (dicek ke kode `src/ledger`, `src/auth`, `db/migrations`, `docs/F
 
 **Aturan penting.** Data pengiriman hanya atribut referensi; tidak memengaruhi perhitungan. Ada juga jalur impor data pengiriman dari Excel (judul lanjutan, tidak di dump).
 
-**Status.** **BELUM** — tidak ada tabel `shipments`/`shipping_methods`; `deliveries` adalah dokumen pengiriman pesanan, bukan master nama pengiriman. *Cek kode* untuk kolom `shipping` di faktur (bila ada, masih teks bebas).
+**Status.** **ADA (F89)** — master `shipping_methods` + endpoint CRUD `/shipping-methods` dengan pembatasan perusahaan, kode unik, audit, dan status aktif.
 
 ---
 

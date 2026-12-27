@@ -10,6 +10,11 @@ import {
   updatePaymentTerm,
 } from "./settings.service.js";
 import {
+  createShippingMethod,
+  listShippingMethods,
+  updateShippingMethod,
+} from "./shipping.service.js";
+import {
   acceptQuotation,
   convertQuotation,
   createQuotation,
@@ -66,6 +71,29 @@ export class MiscController {
     await requireModulePermission(db, ctx, "settings");
     requireWrite(ctx);
     return updatePaymentTerm(db, ctx, id, body);
+  }
+
+  @Post("shipping-methods")
+  async createShippingMethod(@Req() req: Request, @Body() body: { code?: string; name?: string; description?: string }) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "settings");
+    requireWrite(ctx);
+    return createShippingMethod(db, ctx, body);
+  }
+
+  @Get("shipping-methods")
+  async listShippingMethods(@Req() req: Request) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "settings");
+    return listShippingMethods(db, ctx.companyId);
+  }
+
+  @Patch("shipping-methods/:id")
+  async updateShippingMethod(@Req() req: Request, @Param("id") id: string, @Body() body: { code?: string; name?: string; description?: string; isActive?: boolean }) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "settings");
+    requireWrite(ctx);
+    return updateShippingMethod(db, ctx, id, body);
   }
 
   @Post("quotations")

@@ -526,3 +526,10 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - `inventory.service.ts`: `negativeStockAllowed` membaca preferensi perusahaan dan `assertStockAvailable` menyediakan validasi stok terpusat.
   - `sales.service.ts`: proses Pengiriman menolak kuantitas melebihi stok; helper preferensi tersedia untuk modul transaksi yang akan mengizinkan stok negatif secara eksplisit.
   - Test `test/f88-negative-stock-preference.test.ts` memverifikasi kedua perilaku preferensi.
+
+- **F89**: Master metode pengiriman:
+  - Migrasi `db/migrations/0080_f89_shipping_methods.sql` membuat `shipping_methods` (kode/nama/deskripsi/status aktif, unik per perusahaan).
+  - `shipping.service.ts` menyediakan `listShippingMethods`, `createShippingMethod`, dan `updateShippingMethod` dengan validasi kode unik, scope perusahaan, audit, serta normalisasi kode uppercase.
+  - `misc.controller.ts` menambahkan `GET/POST/PATCH /shipping-methods` dengan permission `settings` dan `requireWrite` untuk perubahan.
+  - Test `test/f89-shipping-methods.test.ts` memverifikasi CRUD dan normalisasi kode.
+
