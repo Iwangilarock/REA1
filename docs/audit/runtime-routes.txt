@@ -755,3 +755,4 @@ GET /api/v1/reports/sales-detail-by-customer
 GET /api/v1/reports/sales-detail-by-item
 GET /api/v1/reports/sales-share
 GET /api/v1/reports/sales-chart
+GET /api/v1/reports/fixed-asset-changes

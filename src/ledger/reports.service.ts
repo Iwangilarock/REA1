@@ -672,6 +672,167 @@ export async function assetsByCategoryReport(db: Queryable, companyId: string, y
   };
 }
 
+export async function fixedAssetChangesReport(
+  db: Queryable,
+  companyId: string,
+  assetId?: string,
+  fromInput?: string,
+  toInput?: string,
+) {
+  const from = fromInput && fromInput !== "" ? fromInput : undefined;
+  const to = toInput && toInput !== "" ? toInput : undefined;
+  if (from && !isValidDate(from)) throw new LedgerError("Invalid date", 400);
+  if (to && !isValidDate(to)) throw new LedgerError("Invalid date", 400);
+  if (from && to && from > to) throw new LedgerError("from must be <= to", 400);
+
+  const params: unknown[] = [companyId];
+  let assetFilter = "";
+  if (assetId && assetId !== "") {
+    params.push(assetId);
+    assetFilter = ` AND fa.id = $${params.length}`;
+  }
+  const assetsQ = await db.query<{
+    id: string; number: string; name: string; acquisition_date: string | Date;
+    cost: string; disposal_date: string | Date | null; disposal_proceeds: string | null;
+    category_name: string | null;
+  }>(
+    `SELECT fa.id, fa.number, fa.name, fa.acquisition_date, fa.cost, fa.disposal_date, fa.disposal_proceeds,
+            c.name AS category_name
+       FROM fixed_assets fa
+       LEFT JOIN asset_categories c ON c.id = fa.category_id
+      WHERE fa.company_id = $1 AND fa.status <> 'VOID'${assetFilter}
+      ORDER BY fa.number`,
+    params,
+  );
+  if (assetId && assetId !== "" && assetsQ.rows.length === 0) {
+    throw new LedgerError("Fixed asset not found", 404);
+  }
+  const assetIds = assetsQ.rows.map((a) => a.id);
+  if (assetIds.length === 0) {
+    return { from: from ?? null, to: to ?? null, assetId: assetId || null, rows: [], byAsset: [], totals: { assets: 0, events: 0, acquisition: "0.0000", adjustments: "0.0000", depreciation: "0.0000", closingBookValue: "0.0000" } };
+  }
+
+  const adjQ = await db.query<{ asset_id: string; date: string | Date; amount: string; memo: string }>(
+    `SELECT asset_id, date, amount, memo FROM fixed_asset_adjustments
+      WHERE company_id = $1 AND asset_id = ANY($2::uuid[]) ORDER BY date, created_at`,
+    [companyId, assetIds],
+  );
+  const movQ = await db.query<{ asset_id: string; date: string | Date; from_location: string; to_location: string; memo: string }>(
+    `SELECT asset_id, date, from_location, to_location, memo FROM asset_movements
+      WHERE company_id = $1 AND asset_id = ANY($2::uuid[]) ORDER BY date, created_at`,
+    [companyId, assetIds],
+  );
+  const depQ = await db.query<{ asset_id: string; date: string | Date; number: string; amount: string }>(
+    `SELECT l.asset_id, dr.date, dr.number, l.amount
+       FROM depreciation_run_lines l JOIN depreciation_runs dr ON dr.id = l.run_id
+      WHERE l.company_id = $1 AND dr.status = 'POSTED' AND l.asset_id = ANY($2::uuid[])
+      ORDER BY dr.date, dr.number`,
+    [companyId, assetIds],
+  );
+
+  const dstr = (v: string | Date) => (typeof v === "string" ? v.slice(0, 10) : v.toISOString().slice(0, 10));
+  type Ev = { date: string; type: string; description: string; amount: bigint; order: number; bookValue: bigint };
+  const eventsByAsset = new Map<string, Ev[]>();
+  const push = (id: string, ev: Ev) => {
+    const list = eventsByAsset.get(id) ?? [];
+    list.push(ev);
+    eventsByAsset.set(id, list);
+  };
+  const adjByAsset = new Map<string, bigint>();
+  for (const x of adjQ.rows) {
+    adjByAsset.set(x.asset_id, (adjByAsset.get(x.asset_id) ?? 0n) + dec(x.amount));
+  }
+  for (const a of assetsQ.rows) {
+    // fixed_assets.cost ikut bertambah oleh penyesuaian; perolehan = cost kini - total penyesuaian
+    const originalCost = dec(a.cost) - (adjByAsset.get(a.id) ?? 0n);
+    push(a.id, { date: dstr(a.acquisition_date), type: "PEROLEHAN", description: "Perolehan", amount: originalCost, order: 0, bookValue: 0n });
+  }
+  for (const x of adjQ.rows) {
+    push(x.asset_id, { date: dstr(x.date), type: "PENYESUAIAN", description: x.memo || "Penyesuaian nilai", amount: dec(x.amount), order: 2, bookValue: 0n });
+  }
+  for (const x of movQ.rows) {
+    push(x.asset_id, { date: dstr(x.date), type: "PINDAH", description: `${x.from_location || "-"} → ${x.to_location || "-"}${x.memo ? ` (${x.memo})` : ""}`, amount: 0n, order: 3, bookValue: 0n });
+  }
+  for (const x of depQ.rows) {
+    push(x.asset_id, { date: dstr(x.date), type: "PENYUSUTAN", description: `Penyusutan ${x.number}`, amount: -dec(x.amount), order: 1, bookValue: 0n });
+  }
+  for (const a of assetsQ.rows) {
+    if (a.disposal_date) {
+      const proceeds = a.disposal_proceeds ? dec(a.disposal_proceeds) : 0n;
+      push(a.id, { date: dstr(a.disposal_date), type: "DISPOSISI", description: proceeds !== 0n ? `Disposisi, hasil ${fmt(proceeds)}` : "Disposisi", amount: 0n, order: 9, bookValue: 0n });
+    }
+  }
+
+  const rows: Array<Record<string, unknown>> = [];
+  const byAsset: Array<Record<string, unknown>> = [];
+  let tAcq = 0n, tAdj = 0n, tDep = 0n, tClose = 0n, tEvents = 0;
+  for (const a of assetsQ.rows) {
+    const list = (eventsByAsset.get(a.id) ?? []).sort((x, y) => x.date.localeCompare(y.date) || x.order - y.order);
+    let running = 0n;
+    let opening = 0n;
+    let acquisition = 0n, adjustments = 0n, depreciation = 0n;
+    let count = 0;
+    for (const ev of list) {
+      if (ev.type === "DISPOSISI") ev.amount = -running;
+      running += ev.amount;
+      ev.bookValue = running;
+      if (from && ev.date < from) opening = running;
+      if (ev.type === "PEROLEHAN") acquisition += ev.amount;
+      if (ev.type === "PENYESUAIAN") adjustments += ev.amount;
+      if (ev.type === "PENYUSUTAN") depreciation += ev.amount;
+      const inRange = (!from || ev.date >= from) && (!to || ev.date <= to);
+      if (!inRange) continue;
+      count += 1;
+      rows.push({
+        assetId: a.id,
+        assetNumber: a.number,
+        assetName: a.name,
+        categoryName: a.category_name ?? "Tanpa Kategori",
+        date: ev.date,
+        type: ev.type,
+        description: ev.description,
+        amount: fmt(ev.amount),
+        bookValue: fmt(ev.bookValue),
+      });
+    }
+    if (count > 0) {
+      byAsset.push({
+        assetId: a.id,
+        assetNumber: a.number,
+        assetName: a.name,
+        categoryName: a.category_name ?? "Tanpa Kategori",
+        openingBookValue: fmt(opening),
+        closingBookValue: fmt(running),
+        acquisition: fmt(acquisition),
+        adjustments: fmt(adjustments),
+        depreciation: fmt(depreciation),
+        eventCount: count,
+      });
+    }
+    tAcq += acquisition;
+    tAdj += adjustments;
+    tDep += depreciation;
+    tClose += running;
+    tEvents += count;
+  }
+  rows.sort((x, y) => String(x.date).localeCompare(String(y.date)) || String(x.assetNumber).localeCompare(String(y.assetNumber)));
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    assetId: assetId && assetId !== "" ? assetId : null,
+    rows,
+    byAsset,
+    totals: {
+      assets: byAsset.length,
+      events: tEvents,
+      acquisition: fmt(tAcq),
+      adjustments: fmt(tAdj),
+      depreciation: fmt(tDep),
+      closingBookValue: fmt(tClose),
+    },
+  };
+}
+
 export async function fixedAssetDetailReport(db: Queryable, companyId: string, asOf?: string) {
   if (asOf !== undefined && asOf !== "" && !isValidDate(asOf)) throw new LedgerError("Invalid asOf", 400);
   const asOfDate = asOf && asOf !== "" ? asOf : null;

@@ -10,6 +10,7 @@ import {
   agingChart,
   assetsByLocation,
   assetsByCategoryReport,
+  fixedAssetChangesReport,
   fixedAssetDetailReport,
   installmentScheduleReport,
   pph23PaymentReport,
@@ -343,6 +344,17 @@ export class ReportsController {
     return assetsByCategoryReport(db, ctx.companyId, year);
   }
 
+  @Get("reports/fixed-asset-changes")
+  async fixedAssetChanges(
+    @Req() req: Request,
+    @Query("assetId") assetId?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return fixedAssetChangesReport(db, ctx.companyId, assetId, from, to);
+  }
+
   @Get("reports/fixed-asset-detail")
   async fixedAssetDetail(@Req() req: Request, @Query("asOf") asOf?: string) {
     const { db, ctx } = await ctxOf(req);
@@ -426,9 +438,11 @@ export class ReportsController {
     @Query("status") status?: string,
     @Query("year") year?: string,
     @Query("groupBy") groupBy?: string,
+    @Query("assetId") assetId?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     const table = await buildReportCsv(db, ctx.companyId, report, {
+      assetId,
       asOf,
       from,
       to,

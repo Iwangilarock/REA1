@@ -5,6 +5,7 @@ import {
   agingChart,
   assetsByLocation,
   assetsByCategoryReport,
+  fixedAssetChangesReport,
   fixedAssetDetailReport,
   installmentScheduleReport,
   balanceSheet,
@@ -124,6 +125,7 @@ export async function buildReportCsv(
     year?: string;
     groupBy?: string;
     woId?: string;
+    assetId?: string;
   },
 ): Promise<Table> {
   const asOf = optDate(q.asOf);
@@ -452,6 +454,19 @@ export async function buildReportCsv(
           x.number, x.invoiceDate, x.customer, x.term, String(x.installmentNo), x.percent, String(x.days),
           x.dueDate, x.amount, x.paid, x.outstanding, x.status,
         ]),
+      };
+    }
+    case "fixed-asset-changes": {
+      const r = await fixedAssetChangesReport(db, companyId, q.assetId, q.from, q.to);
+      const rows: Cell[][] = r.rows.map((x) => [
+        String(x.assetNumber), String(x.assetName), String(x.categoryName), String(x.date),
+        String(x.type), String(x.description), String(x.amount), String(x.bookValue),
+      ]);
+      rows.push(["Jumlah", "", "", "", "", String(r.totals.events), "", r.totals.closingBookValue]);
+      return {
+        filename: `fixed-asset-changes${suffix([q.from, q.to])}.csv`,
+        header: ["Nomor Aset", "Nama Aset", "Kategori", "Tanggal", "Jenis", "Keterangan", "Nilai", "Nilai Buku"],
+        rows,
       };
     }
     case "fixed-asset-detail": {
