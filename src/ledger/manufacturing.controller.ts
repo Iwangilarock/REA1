@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Put, Query, Req } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Post, Put, Query, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
@@ -13,6 +13,11 @@ import {
   createMaterialIssue,
   createSubcontractCost,
   createWorkOrder,
+  createWorkOrderStage,
+  listWorkOrderStages,
+  updateWorkOrderStage,
+  voidWorkOrderStage,
+  workOrderStagesReport,
   getBom,
   getManufacturingOrder,
   getWorkOrder,
@@ -368,5 +373,66 @@ export class ManufacturingController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "manufacturing");
     return standardCostReport(db, ctx.companyId, bomId);
+  }
+
+  // ------------------------------------------------------------------ tahapan WO (F153)
+
+  @Post("work-orders/:id/stages")
+  async createWorkOrderStage(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() body: {
+      sequence?: number | string; name?: string; processType?: string; supplierName?: string;
+      status?: string; startDate?: string; endDate?: string; cost?: string | number; memo?: string;
+    },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
+    requireWrite(ctx);
+    return createWorkOrderStage(db, ctx, id, body ?? {});
+  }
+
+  @Get("work-order-stages")
+  async listWorkOrderStages(@Req() req: Request, @Query("woId") woId?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
+    return listWorkOrderStages(db, ctx.companyId, woId);
+  }
+
+  @Put("work-order-stages/:id")
+  async updateWorkOrderStage(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() body: {
+      sequence?: number | string; name?: string; processType?: string; supplierName?: string;
+      status?: string; startDate?: string | null; endDate?: string | null; cost?: string | number; memo?: string;
+    },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
+    requireWrite(ctx);
+    return updateWorkOrderStage(db, ctx, id, body ?? {});
+  }
+
+  @Delete("work-order-stages/:id")
+  async voidWorkOrderStage(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
+    requireWrite(ctx);
+    return voidWorkOrderStage(db, ctx, id);
+  }
+
+  @Get("reports/work-order-stages")
+  async workOrderStages(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("woId") woId?: string,
+    @Query("status") status?: string,
+    @Query("processType") processType?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
+    return workOrderStagesReport(db, ctx.companyId, from, to, woId, status, processType);
   }
 }

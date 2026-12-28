@@ -758,3 +758,8 @@ GET /api/v1/reports/sales-detail-by-item
 GET /api/v1/reports/sales-share
 GET /api/v1/reports/sales-chart
 GET /api/v1/reports/fixed-asset-changes
+GET /api/v1/reports/work-order-stages
+GET /api/v1/work-order-stages
+POST /api/v1/work-orders/:id/stages
+PUT /api/v1/work-order-stages/:id
+DELETE /api/v1/work-order-stages/:id

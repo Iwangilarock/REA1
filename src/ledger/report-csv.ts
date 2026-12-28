@@ -67,7 +67,7 @@ import {
   salesMonthlyChart,
   trialBalance,
 } from "./reports.service.js";
-import { overheadAllocationReport, standardCostReport, wipMaterialReport } from "./manufacturing.service.js";
+import { overheadAllocationReport, standardCostReport, wipMaterialReport, workOrderStagesReport } from "./manufacturing.service.js";
 import {
   accountLedger,
   apLedger,
@@ -127,6 +127,7 @@ export async function buildReportCsv(
     woId?: string;
     bomId?: string;
     assetId?: string;
+    processType?: string;
   },
 ): Promise<Table> {
   const asOf = optDate(q.asOf);
@@ -507,6 +508,14 @@ export async function buildReportCsv(
         filename: `alokasi-overhead-manufaktur${suffix([from, to])}.csv`,
         header: ["No Alokasi", "Tanggal", "No Perintah Kerja", "Kode Barang", "Nama Barang", "Jenis", "Pemasok", "Akun Kredit", "Nilai", "Memo"],
         rows: r.rows.map((x) => [x.number, x.date, x.woNumber, x.itemCode, x.itemName, x.kind, x.vendorName, `${x.accountCode} ${x.accountName}`.trim(), x.amount, x.memo]),
+      };
+    }
+    case "work-order-stages": {
+      const r = await workOrderStagesReport(db, companyId, q.from, q.to, q.woId, q.status, q.processType);
+      return {
+        filename: `tahapan-perintah-kerja${suffix([from, to])}.csv`,
+        header: ["No Perintah Kerja", "Tanggal WO", "Kode Barang Jadi", "Nama Barang Jadi", "Urutan", "Tahap", "Jenis", "Pemasok Subkon", "Status", "Mulai", "Selesai", "Biaya", "Memo"],
+        rows: r.rows.map((x) => [x.woNumber, x.woDate, x.itemCode, x.itemName, String(x.sequence), x.name, x.processType, x.supplierName, x.status, x.startDate ?? "", x.endDate ?? "", x.cost, x.memo]),
       };
     }
     case "standard-cost": {

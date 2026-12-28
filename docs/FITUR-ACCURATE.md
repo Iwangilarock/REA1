@@ -992,3 +992,11 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - UI `public/index.html`: tombol "Standar Biaya Produksi" + "CSV Standar Biaya Produksi" di panel laporan lanjutan.
   - Test `test/f152-standard-cost.test.ts` (1 test): 2 BOM (satu tanpa standar eksplisit → biaya komponen 250, satu standar 350 vs komponen 300 → varian 50), qty per unit, filter `bomId`, CSV 10 kolom.
   - Docs: `docs/source/riset-laporan.md` baris "Rincian Standar Biaya Produksi" → ADA (F152); `docs/source/riset-pengaturan.md` status F152; `docs/audit/runtime-routes.txt` +1 route.
+- **F153**: Tahapan per Perintah Kerja (Tahapan Dalam Proses / Subkon Dalam Proses):
+  - `db/migrations/0097_f153_work_order_stages.sql`: tabel `work_order_stages` (sequence, name, process_type INTERNAL/SUBCON, supplier_name, status PENDING/IN_PROGRESS/DONE/VOID, start_date, end_date, cost, memo).
+  - `src/ledger/manufacturing.service.ts`: `createWorkOrderStage`, `listWorkOrderStages`, `updateWorkOrderStage` (DONE mengisi `endDate` hari ini bila kosong), `voidWorkOrderStage`, `workOrderStagesReport(db, companyId, from?, to?, woId?, status?, processType?)` — baris tahap per WO, ringkasan `byWorkOrder` (`stages`, `pending`, `inProgress`, `done`, `progress` persen, `cost`, `subcontractCost`), `totals`; validasi 400 (`name required`, `Invalid processType`, `Invalid status`, `Sequence already used`, `startDate must be <= endDate`, `Invalid date`, `from must be <= to`), 404 WO/tahap.
+  - `src/ledger/manufacturing.controller.ts`: `POST /api/v1/work-orders/:id/stages`, `GET /api/v1/work-order-stages?woId=`, `PUT/DELETE /api/v1/work-order-stages/:id`, `GET /api/v1/reports/work-order-stages?from=&to=&woId=&status=&processType=` (izin modul `manufacturing`).
+  - `src/ledger/report-csv.ts` + `reports.controller.ts`: kasus `work-order-stages` (13 kolom), parameter `processType` ditambah ke `GET /reports/export`.
+  - UI `public/index.html`: tombol "Tahapan per Perintah Kerja" + "CSV Tahapan per Perintah Kerja" di panel laporan lanjutan.
+  - Test `test/f153-work-order-stages.test.ts` (1 test).
+  - Docs: `docs/source/riset-laporan.md` baris "Tahapan per Perintah Kerja" → ADA (F153); `docs/source/riset-pengaturan.md` status F153; `docs/audit/runtime-routes.txt` +5 route.

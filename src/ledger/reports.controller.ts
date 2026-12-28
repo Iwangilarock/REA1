@@ -441,12 +441,14 @@ export class ReportsController {
     @Query("assetId") assetId?: string,
     @Query("woId") woId?: string,
     @Query("bomId") bomId?: string,
+    @Query("processType") processType?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     const table = await buildReportCsv(db, ctx.companyId, report, {
       assetId,
       woId,
       bomId,
+      processType,
       asOf,
       from,
       to,

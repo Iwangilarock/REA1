@@ -1727,3 +1727,299 @@ export async function standardCostReport(db: Queryable, companyId: string, bomId
     },
   };
 }
+
+// ----------------------------------- F153 tahapan per perintah kerja
+
+const STAGE_STATUSES = ["PENDING", "IN_PROGRESS", "DONE", "VOID"];
+
+function stageOut(row: {
+  id: string; wo_id: string; sequence: number; name: string; process_type: string;
+  supplier_name: string; status: string; start_date: string | null; end_date: string | null;
+  cost: string; memo: string;
+}) {
+  return {
+    id: row.id, woId: row.wo_id, sequence: row.sequence, name: row.name,
+    processType: row.process_type, supplierName: row.supplier_name, status: row.status,
+    startDate: row.start_date, endDate: row.end_date, cost: fmt(dec(row.cost)), memo: row.memo,
+  };
+}
+const STAGE_TYPES = ["INTERNAL", "SUBCON"];
+
+async function getStageRow(db: Queryable, companyId: string, id: string) {
+  const r = await db.query<{
+    id: string; wo_id: string; sequence: number; name: string; process_type: string;
+    supplier_name: string; status: string; start_date: string | null; end_date: string | null;
+    cost: string; memo: string;
+  }>(
+    `SELECT id, wo_id, sequence, name, process_type, supplier_name, status,
+            start_date::text AS start_date, end_date::text AS end_date, cost, memo
+       FROM work_order_stages WHERE id = $1 AND company_id = $2`,
+    [id, companyId],
+  );
+  const row = r.rows[0];
+  if (!row) throw new LedgerError("Work order stage not found", 404);
+  return row;
+}
+
+function optText(v: unknown): string | undefined {
+  if (v === undefined || v === null) return undefined;
+  return String(v).trim();
+}
+
+export async function createWorkOrderStage(
+  db: Queryable,
+  ctx: { companyId: string; userId?: string | null },
+  woId: string,
+  body: {
+    sequence?: number | string; name?: string; processType?: string; supplierName?: string;
+    status?: string; startDate?: string; endDate?: string; cost?: string | number; memo?: string;
+  },
+) {
+  const wo = await getWoRow(db, ctx.companyId, woId);
+  if (wo.status === "VOID") throw new LedgerError("Work order is VOID", 400);
+  const name = optText(body?.name);
+  if (!name) throw new LedgerError("name required", 400);
+  const processType = (optText(body?.processType) ?? "INTERNAL").toUpperCase();
+  if (!STAGE_TYPES.includes(processType)) throw new LedgerError("Invalid processType", 400);
+  const status = (optText(body?.status) ?? "PENDING").toUpperCase();
+  if (!STAGE_STATUSES.includes(status)) throw new LedgerError("Invalid status", 400);
+  const startDate = optDate(body?.startDate);
+  const endDate = optDate(body?.endDate);
+  if (startDate && endDate && startDate > endDate) throw new LedgerError("startDate must be <= endDate", 400);
+  let cost = 0n;
+  if (body?.cost !== undefined && body?.cost !== null && body?.cost !== "") {
+    cost = dec(body.cost as string | number);
+    if (cost < 0n) throw new LedgerError("cost must be >= 0", 400);
+  }
+  let sequence = body?.sequence !== undefined && body?.sequence !== null && body?.sequence !== ""
+    ? Number(body.sequence) : NaN;
+  if (!Number.isInteger(sequence) || sequence < 1) {
+    const maxQ = await db.query<{ max: number | null }>(
+      `SELECT MAX(sequence) AS max FROM work_order_stages WHERE company_id = $1 AND wo_id = $2 AND status <> 'VOID'`,
+      [ctx.companyId, wo.id],
+    );
+    sequence = Number(maxQ.rows[0]?.max ?? 0) + 1;
+  }
+  const dup = await db.query(
+    `SELECT 1 FROM work_order_stages WHERE company_id = $1 AND wo_id = $2 AND sequence = $3 AND status <> 'VOID'`,
+    [ctx.companyId, wo.id, sequence],
+  );
+  if (dup.rows.length > 0) throw new LedgerError("Sequence already used", 400);
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO work_order_stages
+       (id, company_id, wo_id, sequence, name, process_type, supplier_name, status, start_date, end_date, cost, memo)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+    [id, ctx.companyId, wo.id, sequence, name, processType, optText(body?.supplierName) ?? "", status,
+      startDate ?? null, endDate ?? null, fmt(cost), optText(body?.memo) ?? ""],
+  );
+  await audit(db, {
+    companyId: ctx.companyId, userId: ctx.userId ?? null, action: "CREATE",
+    entity: "work_order_stage", entityId: id, detail: { woId: wo.id, sequence, name },
+  });
+  return stageOut(await getStageRow(db, ctx.companyId, id));
+}
+
+export async function listWorkOrderStages(db: Queryable, companyId: string, woId?: string) {
+  const params: unknown[] = [companyId];
+  const where = ["s.company_id = $1", "s.status <> 'VOID'"];
+  if (woId) { params.push(woId); where.push(`s.wo_id = $${params.length}`); }
+  const q = await db.query<{
+    id: string; wo_id: string; wo_number: string; sequence: number; name: string;
+    process_type: string; supplier_name: string; status: string;
+    start_date: string | null; end_date: string | null; cost: string; memo: string;
+  }>(
+    `SELECT s.id, s.wo_id, wo.number AS wo_number, s.sequence, s.name, s.process_type,
+            s.supplier_name, s.status, s.start_date::text AS start_date, s.end_date::text AS end_date, s.cost, s.memo
+       FROM work_order_stages s
+       JOIN work_orders wo ON wo.id = s.wo_id AND wo.company_id = s.company_id
+      WHERE ${where.join(" AND ")}
+      ORDER BY wo.number, s.sequence`,
+    params,
+  );
+  return {
+    rows: q.rows.map((r) => ({
+      id: r.id, woId: r.wo_id, woNumber: r.wo_number, sequence: r.sequence, name: r.name,
+      processType: r.process_type, supplierName: r.supplier_name, status: r.status,
+      startDate: r.start_date, endDate: r.end_date, cost: fmt(dec(r.cost)), memo: r.memo,
+    })),
+  };
+}
+
+export async function updateWorkOrderStage(
+  db: Queryable,
+  ctx: { companyId: string; userId?: string | null },
+  id: string,
+  body: {
+    sequence?: number | string; name?: string; processType?: string; supplierName?: string;
+    status?: string; startDate?: string | null; endDate?: string | null; cost?: string | number; memo?: string;
+  },
+) {
+  const cur = await getStageRow(db, ctx.companyId, id);
+  if (cur.status === "VOID") throw new LedgerError("Work order stage is VOID", 400);
+  const name = optText(body?.name) ?? cur.name;
+  if (!name) throw new LedgerError("name required", 400);
+  const processType = (optText(body?.processType) ?? cur.process_type).toUpperCase();
+  if (!STAGE_TYPES.includes(processType)) throw new LedgerError("Invalid processType", 400);
+  const status = (optText(body?.status) ?? cur.status).toUpperCase();
+  if (!STAGE_STATUSES.includes(status) || status === "VOID") throw new LedgerError("Invalid status", 400);
+  const startDate = body?.startDate === null ? undefined : (optDate(body?.startDate) ?? cur.start_date ?? undefined);
+  let endDate = body?.endDate === null ? undefined : (optDate(body?.endDate) ?? cur.end_date ?? undefined);
+  if (status === "DONE" && !endDate) endDate = new Date().toISOString().slice(0, 10);
+  if (startDate && endDate && startDate > endDate) throw new LedgerError("startDate must be <= endDate", 400);
+  let cost = dec(cur.cost);
+  if (body?.cost !== undefined && body?.cost !== null && body?.cost !== "") {
+    cost = dec(body.cost as string | number);
+    if (cost < 0n) throw new LedgerError("cost must be >= 0", 400);
+  }
+  let sequence = cur.sequence;
+  if (body?.sequence !== undefined && body?.sequence !== null && body?.sequence !== "") {
+    const n = Number(body.sequence);
+    if (!Number.isInteger(n) || n < 1) throw new LedgerError("Invalid sequence", 400);
+    if (n !== cur.sequence) {
+      const dup = await db.query(
+        `SELECT 1 FROM work_order_stages WHERE company_id = $1 AND wo_id = $2 AND sequence = $3 AND status <> 'VOID' AND id <> $4`,
+        [ctx.companyId, cur.wo_id, n, id],
+      );
+      if (dup.rows.length > 0) throw new LedgerError("Sequence already used", 400);
+    }
+    sequence = n;
+  }
+  await db.query(
+    `UPDATE work_order_stages
+        SET sequence = $3, name = $4, process_type = $5, supplier_name = $6, status = $7,
+            start_date = $8, end_date = $9, cost = $10, memo = $11
+      WHERE id = $1 AND company_id = $2`,
+    [id, ctx.companyId, sequence, name, processType, optText(body?.supplierName) ?? cur.supplier_name,
+      status, startDate ?? null, endDate ?? null, fmt(cost), optText(body?.memo) ?? cur.memo],
+  );
+  await audit(db, {
+    companyId: ctx.companyId, userId: ctx.userId ?? null, action: "UPDATE",
+    entity: "work_order_stage", entityId: id, detail: { status },
+  });
+  return stageOut(await getStageRow(db, ctx.companyId, id));
+}
+
+export async function voidWorkOrderStage(
+  db: Queryable,
+  ctx: { companyId: string; userId?: string | null },
+  id: string,
+) {
+  const cur = await getStageRow(db, ctx.companyId, id);
+  if (cur.status === "VOID") throw new LedgerError("Work order stage is VOID", 400);
+  await db.query(`UPDATE work_order_stages SET status = 'VOID' WHERE id = $1 AND company_id = $2`, [id, ctx.companyId]);
+  await audit(db, {
+    companyId: ctx.companyId, userId: ctx.userId ?? null, action: "VOID",
+    entity: "work_order_stage", entityId: id, detail: {},
+  });
+  return stageOut(await getStageRow(db, ctx.companyId, id));
+}
+
+export async function workOrderStagesReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  woId?: string,
+  status?: string,
+  processType?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  if (from && to && from > to) throw new LedgerError("from must be <= to", 400);
+  const st = status ? status.toUpperCase() : undefined;
+  if (st && !STAGE_STATUSES.includes(st)) throw new LedgerError("Invalid status", 400);
+  const pt = processType ? processType.toUpperCase() : undefined;
+  if (pt && !STAGE_TYPES.includes(pt)) throw new LedgerError("Invalid processType", 400);
+  const params: unknown[] = [companyId];
+  const where = ["s.company_id = $1", "wo.status <> 'VOID'", "s.status <> 'VOID'"];
+  if (from) { params.push(from); where.push(`wo.date >= $${params.length}`); }
+  if (to) { params.push(to); where.push(`wo.date <= $${params.length}`); }
+  if (woId) { params.push(woId); where.push(`wo.id = $${params.length}`); }
+  if (st) { params.push(st); where.push(`s.status = $${params.length}`); }
+  if (pt) { params.push(pt); where.push(`s.process_type = $${params.length}`); }
+  const q = await db.query<{
+    id: string; wo_id: string; wo_number: string; wo_date: string; wo_status: string;
+    item_code: string; item_name: string; sequence: number; name: string; process_type: string;
+    supplier_name: string; status: string; start_date: string | null; end_date: string | null;
+    cost: string; memo: string;
+  }>(
+    `SELECT s.id, s.wo_id, wo.number AS wo_number, wo.date::text AS wo_date, wo.status AS wo_status,
+            i.code AS item_code, i.name AS item_name, s.sequence, s.name, s.process_type,
+            s.supplier_name, s.status, s.start_date::text AS start_date, s.end_date::text AS end_date,
+            s.cost, s.memo
+       FROM work_order_stages s
+       JOIN work_orders wo ON wo.id = s.wo_id AND wo.company_id = s.company_id
+       JOIN items i ON i.id = wo.item_id AND i.company_id = wo.company_id
+      WHERE ${where.join(" AND ")}
+      ORDER BY wo.number, s.sequence`,
+    params,
+  );
+  const rows = q.rows.map((r) => ({
+    stageId: r.id,
+    woId: r.wo_id,
+    woNumber: r.wo_number,
+    woDate: r.wo_date,
+    woStatus: r.wo_status,
+    itemCode: r.item_code,
+    itemName: r.item_name,
+    sequence: r.sequence,
+    name: r.name,
+    processType: r.process_type,
+    supplierName: r.supplier_name,
+    status: r.status,
+    startDate: r.start_date,
+    endDate: r.end_date,
+    cost: fmt(dec(r.cost)),
+    memo: r.memo,
+  }));
+  const map = new Map<string, {
+    woId: string; woNumber: string; woDate: string; woStatus: string; itemCode: string; itemName: string;
+    stages: number; pending: number; inProgress: number; done: number; progress: string;
+    cost: string; subcontractCost: string;
+  }>();
+  let tCost = 0n, tSub = 0n, tPending = 0, tProg = 0, tDone = 0;
+  for (const r of rows) {
+    const c = dec(r.cost);
+    tCost += c;
+    if (r.processType === "SUBCON") tSub += c;
+    if (r.status === "PENDING") tPending += 1;
+    if (r.status === "IN_PROGRESS") tProg += 1;
+    if (r.status === "DONE") tDone += 1;
+    const e = map.get(r.woId) ?? {
+      woId: r.woId, woNumber: r.woNumber, woDate: r.woDate, woStatus: r.woStatus,
+      itemCode: r.itemCode, itemName: r.itemName,
+      stages: 0, pending: 0, inProgress: 0, done: 0, progress: "0.0000",
+      cost: "0.0000", subcontractCost: "0.0000",
+    };
+    e.stages += 1;
+    if (r.status === "PENDING") e.pending += 1;
+    if (r.status === "IN_PROGRESS") e.inProgress += 1;
+    if (r.status === "DONE") e.done += 1;
+    e.cost = fmt(dec(e.cost) + c);
+    if (r.processType === "SUBCON") e.subcontractCost = fmt(dec(e.subcontractCost) + c);
+    map.set(r.woId, e);
+  }
+  const byWorkOrder = [...map.values()].map((e) => ({
+    ...e,
+    progress: e.stages > 0 ? fmt(divAmount(BigInt(e.done) * 100n, BigInt(e.stages))) : "0.0000",
+  }));
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    woId: woId ?? null,
+    status: st ?? null,
+    processType: pt ?? null,
+    rows,
+    byWorkOrder,
+    totals: {
+      workOrders: byWorkOrder.length,
+      stages: rows.length,
+      pending: tPending,
+      inProgress: tProg,
+      done: tDone,
+      cost: fmt(tCost),
+      subcontractCost: fmt(tSub),
+    },
+  };
+}
