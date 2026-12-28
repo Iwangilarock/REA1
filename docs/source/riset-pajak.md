@@ -411,12 +411,16 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   PPN Keluaran dikurangi PPN Masukan; lebih bayar dapat dikompensasi ke masa berikutnya atau diminta kembali;
   PPNBM ditambahkan sebagai pos terpisah untuk barang mewah; laporan disusun per masa pajak; transaksi yang
   dibatalkan (VOID) tidak diikutsertakan; data harus sama antara buku besar dan SPT.
-- **Status di accurate-replica**: **SEBAGIAN**. `GET /reports/vat-return?month=YYYY-MM` menghasilkan
-  `{month, output, input, payable, detail_out[], detail_in[]}` dari `tax_invoices` POSTED; UI tab "SPT Masa
-  PPN" menampilkan tabel PPN Keluaran/Masukan + total; cetak/ekspor CSV-nya belum ada di laporan pajak (ekspor
-  CSV 13 laporan F16 belum mencakup laporan pajak). Belum ada XML, belum ada skema CSV e-Faktur,
-  belum ada PPNBM, belum ada filter tipe pelaporan (masukan/keluaran/keduanya) — laporan selalu menampilkan
-  keduanya.
+- **Status di accurate-replica**: **ADA** (F136 melengkapi; sebelumnya SEBAGIAN). `GET /reports/vat-return?month=YYYY-MM`
+  menghasilkan `{month, report_type, creditable_filter, output, input, ppnbm, prior_credit, payable, status, overpayment, detail_out[], detail_in[]}`
+  dari `tax_invoices` POSTED; tiap rincian memuat `creditable` + `creditable_status` (DIKREDITKAN/TIDAK_DIKREDITKAN).
+  Query opsional `type=ALL|OUTPUT|INPUT` (tipe pelaporan: keduanya/keluaran/masukan) dan
+  `creditable=ALL|CREDITED|NOT_CREDITED` (filter status kredit PPN Masukan; PPN Keluaran tidak terpengaruh).
+  Nilai tidak valid → 400. Total PPN Keluaran/Masukan/PPNBM dan kurang/lebih bayar selalu dihitung dari
+  kedua sisi agar angka SPT utuh; filter hanya memangkas daftar rincian yang ditampilkan. Ekspor CSV
+  `GET /reports/vat-return.csv` menerima parameter filter yang sama (kolom tetap 8 kolom). UI tab "SPT Masa
+  PPN": select Tipe Pelaporan + Status Kredit Masukan, tabel PPN Masukan berkolom "Status Kredit", tombol
+  CSV memakai filter. e-Faktur CSV/XML (`/reports/efaktur.csv|xml`) dan PPNBM detail sudah ada (F68, F27).
 
 ### 2.18 SPT PPh 21, Formulir 1721, 1721-A1, 1721-VI, bukti potong 21, dan e-PPh 2126
 

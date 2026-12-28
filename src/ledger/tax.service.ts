@@ -811,18 +811,48 @@ function validMonth(month: string | undefined): string {
   return month;
 }
 
+export type VatReportType = "ALL" | "OUTPUT" | "INPUT";
+export type VatCreditableFilter = "ALL" | "CREDITED" | "NOT_CREDITED";
+
+export interface VatReturnOpts {
+  type?: string;
+  creditable?: string;
+}
+
+// F136: tipe pelaporan (Masukan/Keluaran/Keduanya) + filter status dikreditkan PPN Masukan.
+// Totals/payable selalu dihitung dari kedua sisi agar angka SPT tetap utuh; filter hanya
+// memangkas daftar rincian yang ditampilkan/diekspor.
+function normalizeVatOpts(opts: VatReturnOpts = {}): { type: VatReportType; creditable: VatCreditableFilter } {
+  const type = (opts.type ?? "ALL").toUpperCase();
+  if (type !== "ALL" && type !== "OUTPUT" && type !== "INPUT") {
+    throw new LedgerError("type must be ALL, OUTPUT, or INPUT", 400);
+  }
+  const creditable = (opts.creditable ?? "ALL").toUpperCase();
+  if (creditable !== "ALL" && creditable !== "CREDITED" && creditable !== "NOT_CREDITED") {
+    throw new LedgerError("creditable must be ALL, CREDITED, or NOT_CREDITED", 400);
+  }
+  return { type, creditable };
+}
+
 // SPT Masa PPN (1111): output - input - prior credit, plus PPNBM detail.
-export async function vatReturn(db: Queryable, companyId: string, month?: string, priorCredit?: string | number) {
+export async function vatReturn(
+  db: Queryable,
+  companyId: string,
+  month?: string,
+  priorCredit?: string | number,
+  opts: VatReturnOpts = {},
+) {
   const m = validMonth(month);
+  const { type, creditable } = normalizeVatOpts(opts);
   const prior = priorCredit === undefined || priorCredit === null || priorCredit === ""
     ? 0n
     : dec(priorCredit);
   if (prior < 0n) throw new LedgerError("priorCredit must be non-negative", 400);
   const r = await db.query<{
     number: string; date: string; tax_invoice_no: string; partner_name: string;
-    direction: string; dpp: string; ppn: string; ppnbm: string;
+    direction: string; dpp: string; ppn: string; ppnbm: string; creditable: boolean;
   }>(
-    `SELECT number, date, tax_invoice_no, partner_name, direction, dpp, ppn, ppnbm
+    `SELECT number, date, tax_invoice_no, partner_name, direction, dpp, ppn, ppnbm, creditable
        FROM tax_invoices
       WHERE company_id = $1 AND status = 'POSTED' AND to_char(date,'YYYY-MM') = $2
       ORDER BY date, number`,
@@ -836,6 +866,7 @@ export async function vatReturn(db: Queryable, companyId: string, month?: string
   for (const row of r.rows) {
     const ppnbm = dec(row.ppnbm);
     ppnbmTotal += ppnbm;
+    const isCreditable = Boolean(row.creditable);
     const item = {
       number: row.number,
       date: dateIso(row.date),
@@ -844,14 +875,26 @@ export async function vatReturn(db: Queryable, companyId: string, month?: string
       dpp: fmt(dec(row.dpp)),
       ppn: fmt(dec(row.ppn)),
       ppnbm: fmt(ppnbm),
+      creditable: isCreditable,
+      creditable_status: isCreditable ? "DIKREDITKAN" : "TIDAK_DIKREDITKAN",
     };
-    if (row.direction === "OUT") { output += dec(row.ppn); detail_out.push(item); }
-    else { input += dec(row.ppn); detail_in.push(item); }
+    if (row.direction === "OUT") {
+      output += dec(row.ppn);
+      if (type !== "INPUT") detail_out.push(item);
+    } else {
+      input += dec(row.ppn);
+      if (type === "OUTPUT") continue;
+      if (creditable === "CREDITED" && !isCreditable) continue;
+      if (creditable === "NOT_CREDITED" && isCreditable) continue;
+      detail_in.push(item);
+    }
   }
   const payable = output - input - prior;
   const status = payable > 0n ? "KURANG_BAYAR" : payable < 0n ? "LEBIH_BAYAR" : "NOL";
   return {
     month: m,
+    report_type: type,
+    creditable_filter: creditable,
     output: fmt(output),
     input: fmt(input),
     ppnbm: fmt(ppnbmTotal),
@@ -864,8 +907,14 @@ export async function vatReturn(db: Queryable, companyId: string, month?: string
   };
 }
 
-export async function vatReturnCsv(db: Queryable, companyId: string, month?: string, priorCredit?: string | number) {
-  const rep = await vatReturn(db, companyId, month, priorCredit);
+export async function vatReturnCsv(
+  db: Queryable,
+  companyId: string,
+  month?: string,
+  priorCredit?: string | number,
+  opts: VatReturnOpts = {},
+) {
+  const rep = await vatReturn(db, companyId, month, priorCredit, opts);
   type Detail = { date: string; tax_invoice_no: string; partner_name: string; dpp: string; ppn: string; ppnbm: string };
   const toRow = (d: unknown, arah: string) => {
     const it = d as Detail;

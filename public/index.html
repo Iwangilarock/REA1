@@ -2071,6 +2071,8 @@
           <div class="row" style="margin-bottom:8px">
             <label>Bulan (YYYY-MM)<input id="vatMonth" placeholder="2026-01" /></label>
             <label>Kredit Pajak Sebelumnya<input id="vatPrior" type="number" step="0.01" /></label>
+            <label>Tipe Pelaporan<select id="vatType"><option value="ALL">Keduanya (Masukan &amp; Keluaran)</option><option value="OUTPUT">Keluaran</option><option value="INPUT">Masukan</option></select></label>
+            <label>Status Kredit Masukan<select id="vatCreditable"><option value="ALL">Semua</option><option value="CREDITED">Dikreditkan</option><option value="NOT_CREDITED">Tidak Dikreditkan</option></select></label>
             <button id="vatLoad">Hitung</button>
             <button id="vatCsv" class="ghost">CSV SPT PPN</button>
           </div>
@@ -2079,7 +2081,7 @@
           <h4 style="font-size:13px;color:var(--mut)">PPN Keluaran</h4>
           <table><thead><tr><th>No</th><th>Tanggal</th><th>NSFP</th><th>Lawan</th><th class="num">DPP</th><th class="num">PPN</th></tr></thead><tbody id="vatOutBody"></tbody></table>
           <h4 style="font-size:13px;color:var(--mut);margin-top:12px">PPN Masukan</h4>
-          <table><thead><tr><th>No</th><th>Tanggal</th><th>NSFP</th><th>Lawan</th><th class="num">DPP</th><th class="num">PPN</th></tr></thead><tbody id="vatInBody"></tbody></table>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>NSFP</th><th>Lawan</th><th class="num">DPP</th><th class="num">PPN</th><th>Status Kredit</th></tr></thead><tbody id="vatInBody"></tbody></table>
 
           <h4 style="font-size:13px;color:var(--mut);margin-top:16px">Formulir 1111 (SPT Masa PPN)</h4>
           <div class="row" style="margin-bottom:8px">
@@ -7614,14 +7616,24 @@
           await loadTaxTab();
         } catch (e) { setMsg("tiMsg", e.message, "err"); }
       };
+      const vatQuery = () => {
+        const q = new URLSearchParams();
+        if ($("vatMonth").value) q.set("month", $("vatMonth").value);
+        if ($("vatPrior").value) q.set("priorCredit", $("vatPrior").value);
+        if ($("vatType").value && $("vatType").value !== "ALL") q.set("type", $("vatType").value);
+        if ($("vatCreditable").value && $("vatCreditable").value !== "ALL") q.set("creditable", $("vatCreditable").value);
+        return q.toString();
+      };
       $("vatLoad").onclick = async () => {
         try {
-          const prior = $("vatPrior").value;
-          const r = await api(`/reports/vat-return?month=${$("vatMonth").value}${prior ? `&priorCredit=${encodeURIComponent(prior)}` : ""}`);
-          $("vatSummary").innerHTML = `Bulan ${r.month} · PPN Keluaran <b>${money(r.output)}</b> · PPN Masukan <b>${money(r.input)}</b> · PPNBM <b>${money(r.ppnbm)}</b> · Kredit Sebelumnya <b>${money(r.prior_credit)}</b> · Kurang/Lebih Bayar <b>${money(r.payable)}</b> (${r.status})`;
+          const qs = vatQuery();
+          const r = await api(`/reports/vat-return${qs ? `?${qs}` : ""}`);
+          $("vatSummary").innerHTML = `Bulan ${r.month} · Tipe ${r.report_type} · PPN Keluaran <b>${money(r.output)}</b> · PPN Masukan <b>${money(r.input)}</b> · PPNBM <b>${money(r.ppnbm)}</b> · Kredit Sebelumnya <b>${money(r.prior_credit)}</b> · Kurang/Lebih Bayar <b>${money(r.payable)}</b> (${r.status})`;
           const row = (x) => `<tr><td>${x.number}</td><td>${x.date}</td><td>${x.tax_invoice_no}</td><td>${x.partner_name}</td><td class="num">${money(x.dpp)}</td><td class="num">${money(x.ppn)}</td></tr>`;
+          const inRow = (x) => `<tr><td>${x.number}</td><td>${x.date}</td><td>${x.tax_invoice_no}</td><td>${x.partner_name}</td><td class="num">${money(x.dpp)}</td><td class="num">${money(x.ppn)}</td><td>${x.creditable ? "Dikreditkan" : "Tidak Dikreditkan"}</td></tr>`;
           $("vatOutBody").innerHTML = (r.detail_out || []).map(row).join("");
-          $("vatInBody").innerHTML = (r.detail_in || []).map(row).join("");
+          const inBody = $("vatInBody");
+          if (inBody) inBody.innerHTML = (r.detail_in || []).map(inRow).join("");
           setMsg("vatMsg", `SPT Masa PPN ${r.month}: bayar ${money(r.payable)}`, "ok");
         } catch (e) { setMsg("vatMsg", e.message, "err"); }
       };
@@ -8434,10 +8446,8 @@
         downloadAuthed(`/reports/efaktur.csv${q.toString() ? `?${q}` : ""}`, "efMsg");
       };
       $("vatCsv").onclick = () => {
-        const q = new URLSearchParams();
-        if ($("vatMonth").value) q.set("month", $("vatMonth").value);
-        if ($("vatPrior").value) q.set("priorCredit", $("vatPrior").value);
-        downloadAuthed(`/reports/vat-return.csv${q.toString() ? `?${q}` : ""}`, "vatMsg");
+        const qs = vatQuery();
+        downloadAuthed(`/reports/vat-return.csv${qs ? `?${qs}` : ""}`, "vatMsg");
       };
       $("efXml").onclick = () => {
         const q = new URLSearchParams();

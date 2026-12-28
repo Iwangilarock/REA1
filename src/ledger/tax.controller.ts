@@ -233,10 +233,16 @@ export class TaxController {
   }
 
   @Get("reports/vat-return")
-  async vat(@Req() req: Request, @Query("month") month?: string, @Query("priorCredit") priorCredit?: string) {
+  async vat(
+    @Req() req: Request,
+    @Query("month") month?: string,
+    @Query("priorCredit") priorCredit?: string,
+    @Query("type") type?: string,
+    @Query("creditable") creditable?: string,
+  ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    return vatReturn(db, ctx.companyId, month, priorCredit);
+    return vatReturn(db, ctx.companyId, month, priorCredit, { type, creditable });
   }
 
   @Get("reports/vat-return.csv")
@@ -245,10 +251,12 @@ export class TaxController {
     @Res() res: Response,
     @Query("month") month?: string,
     @Query("priorCredit") priorCredit?: string,
+    @Query("type") type?: string,
+    @Query("creditable") creditable?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    const table = await vatReturnCsv(db, ctx.companyId, month, priorCredit);
+    const table = await vatReturnCsv(db, ctx.companyId, month, priorCredit, { type, creditable });
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));
