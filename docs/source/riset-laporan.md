@@ -136,7 +136,7 @@ Status di `accurate-replica` dinilai dari endpoint runtime (`docs/audit/runtime-
 | Pembelian | Daftar dan Rincian Penerimaan Barang | Penerimaan barang terkait PO | ADA (F127) — `reports/goods-receipts` (daftar per penerimaan) & `reports/goods-receipts-detail` (rincian per baris + item), filter `from`/`to`, CSV via `reports/export?report=goods-receipts[-detail]` |
 | Pembelian | Daftar dan Rincian Faktur Pembelian | Dokumen faktur ada | ADA (F129) — `reports/purchase-invoices`, `reports/purchase-invoices-detail` (+CSV) |
 | Pembelian | Daftar/Rincian Retur Pembelian; Retur Pembelian per Barang | Retur beserta item dan akumulasi per barang | SEBAGIAN (F77) — dokumen `purchase-returns` 5 route ada; laporan khusus belum |
-| Pembelian | Daftar Perintah Pembayaran | Dokumen instruksi pembayaran ke pemasok | BELUM |
+| Pembelian | Daftar Perintah Pembayaran | Dokumen instruksi pembayaran ke pemasok | ADA (F131) — `reports/payment-orders` (daftar per perintah pembayaran), `reports/payment-orders-detail` (rincian per baris + faktur), filter `from`/`to`, CSV via `reports/export?report=payment-orders[-detail]` |
 | Pembelian | Uang Muka Pembelian; Penggunaan Uang Muka Pembelian | DP ke pemasok dan pemakaiannya pada faktur | ADA (F77) — `purchase-down-payments` 7 route (list, create, detail, by-po, void, apply, refund), `reports/down-payment-card` |
 | Pembelian | Perubahan Harga Beli per Barang; Penyesuaian Harga Beli | Riwayat harga beli dan harga standar | BELUM |
 | Pembelian | Histori Proses Pembelian | Rantai permintaan → pesanan → penerimaan → faktur → bayar | SEBAGIAN — dokumennya ada, laporan rantai proses belum |

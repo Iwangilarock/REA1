@@ -31,6 +31,8 @@ import {
   salesInvoicesDetail,
   purchaseInvoicesReport,
   purchaseInvoicesDetail,
+  paymentOrdersReport,
+  paymentOrdersDetail,
   purchasesBySupplierDetail,
   purchasesByItem,
   purchasesByExpense,
@@ -531,6 +533,22 @@ export async function buildReportCsv(
         filename: `purchase-invoices-detail${suffix([from, to])}.csv`,
         header: ["Nomor Faktur", "Tanggal", "Pemasok", "Status", "Jenis", "Kode Item", "Nama Item", "Deskripsi", "Akun", "Qty", "Harga Satuan", "Jumlah"],
         rows: r.rows.map((x) => [x.invoiceNumber, x.dateDisplay, x.supplier, x.status, x.kind, x.itemCode, x.itemName, x.description, x.accountName, x.qty, x.unitPrice, x.amount]),
+      };
+    }
+    case "payment-orders": {
+      const r = await paymentOrdersReport(db, companyId, q.from, q.to);
+      return {
+        filename: `payment-orders${suffix([from, to])}.csv`,
+        header: ["Nomor", "Tanggal", "Pemasok", "Status", "Bank", "Jumlah Baris", "Total", "Memo"],
+        rows: r.rows.map((x) => [x.number, x.dateDisplay, x.supplierName, x.status, x.bankAccount, x.lineCount, x.total, x.memo]),
+      };
+    }
+    case "payment-orders-detail": {
+      const r = await paymentOrdersDetail(db, companyId, q.from, q.to);
+      return {
+        filename: `payment-orders-detail${suffix([from, to])}.csv`,
+        header: ["Nomor", "Tanggal", "Pemasok", "Status", "Nomor Faktur", "Tanggal Faktur", "Jumlah", "Memo"],
+        rows: r.rows.map((x) => [x.orderNumber, x.dateDisplay, x.supplierName, x.status, x.invoiceNumber, x.invoiceDateDisplay, x.amount, x.memo]),
       };
     }
     case "goods-receipts": {

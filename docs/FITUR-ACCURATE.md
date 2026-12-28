@@ -814,3 +814,11 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - UI `public/index.html`: tombol laporan lanjutan "Rincian Pembelian per Pemasok", "Pembelian per Barang", "Pembelian per Biaya" serta tombol CSV masing-masing.
   - Test `test/f130-purchases-by-supplier-item.test.ts` (1 test): dua faktur (baris barang + baris biaya berakun), total dan rincian per pemasok, filter periode + pemasok, agregasi per barang (termasuk rata-rata harga dan baris tanpa barang), filter `itemId`, agregasi per biaya, ekspor CSV ketiganya.
   - Docs: `docs/source/riset-laporan.md` baris "Rincian Pembelian per Pemasok; Rincian Pembelian per Barang" menjadi ADA (F130).
+
+- **F131**: Laporan Daftar dan Rincian Perintah Pembayaran:
+  - `reports.service.ts`: `paymentOrdersReport(db, companyId, from?, to?)` — daftar `payment_orders` dengan `number`, `date`/`dateDisplay`, `supplierName`, `status`, `bankAccount` (`bank_accounts.name`), `lineCount`, `total` (jumlah `payment_order_lines.amount`), `memo`; `totals` berisi `orders`, `lines`, `total`. `paymentOrdersDetail(db, companyId, from?, to?)` — rincian per baris `payment_order_lines` dengan `orderId`, `orderNumber`, `date`/`dateDisplay`, `supplierName`, `status`, `lineId`, `invoiceId`, `invoiceNumber`, `invoiceDate`/`invoiceDateDisplay` (dari `purchase_invoices`), `amount`, `memo`; `totals` berisi `orders`, `lines`, `amount`. Filter `from`/`to` atas tanggal perintah pembayaran; urut tanggal → nomor.
+  - `reports.controller.ts`: route `GET /reports/payment-orders?from=&to=` dan `GET /reports/payment-orders-detail?from=&to=`.
+  - `report-csv.ts`: laporan `payment-orders` (header `Nomor,Tanggal,Pemasok,Status,Bank,Jumlah Baris,Total,Memo`) dan `payment-orders-detail` (header `Nomor,Tanggal,Pemasok,Status,Nomor Faktur,Tanggal Faktur,Jumlah,Memo`).
+  - UI `public/index.html`: tombol laporan lanjutan "Daftar Perintah Pembayaran", "Rincian Perintah Pembayaran" serta tombol CSV masing-masing.
+  - Test `test/f131-payment-orders-report.test.ts` (1 test): dua perintah pembayaran (satu baris + dua baris), total daftar & rincian, filter periode, rincian per faktur, ekspor CSV keduanya.
+  - Docs: `docs/source/riset-laporan.md` baris "Daftar Perintah Pembayaran" menjadi ADA (F131).

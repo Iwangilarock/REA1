@@ -3036,3 +3036,110 @@ export async function salesVsProfit(
     balanced: salesVsProfit === expense,
   };
 }
+
+// -------------------------------------------- F131 Daftar & Rincian Perintah Pembayaran
+export async function paymentOrdersReport(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["po.company_id = $1"];
+  if (from) { params.push(from); cond.push(`po.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`po.date <= $${params.length}`); }
+  const r = await db.query<{
+    id: string; number: string; date: string | Date; supplier_name: string; status: string;
+    bank_name: string | null; memo: string; line_count: string; total: string | null;
+  }>(
+    `SELECT po.id, po.number, po.date, po.supplier_name, po.status,
+            ba.name AS bank_name, po.memo,
+            (SELECT COUNT(*) FROM payment_order_lines pol WHERE pol.payment_order_id = po.id AND pol.company_id = po.company_id) AS line_count,
+            (SELECT COALESCE(SUM(pol.amount),0) FROM payment_order_lines pol WHERE pol.payment_order_id = po.id AND pol.company_id = po.company_id) AS total
+       FROM payment_orders po
+       LEFT JOIN bank_accounts ba ON ba.id = po.bank_account_id AND ba.company_id = po.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY po.date, po.number`,
+    params,
+  );
+  let tTotal = 0n, tLines = 0;
+  const rows = r.rows.map((x) => {
+    const total = dec(x.total ?? "0");
+    tTotal += total;
+    tLines += Number(x.line_count);
+    const d = docDate(x.date);
+    return {
+      id: x.id,
+      number: x.number,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      supplierName: x.supplier_name,
+      status: x.status,
+      bankAccount: x.bank_name ?? "",
+      lineCount: Number(x.line_count),
+      total: fmt(total),
+      memo: x.memo,
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    dateFormat,
+    rows,
+    totals: { orders: rows.length, lines: tLines, total: fmt(tTotal) },
+  };
+}
+
+export async function paymentOrdersDetail(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["po.company_id = $1"];
+  if (from) { params.push(from); cond.push(`po.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`po.date <= $${params.length}`); }
+  const r = await db.query<{
+    order_id: string; order_number: string; date: string | Date; supplier_name: string; status: string;
+    line_id: string; invoice_id: string; invoice_number: string | null; invoice_date: string | Date | null;
+    amount: string; memo: string;
+  }>(
+    `SELECT po.id AS order_id, po.number AS order_number, po.date, po.supplier_name, po.status,
+            pol.id AS line_id, pol.purchase_invoice_id AS invoice_id, pi.number AS invoice_number,
+            pi.date AS invoice_date, pol.amount, po.memo
+       FROM payment_orders po
+       JOIN payment_order_lines pol ON pol.payment_order_id = po.id AND pol.company_id = po.company_id
+       LEFT JOIN purchase_invoices pi ON pi.id = pol.purchase_invoice_id AND pi.company_id = po.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY po.date, po.number, pol.id`,
+    params,
+  );
+  let tAmount = 0n;
+  const orderIds = new Set<string>();
+  const rows = r.rows.map((x) => {
+    const amount = dec(x.amount);
+    tAmount += amount;
+    orderIds.add(x.order_id);
+    const d = docDate(x.date);
+    const invDate = x.invoice_date ? docDate(x.invoice_date) : "";
+    return {
+      orderId: x.order_id,
+      orderNumber: x.order_number,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      supplierName: x.supplier_name,
+      status: x.status,
+      lineId: x.line_id,
+      invoiceId: x.invoice_id,
+      invoiceNumber: x.invoice_number ?? "",
+      invoiceDate: invDate,
+      invoiceDateDisplay: invDate ? formatReportDate(invDate, dateFormat) : "",
+      amount: fmt(amount),
+      memo: x.memo,
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    dateFormat,
+    rows,
+    totals: { orders: orderIds.size, lines: rows.length, amount: fmt(tAmount) },
+  };
+}
