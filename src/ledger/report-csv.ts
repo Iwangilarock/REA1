@@ -14,6 +14,7 @@ import {
   grossProfitByCategory,
   salesByBrand,
   salesMatrix,
+  priceAdjustmentReport,
   netWorthChart,
   salesVsProfit,
   incomeStatement,
@@ -80,6 +81,7 @@ export async function buildReportCsv(
     branchId?: string;
     departmentId?: string;
     projectId?: string;
+    salesCategoryId?: string;
   },
 ): Promise<Table> {
   const asOf = optDate(q.asOf);
@@ -391,6 +393,38 @@ export async function buildReportCsv(
           ...r.columns.map((c) => x.cells[c.key]?.amount ?? "0.0000"),
           x.qty,
           x.amount,
+        ]),
+      };
+    }
+    case "price-adjustments": {
+      const r = await priceAdjustmentReport(db, companyId, q.from, q.to, q.itemId, q.salesCategoryId);
+      return {
+        filename: `price-adjustments${suffix([from, to])}.csv`,
+        header: [
+          "Nomor",
+          "Tanggal",
+          "Kategori Penjualan",
+          "Kode Item",
+          "Nama Item",
+          "Harga Dasar",
+          "Harga Baru",
+          "Diskon (%)",
+          "Harga Efektif",
+          "Selisih Harga",
+          "Selisih (%)",
+        ],
+        rows: r.rows.map((x) => [
+          x.number,
+          x.date,
+          x.salesCategoryName,
+          x.itemCode,
+          x.itemName,
+          x.basePrice,
+          x.newPrice ?? "",
+          x.discountPercent,
+          x.effectivePrice,
+          x.priceChange,
+          x.priceChangePct ?? "",
         ]),
       };
     }

@@ -1766,6 +1766,213 @@ export async function salesMatrix(
   };
 }
 
+export async function priceAdjustmentReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  itemId?: string,
+  salesCategoryId?: string,
+) {
+  const { from, to } = requireRange(fromRaw, toRaw);
+  const item = itemId && itemId !== "" ? itemId : "";
+  const cat = salesCategoryId && salesCategoryId !== "" ? salesCategoryId : "";
+  if (item && !UUID_RE.test(item)) throw new LedgerError("Invalid itemId", 400);
+  if (cat && !UUID_RE.test(cat)) throw new LedgerError("Invalid salesCategoryId", 400);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId, from, to];
+  const where = ["pa.company_id = $1", "pa.date >= $2", "pa.date <= $3"];
+  if (item) {
+    params.push(item);
+    where.push(`pal.item_id = $${params.length}`);
+  }
+  if (cat) {
+    params.push(cat);
+    where.push(`pa.sales_category_id = $${params.length}`);
+  }
+  const r = await db.query<{
+    adjustment_id: string;
+    number: string;
+    date: string | Date;
+    memo: string | null;
+    sales_category_id: string;
+    category_code: string;
+    category_name: string;
+    item_id: string;
+    item_code: string;
+    item_name: string;
+    base_price: string;
+    new_price: string | null;
+    discount_percent: string;
+  }>(
+    `SELECT pa.id AS adjustment_id, pa.number, pa.date, pa.memo,
+            pa.sales_category_id, sc.code AS category_code, sc.name AS category_name,
+            pal.item_id, i.code AS item_code, i.name AS item_name,
+            COALESCE(i.selling_price, 0) AS base_price,
+            pal.new_price, pal.discount_percent
+       FROM price_adjustment_lines pal
+       JOIN price_adjustments pa ON pa.id = pal.adjustment_id AND pa.company_id = pal.company_id
+       JOIN sales_categories sc ON sc.id = pa.sales_category_id AND sc.company_id = pa.company_id
+       JOIN items i ON i.id = pal.item_id AND i.company_id = pal.company_id
+      WHERE ${where.join(" AND ")}
+      ORDER BY pa.date DESC, pa.number DESC, i.code ASC`,
+    params,
+  );
+  const lines = r.rows.map((x) => {
+    const basePrice = dec(x.base_price);
+    const newPrice = x.new_price === null ? null : dec(x.new_price);
+    const discountPercent = dec(x.discount_percent);
+    const unitPrice = newPrice === null ? basePrice : newPrice;
+    const effectivePrice = (unitPrice * (1000000n - discountPercent) + 500000n) / 1000000n;
+    const priceChange = newPrice === null ? 0n : newPrice - basePrice;
+    return {
+      adjustmentId: x.adjustment_id,
+      number: x.number,
+      date: formatReportDate(x.date, dateFormat),
+      memo: x.memo ?? "",
+      salesCategoryId: x.sales_category_id,
+      salesCategoryCode: x.category_code ?? "",
+      salesCategoryName: x.category_name ?? "",
+      itemId: x.item_id,
+      itemCode: x.item_code ?? "",
+      itemName: x.item_name ?? "",
+      basePrice,
+      newPrice,
+      discountPercent,
+      effectivePrice,
+      priceChange,
+      priceChangePct: newPrice === null ? null : pct2(priceChange, basePrice),
+    };
+  });
+  type ItemAgg = {
+    itemId: string;
+    itemCode: string;
+    itemName: string;
+    basePrice: bigint;
+    adjustmentCount: number;
+    latestNumber: string;
+    latestDate: string;
+    latestNewPrice: bigint | null;
+    latestDiscountPercent: bigint;
+    latestEffectivePrice: bigint;
+    minEffectivePrice: bigint;
+    maxEffectivePrice: bigint;
+  };
+  const itemMap = new Map<string, ItemAgg>();
+  type CatAgg = {
+    salesCategoryId: string;
+    categoryCode: string;
+    categoryName: string;
+    adjustments: Set<string>;
+    items: Set<string>;
+    lineCount: number;
+    discountSum: bigint;
+  };
+  const catMap = new Map<string, CatAgg>();
+  const adjustmentIds = new Set<string>();
+  for (const l of lines) {
+    adjustmentIds.add(l.adjustmentId);
+    const curItem = itemMap.get(l.itemId);
+    if (!curItem) {
+      itemMap.set(l.itemId, {
+        itemId: l.itemId,
+        itemCode: l.itemCode,
+        itemName: l.itemName,
+        basePrice: l.basePrice,
+        adjustmentCount: 1,
+        latestNumber: l.number,
+        latestDate: l.date,
+        latestNewPrice: l.newPrice,
+        latestDiscountPercent: l.discountPercent,
+        latestEffectivePrice: l.effectivePrice,
+        minEffectivePrice: l.effectivePrice,
+        maxEffectivePrice: l.effectivePrice,
+      });
+    } else {
+      curItem.adjustmentCount += 1;
+      if (l.effectivePrice < curItem.minEffectivePrice) curItem.minEffectivePrice = l.effectivePrice;
+      if (l.effectivePrice > curItem.maxEffectivePrice) curItem.maxEffectivePrice = l.effectivePrice;
+    }
+    const curCat = catMap.get(l.salesCategoryId);
+    if (!curCat) {
+      catMap.set(l.salesCategoryId, {
+        salesCategoryId: l.salesCategoryId,
+        categoryCode: l.salesCategoryCode,
+        categoryName: l.salesCategoryName,
+        adjustments: new Set([l.adjustmentId]),
+        items: new Set([l.itemId]),
+        lineCount: 1,
+        discountSum: l.discountPercent,
+      });
+    } else {
+      curCat.adjustments.add(l.adjustmentId);
+      curCat.items.add(l.itemId);
+      curCat.lineCount += 1;
+      curCat.discountSum += l.discountPercent;
+    }
+  }
+  const byItem = [...itemMap.values()]
+    .map((x) => ({
+      itemId: x.itemId,
+      itemCode: x.itemCode,
+      itemName: x.itemName,
+      basePrice: fmt(x.basePrice),
+      adjustmentCount: x.adjustmentCount,
+      latestNumber: x.latestNumber,
+      latestDate: x.latestDate,
+      latestNewPrice: x.latestNewPrice === null ? null : fmt(x.latestNewPrice),
+      latestDiscountPercent: fmt(x.latestDiscountPercent),
+      latestEffectivePrice: fmt(x.latestEffectivePrice),
+      minEffectivePrice: fmt(x.minEffectivePrice),
+      maxEffectivePrice: fmt(x.maxEffectivePrice),
+    }))
+    .sort((a, b) => a.itemCode.localeCompare(b.itemCode));
+  const byCategory = [...catMap.values()]
+    .map((x) => ({
+      salesCategoryId: x.salesCategoryId,
+      salesCategoryCode: x.categoryCode,
+      salesCategoryName: x.categoryName,
+      adjustmentCount: x.adjustments.size,
+      itemCount: x.items.size,
+      lineCount: x.lineCount,
+      avgDiscountPercent: pct2(x.discountSum, BigInt(x.lineCount) * 1000000n),
+    }))
+    .sort((a, b) => b.lineCount - a.lineCount || a.salesCategoryName.localeCompare(b.salesCategoryName));
+  const discountSum = lines.reduce((acc, l) => acc + l.discountPercent, 0n);
+  return {
+    from,
+    to,
+    dateFormat,
+    rows: lines.map((l) => ({
+      adjustmentId: l.adjustmentId,
+      number: l.number,
+      date: l.date,
+      memo: l.memo,
+      salesCategoryId: l.salesCategoryId,
+      salesCategoryCode: l.salesCategoryCode,
+      salesCategoryName: l.salesCategoryName,
+      itemId: l.itemId,
+      itemCode: l.itemCode,
+      itemName: l.itemName,
+      basePrice: fmt(l.basePrice),
+      newPrice: l.newPrice === null ? null : fmt(l.newPrice),
+      discountPercent: fmt(l.discountPercent),
+      effectivePrice: fmt(l.effectivePrice),
+      priceChange: fmt(l.priceChange),
+      priceChangePct: l.priceChangePct,
+    })),
+    byItem,
+    byCategory,
+    totals: {
+      lineCount: lines.length,
+      adjustmentCount: adjustmentIds.size,
+      itemCount: itemMap.size,
+      categoryCount: catMap.size,
+      avgDiscountPercent: lines.length === 0 ? null : pct2(discountSum, BigInt(lines.length) * 1000000n),
+    },
+  };
+}
+
 export async function profitAfterTax(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
   const { from, to } = requireRange(fromRaw, toRaw);
   const dateFormat = await getReportDateFormat(db, companyId);

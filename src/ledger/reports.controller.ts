@@ -16,6 +16,7 @@ import {
   grossProfitByCategory,
   salesByBrand,
   salesMatrix,
+  priceAdjustmentReport,
   profitAfterTax,
   netWorthChart,
   salesVsProfit,
@@ -294,6 +295,7 @@ export class ReportsController {
     @Query("branchId") branchId?: string,
     @Query("departmentId") departmentId?: string,
     @Query("projectId") projectId?: string,
+    @Query("salesCategoryId") salesCategoryId?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     const table = await buildReportCsv(db, ctx.companyId, report, {
@@ -312,6 +314,7 @@ export class ReportsController {
       branchId,
       departmentId,
       projectId,
+      salesCategoryId,
     });
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
@@ -386,6 +389,18 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return salesMatrix(db, ctx.companyId, from, to, rows);
+  }
+
+  @Get("reports/price-adjustments")
+  async priceAdjustmentReport(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("itemId") itemId?: string,
+    @Query("salesCategoryId") salesCategoryId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return priceAdjustmentReport(db, ctx.companyId, from, to, itemId, salesCategoryId);
   }
 
   @Get("reports/profit-after-tax")

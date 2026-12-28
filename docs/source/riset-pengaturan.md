@@ -537,7 +537,7 @@ Pemakaian di transaksi (`src/ledger/shipping.service.ts` `resolveFobTerm`): `fob
 **Proses.** Penjualan → Kategori Penjualan → isi nama → Simpan → dipilih saat membuat Penyesuaian Harga/Diskon.
 **Output/jurnal.** Tidak ada jurnal; kategori mengikat penyesuaian harga/diskon yang mengubah nilai baris faktur.
 **Aturan penting.** Kategori penjualan tidak berdiri sendiri; baru terpakai lewat Penyesuaian Harga/Diskon.
-**Status.** **BELUM** — tidak ada tabel kategori penjualan/penyesuaian harga.
+**Status.** **ADA** — `sales_categories` + `price_adjustments` (F77) dan laporan Penyesuaian Harga Jual per kategori/barang (F124).
 
 ### 18.3 Kategori Barang
 **Tujuan.** Mengelompokkan barang & jasa untuk pencarian, laporan, dan konsistensi akun.

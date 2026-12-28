@@ -122,7 +122,7 @@ Status di `accurate-replica` dinilai dari endpoint runtime (`docs/audit/runtime-
 | Penjualan | Uang Muka Penjualan; Penggunaan Uang Muka; Pembayaran Cicilan; Cicilan | BELUM | ADA (F77) — `reports/down-payment-card`, down-payments 14 route (`down-payments.service.ts`) |
 | Penjualan | Target Penjualan (Barang, Kategori, Penjual, Bulan) | BELUM | ADA (F77) — `reports/sales-targets` |
 | Penjualan | Monitoring HPP | `reports/gross-profit-by-item` dan `reports/cogs` | ADA (F77) — `reports/cogs`, `reports/gross-profit-by-item`, `reports/gross-profit-by-category`, `reports/sales-vs-profit` |
-| Penjualan | Perubahan Harga Jual per Barang; Penyesuaian Harga Jual (per Kategori) | BELUM | SEBAGIAN (F77) — `price_adjustments` (`0071_f70_price_adjustments.sql`, 5 route), belum laporan |
+| Penjualan | Perubahan Harga Jual per Barang; Penyesuaian Harga Jual (per Kategori) | BELUM | ADA (F124) — `price_adjustments` (5 route) + laporan `reports/price-adjustments?from=&to=&itemId=&salesCategoryId=` (harga dasar/baru, diskon, harga efektif, selisih, ringkasan per barang & kategori, CSV); riwayat perubahan per barang tersedia lewat filter `itemId` |
 | Penjualan | Barang Paling Laku | Peringkat barang berdasarkan frekuensi transaksi | SEBAGIAN (F77) — `reports/gross-profit-by-item` & `reports/returns-by-item`; peringkat khusus belum |
 
 ### 2.7 Pembelian

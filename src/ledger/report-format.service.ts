@@ -15,6 +15,7 @@ export const REPORT_TYPES = [
   "sales-by-customer",
   "sales-by-brand",
   "sales-matrix",
+  "price-adjustments",
   "purchases-by-supplier",
   "gross-profit-by-category",
   "general-ledger",
@@ -23,7 +24,7 @@ export const REPORT_TYPES = [
   "period-comparison",
 ] as const;
 
-const CONFIG_KEYS = ["from", "to", "asOf", "granularity", "rows", "customer", "supplier", "branchId", "departmentId", "projectId", "type", "kind", "bankAccountId", "accountId"];
+const CONFIG_KEYS = ["from", "to", "asOf", "granularity", "rows", "customer", "supplier", "branchId", "departmentId", "projectId", "itemId", "salesCategoryId", "type", "kind", "bankAccountId", "accountId"];
 
 function cleanConfig(raw: unknown): Record<string, string> {
   if (raw === undefined || raw === null) return {};

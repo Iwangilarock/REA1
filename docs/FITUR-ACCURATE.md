@@ -754,3 +754,15 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - `report-format.service.ts`: `"sales-matrix"` di `REPORT_TYPES`, `rows` di `CONFIG_KEYS` sehingga dimensi ikut tersimpan di format laporan.
   - UI `public/index.html`: tombol CSV "Matriks Penjualan", select "Baris" (Barang/Pelanggan), tombol laporan lanjutan dengan tabel pivot, dan opsi pilih laporan.
   - Test `test/f123-sales-matrix.test.ts` (3 test): matriks Barang×Pelanggan (qty, nilai, total, porsi, sel kosong); pembalikan sumbu `rows=customer`; validasi dimensi (400) + ekspor CSV.
+
+- **F124**: Laporan Penyesuaian Harga Jual (per Barang & per Kategori):
+  - `reports.service.ts`: `priceAdjustmentReport(db, companyId, from?, to?, itemId?, salesCategoryId?)` — baris dari `price_adjustments`/`price_adjustment_lines` (join `items`, `LEFT JOIN sales_categories`), urut tanggal terbaru → nomor → kode barang. Per baris: `basePrice` (`items.selling_price` saat ini), `newPrice` (null bila tidak diisi), `discountPercent`, `effectivePrice` ((harga baru atau harga dasar) × (1 − diskon/100)), `priceChange` (harga baru − harga dasar, 0 bila harga baru kosong), `priceChangePct` (null bila harga baru kosong), plus nomor, tanggal, memo, kategori & barang.
+  - Ringkasan `byItem`: `adjustmentCount`, `latestNumber`/`latestNewPrice`/`latestDiscountPercent`/`latestEffectivePrice` (penyesuaian terakhir per barang), `minEffectivePrice`, `maxEffectivePrice`; urut kode barang.
+  - Ringkasan `byCategory`: `adjustmentCount`, `itemCount`, `lineCount`, `avgDiscountPercent`; urut jumlah baris terbesar.
+  - `totals`: `lineCount`, `adjustmentCount`, `itemCount`, `categoryCount`, `avgDiscountPercent`.
+  - Validasi: `from`/`to` wajib (default tahun berjalan), `Invalid date`, `from must be before or equal to to`, `Invalid itemId`, `Invalid salesCategoryId`.
+  - `reports.controller.ts`: route `GET /reports/price-adjustments?from=&to=&itemId=&salesCategoryId=`; parameter `salesCategoryId` juga diteruskan ke `GET /reports/export`.
+  - `report-csv.ts`: laporan `price-adjustments` (header `Nomor,Tanggal,Kategori Penjualan,Kode Item,Nama Item,Harga Dasar,Harga Baru,Diskon (%),Harga Efektif,Selisih Harga,Selisih (%)`).
+  - `report-format.service.ts`: `"price-adjustments"` di `REPORT_TYPES`, `itemId` & `salesCategoryId` di `CONFIG_KEYS`.
+  - UI `public/index.html`: tombol CSV "Penyesuaian Harga Jual", select "Kategori Jual" & "Barang", tombol laporan lanjutan dengan tabel rincian + ringkasan total, dan opsi pilih laporan.
+  - Test `test/f124-price-adjustments-report.test.ts` (3 test): harga efektif/selisih/ringkasan barang-kategori/total; filter kategori & barang, rentang kosong, validasi parameter (400); ekspor CSV + format laporan tersimpan.
