@@ -307,6 +307,7 @@
             <label>Supplier<input id="piSupplier" placeholder="Nama supplier" /></label>
             <label>PO (opsional)<select id="piPo"></select></label>
             <label>Syarat Pembayaran<select id="piTerm"><option value="">— jatuh tempo = tanggal</option></select></label>
+            <label>FOB<select id="piFob"><option value="">—</option></select></label>
             <label>PPN<input id="piTax" type="number" step="0.01" value="0" /></label>
             <label>Biaya Tambahan<input id="piExtraName" placeholder="Ongkos kirim" /></label>
             <label>Nilai Biaya<input id="piExtraAmount" type="number" step="0.01" value="0" /></label>
@@ -1748,6 +1749,20 @@
           <table>
             <thead><tr><th>Kode</th><th>Nama</th><th>Keterangan</th><th>Status</th><th></th></tr></thead>
             <tbody id="dtBody"></tbody>
+          </table>
+
+          <h3 style="font-size:14px;color:var(--mut)">FOB</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Kode<input id="fobCode" placeholder="FOB_SHIPPING_POINT" /></label>
+            <label>Nama<input id="fobName" placeholder="FOB Shipping Point" /></label>
+            <label style="flex:1 1 40%">Keterangan<input id="fobDesc" /></label>
+            <button id="fobSave">Simpan FOB</button>
+            <button id="fobReset" class="ghost">Reset</button>
+          </div>
+          <p id="fobMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Kode</th><th>Nama</th><th>Keterangan</th><th>Status</th><th></th></tr></thead>
+            <tbody id="fobBody"></tbody>
           </table>
 
           <h3 style="font-size:14px;color:var(--mut)">Desain Cetakan Dokumen</h3>
@@ -3547,6 +3562,7 @@
         if (!state.accounts.length) await loadAccounts();
         try {
           fillTermSelect("piTerm");
+          await fillFobSelect("piFob");
           await fillContactSelects();
           await loadBanksForPurchase();
           await loadPurchaseRequisitions();
@@ -3728,6 +3744,7 @@
             contactId: $("piContact").value || undefined,
             poId: $("piPo").value || undefined,
             paymentTermId: $("piTerm").value || undefined,
+            fobTermId: $("piFob").value || undefined,
             taxAmount: $("piTax").value || "0",
             extraCosts: Number($("piExtraAmount").value) > 0 ? [{ name: $("piExtraName").value || "Biaya tambahan", amount: $("piExtraAmount").value }] : [],
             roundingAmount: $("piRounding").value || "0",
@@ -4107,8 +4124,8 @@
         if (!state.accounts.length) await loadAccounts();
         try {
           fillTermSelect("siTerm");
-          fillFobSelect("soFob");
-          fillFobSelect("siFob");
+          await fillFobSelect("soFob");
+          await fillFobSelect("siFob");
           fillDeliveryTermSelect("soDeliveryTerm");
           fillDeliveryTermSelect("siDeliveryTerm");
           fillSalespersonSelect("soSalesperson");
@@ -4180,7 +4197,7 @@
           const lines = readLines("soLines").filter((l) => l.description || Number(l.qty));
           const res = await api("/sales-orders", {
             method: "POST",
-            body: JSON.stringify({ date: $("soDate").value, customerName: $("soCustomer").value || undefined, contactId: $("soContact").value || undefined, memo: $("soMemo").value, deliveryTermId: $("soDeliveryTerm").value || undefined, fob: $("soFob").value || undefined, discountAmount: $("soDiscount").value || "0", salespersonId: $("soSalesperson").value || undefined, lines }),
+            body: JSON.stringify({ date: $("soDate").value, customerName: $("soCustomer").value || undefined, contactId: $("soContact").value || undefined, memo: $("soMemo").value, deliveryTermId: $("soDeliveryTerm").value || undefined, fobTermId: $("soFob").value || undefined, discountAmount: $("soDiscount").value || "0", salespersonId: $("soSalesperson").value || undefined, lines }),
           });
           setMsg("soMsg", `SO ${res.number} dibuat`, "ok");
           $("soLines").innerHTML = ""; purchaseLineRow("soLines", true);
@@ -4249,7 +4266,7 @@
             projectId: $("siProject").value || undefined,
             paymentTermId: $("siTerm").value || undefined,
             deliveryTermId: $("siDeliveryTerm").value || undefined,
-            fob: $("siFob").value || undefined,
+            fobTermId: $("siFob").value || undefined,
             taxAmount: $("siTax").value || "0",
             discountAmount: $("siDiscount").value || "0",
             discountTiers: $("siTiers").value
@@ -6582,11 +6599,15 @@
         SALES_INVOICE: "Faktur Penjualan", SALES_ORDER: "Sales Order", DELIVERY: "Surat Jalan",
         PURCHASE_INVOICE: "Faktur Pembelian", PURCHASE_ORDER: "Purchase Order",
       };
-      function fillFobSelect(id) {
-        const el = $(id); if (!el) return;
-        const cur = el.value;
-        el.innerHTML = FOB_OPTIONS.map((c) => `<option value="${c}">${c || "—"}</option>`).join("");
-        if (cur) el.value = cur;
+      // F115: FOB diambil dari master /fob-terms (FOB Destination, FOB Shipping Point, dst.)
+      async function fillFobSelect(id) {
+        try {
+          const r = await api("/fob-terms");
+          const el = $(id); if (!el) return;
+          const cur = el.value;
+          el.innerHTML = `<option value="">—</option>` + (r.data || []).filter((t) => t.isActive).map((t) => `<option value="${t.id}">${t.code} · ${t.name}</option>`).join("");
+          if (cur) el.value = cur;
+        } catch (e) { /* fob optional */ }
       }
       async function fillDeliveryTermSelect(id) {
         try {
@@ -6597,7 +6618,7 @@
           if (cur) el.value = cur;
         } catch (e) { /* terms optional */ }
       }
-      const settingsState = { deliveryTerms: [], printTemplates: [], dtEditing: null, ptEditing: null, ptLayout: [] };
+      const settingsState = { deliveryTerms: [], fobTerms: [], printTemplates: [], dtEditing: null, fobEditing: null, ptEditing: null, ptLayout: [] };
 
       async function loadDeliveryTerms() {
         try {
@@ -6646,6 +6667,56 @@
           await fillDeliveryTermSelect("soDeliveryTerm");
           await fillDeliveryTermSelect("siDeliveryTerm");
         } catch (e) { setMsg("dtMsg", e.message, "err"); }
+      };
+
+      async function loadFobTerms() {
+        try {
+          const r = await api("/fob-terms");
+          settingsState.fobTerms = r.data || [];
+          $("fobBody").innerHTML = settingsState.fobTerms.map((t) => `<tr>
+            <td>${t.code}</td><td>${t.name}</td><td>${t.description || ""}</td><td>${t.isActive ? "Aktif" : "Nonaktif"}</td>
+            <td>
+              <button class="ghost" data-fob-edit="${t.id}">Edit</button>
+              <button class="ghost" data-fob-toggle="${t.id}" data-fob-active="${t.isActive ? 1 : 0}">${t.isActive ? "Nonaktifkan" : "Aktifkan"}</button>
+            </td></tr>`).join("");
+          $("fobBody").querySelectorAll("[data-fob-edit]").forEach((b) => b.onclick = () => {
+            const t = settingsState.fobTerms.find((x) => x.id === b.dataset.fobEdit);
+            if (!t) return;
+            settingsState.fobEditing = t.id;
+            $("fobCode").value = t.code; $("fobName").value = t.name; $("fobDesc").value = t.description || "";
+            $("fobMsg").textContent = "Mode edit: " + t.code;
+          });
+          $("fobBody").querySelectorAll("[data-fob-toggle]").forEach((b) => b.onclick = async () => {
+            try {
+              await api("/fob-terms/" + b.dataset.fobToggle, { method: "PATCH", body: JSON.stringify({ isActive: b.dataset.fobActive !== "1" }) });
+              setMsg("fobMsg", "Status FOB diubah", "ok");
+              await loadFobTerms();
+            } catch (e) { setMsg("fobMsg", e.message, "err"); }
+          });
+        } catch (e) { setMsg("fobMsg", e.message, "err"); }
+      }
+      $("fobReset").onclick = () => {
+        settingsState.fobEditing = null;
+        $("fobCode").value = ""; $("fobName").value = ""; $("fobDesc").value = "";
+        $("fobMsg").textContent = "";
+      };
+      $("fobSave").onclick = async () => {
+        try {
+          const body = { code: $("fobCode").value, name: $("fobName").value, description: $("fobDesc").value };
+          if (settingsState.fobEditing) {
+            await api("/fob-terms/" + settingsState.fobEditing, { method: "PATCH", body: JSON.stringify(body) });
+            setMsg("fobMsg", "FOB diperbarui", "ok");
+          } else {
+            await api("/fob-terms", { method: "POST", body: JSON.stringify(body) });
+            setMsg("fobMsg", "FOB dibuat", "ok");
+          }
+          settingsState.fobEditing = null;
+          $("fobCode").value = ""; $("fobName").value = ""; $("fobDesc").value = "";
+          await loadFobTerms();
+          await fillFobSelect("soFob");
+          await fillFobSelect("siFob");
+          await fillFobSelect("piFob");
+        } catch (e) { setMsg("fobMsg", e.message, "err"); }
       };
 
       const escHtml = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -6997,6 +7068,7 @@
           } catch (e) { /* opsional */ }
         } catch (e) { setMsg("setMsg", e.message, "err"); }
         await loadDeliveryTerms();
+        await loadFobTerms();
         await loadPrintTemplates();
         await loadUnits();
         await loadBrands();

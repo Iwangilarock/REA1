@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import type { Queryable } from "../db.js";
 import { LedgerError, audit, seedDefaultBankAccounts, seedDefaultCoa } from "../ledger.js";
 import { seedDefaultAddons } from "../ledger/addons.js";
+import { seedDefaultFobTerms } from "../ledger/shipping.service.js";
 import { generateTotpSecret, otpauthUri, verifyTotp } from "./totp.js";
 
 const scrypt = promisify(scryptCb) as (
@@ -65,6 +66,7 @@ export async function register(
   await seedDefaultCoa(db, companyId);
   await seedDefaultBankAccounts(db, companyId);
   await seedDefaultAddons(db, companyId);
+  await seedDefaultFobTerms(db, companyId);
 
   const token = randomUUID().replace(/-/g, "") + randomUUID().replace(/-/g, "");
   await db.query(`INSERT INTO sessions (id, user_id, token_hash) VALUES ($1,$2,$3)`, [

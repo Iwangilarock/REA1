@@ -5,8 +5,11 @@ import { authenticate, requireModulePermission, requireWrite } from "../auth/aut
 import { header } from "../auth/auth.controller.js";
 import {
   createDeliveryTerm,
+  createFobTerm,
   listDeliveryTerms,
+  listFobTerms,
   updateDeliveryTerm,
+  updateFobTerm,
 } from "./shipping.service.js";
 import {
   createPrintTemplate,
@@ -54,6 +57,36 @@ export class PrintController {
     await requireModulePermission(db, ctx, "settings");
     requireWrite(ctx);
     return updateDeliveryTerm(db, ctx, id, body);
+  }
+
+  @Get("fob-terms")
+  async listFobTerms(@Req() req: Request) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "settings");
+    return listFobTerms(db, ctx.companyId);
+  }
+
+  @Post("fob-terms")
+  async createFobTerm(
+    @Req() req: Request,
+    @Body() body: { code?: string; name?: string; description?: string },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "settings");
+    requireWrite(ctx);
+    return createFobTerm(db, ctx, body);
+  }
+
+  @Patch("fob-terms/:id")
+  async updateFobTerm(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() body: { code?: string; name?: string; description?: string; isActive?: boolean },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "settings");
+    requireWrite(ctx);
+    return updateFobTerm(db, ctx, id, body);
   }
 
   @Get("print-templates")

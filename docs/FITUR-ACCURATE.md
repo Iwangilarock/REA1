@@ -667,3 +667,14 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - `purchasing.service.ts`: faktur pembelian dan pembayaran pembelian memakai `accounting.payableAccount` sebagai akun Utang Usaha.
   - Kode akun tetap divalidasi ada di CoA perusahaan; kode yang tidak ada → 400 `Account code not found: <kode>`. Bila preferensi tidak diubah, perilaku jurnal sama persis seperti sebelumnya.
   - Test `test/f114-preference-accounts.test.ts` memverifikasi ekspos nilai default + validasi, akun kustom pada jurnal pengiriman, faktur penjualan, faktur pembelian, dan penerimaan pembayaran.
+
+- **F115**: Master FOB (FOB Destination / FOB Shipping Point) + FOB di Sales Order, Faktur Penjualan & Faktur Pembelian:
+  - Migrasi `db/migrations/0089_f115_fob_terms.sql`: tabel `fob_terms` (id, company_id, code, name, description, is_active, created_at; UNIQUE(company_id, code)) + indeks; seed `FOB_DESTINATION` ("FOB Destination") dan `FOB_SHIPPING_POINT` ("FOB Shipping Point") untuk semua perusahaan lama; kolom `fob_term_id UUID REFERENCES fob_terms(id)` di `sales_orders`, `sales_invoices`, `purchase_invoices`, serta kolom `purchase_invoices.fob TEXT NOT NULL DEFAULT ''`.
+  - `shipping.service.ts`: `FobTermRow`, `DEFAULT_FOB_TERMS`, `seedDefaultFobTerms()`, `listFobTerms()`, `createFobTerm()`, `updateFobTerm()`, `resolveFobTerm()`. Kode dinormalisasi uppercase + spasi → `_`; duplikat → 400 `FOB code already exists`; id tak dikenal → 404 `FOB term not found`; FOB nonaktif → 400 `FOB term is inactive`.
+  - `print.controller.ts`: `GET /api/v1/fob-terms`, `POST /api/v1/fob-terms`, `PATCH /api/v1/fob-terms/:id` (izin modul `settings`, tulis butuh `requireWrite`).
+  - `auth.service.ts`: perusahaan baru otomatis mendapat kedua default FOB (`seedDefaultFobTerms`).
+  - `sales.service.ts`: `createSalesOrder`/`updateSalesOrder` menerima `fobTermId` (menyimpan `fob_term_id` + kode `fob`; `fobTermId: null` melepas tautan dan mengosongkan kode `fob`); `createSalesInvoice` menerima `fobTermId`; daftar/detail SO & faktur penjualan menyertakan `fob_term_id` dan `fob_term_name`.
+  - `purchasing.service.ts`: `createPurchaseInvoice` menerima `fobTermId`/`fob`, menyimpan `fob_term_id` + `fob`; daftar/detail faktur pembelian menyertakan keduanya.
+  - `print-template.service.ts`: cetakan SO, faktur penjualan, surat jalan, faktur pembelian menampilkan nama FOB (`fobTermName`) bila ada, fallback kode `fob`.
+  - UI `public/index.html`: bagian FOB di Pengaturan (tambah/edit/nonaktifkan) + select FOB berbasis master di form Sales Order, Faktur Penjualan, dan Faktur Pembelian (mengirim `fobTermId`).
+  - Test `test/f115-fob-terms.test.ts` (5 test): seed default, CRUD + validasi, FOB di SO & faktur penjualan (simpan, ubah, kosongkan), FOB di faktur pembelian, dan penolakan id tak dikenal.

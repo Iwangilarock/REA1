@@ -15,6 +15,7 @@ import { resolveDueDate } from "./terms.js";
 import { resolveContact } from "./master-data.service.js";
 import { assertModuleEnabled, getModulePreferenceValues } from "./module-preferences.service.js";
 import { resolveTaxAccount } from "./tax.service.js";
+import { resolveFobTerm } from "./shipping.service.js";
 import { attachLineAttributes, saveLineAttributes } from "./custom-attribute.service.js";
 
 const SCALE = 10000n;
@@ -648,10 +649,14 @@ async function getInvoiceRow(db: Queryable, companyId: string, id: string) {
     id: string; number: string; date: string; supplier_name: string; contact_id: string | null; po_id: string | null;
     status: string; tax_amount: string; total: string; journal_id: string; memo: string; created_at: string;
     due_date: string | null; payment_term_id: string | null; kind: string;
+    fob: string; fob_term_id: string | null; fob_term_name: string | null;
   }>(
-    `SELECT id, number, date, supplier_name, contact_id, po_id, status, tax_amount, total, journal_id, memo, created_at,
-            due_date, payment_term_id, kind
-       FROM purchase_invoices WHERE id = $1 AND company_id = $2`,
+    `SELECT pi.id, pi.number, pi.date, pi.supplier_name, pi.contact_id, pi.po_id, pi.status, pi.tax_amount, pi.total,
+            pi.journal_id, pi.memo, pi.created_at, pi.due_date, pi.payment_term_id, pi.kind,
+            pi.fob, pi.fob_term_id, ft.name AS fob_term_name
+       FROM purchase_invoices pi
+       LEFT JOIN fob_terms ft ON ft.id = pi.fob_term_id
+      WHERE pi.id = $1 AND pi.company_id = $2`,
     [id, companyId],
   );
   const inv = r.rows[0];
@@ -671,6 +676,8 @@ export async function createPurchaseInvoice(
     memo?: string;
     paymentTermId?: string;
     dueDate?: string;
+    fobTermId?: string;
+    fob?: string;
     extraCosts?: { name?: string; amount: string | number }[];
     roundingAmount?: string | number;
     taxId?: string;
@@ -686,6 +693,8 @@ export async function createPurchaseInvoice(
   const contactId = contact?.id ?? null;
   if (!body?.date || !supplierName) throw new LedgerError("date and supplierName required", 400);
   const due = await resolveDueDate(db, ctx.companyId, body.date, body.paymentTermId, body.dueDate);
+  const fobTerm = await resolveFobTerm(db, ctx.companyId, body.fobTermId);
+  const fob = fobTerm ? fobTerm.code : String(body.fob ?? "").trim();
   const lines = normalizeLines(body.lines);
   for (const l of lines) l.itemId = await resolveItemId(db, ctx.companyId, l.itemId);
   const expenseAccountIds = [...new Set(lines.map((l) => l.accountId).filter((x): x is string => !!x))];
@@ -849,14 +858,14 @@ export async function createPurchaseInvoice(
   await db.query(
     `INSERT INTO purchase_invoices
        (id, company_id, number, date, supplier_name, contact_id, po_id, status, tax_amount, total, journal_id, memo,
-        due_date, payment_term_id, extra_costs, extra_cost_total, rounding_amount, kind)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,'POSTED',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+        due_date, payment_term_id, extra_costs, extra_cost_total, rounding_amount, kind, fob_term_id, fob)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,'POSTED',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
     [
       id, ctx.companyId, number, body.date, supplierName, contactId,
       body.poId ?? null, fmt(tax), fmt(total), journal.id, memo,
       due.dueDate, due.paymentTermId,
       JSON.stringify(extraCosts.map((c) => ({ name: c.name, amount: fmt(c.amount) }))),
-      fmt(extraTotal), fmt(rounding), kind,
+      fmt(extraTotal), fmt(rounding), kind, fobTerm?.id ?? null, fob,
     ],
   );
   for (const l of lines) {
@@ -898,6 +907,9 @@ export async function createPurchaseInvoice(
     poId: body.poId ?? null,
     kind,
     status: "POSTED",
+    fob,
+    fobTermId: fobTerm?.id ?? null,
+    fobTermName: fobTerm?.name ?? null,
     dueDate: due.dueDate,
     paymentTermId: due.paymentTermId,
     extraCosts: extraCosts.map((c) => ({ name: c.name, amount: fmt(c.amount) })),
@@ -918,11 +930,16 @@ export async function listPurchaseInvoices(db: Queryable, companyId: string) {
   const r = await db.query<{
     id: string; number: string; date: string; supplier_name: string; contact_id: string | null; po_id: string | null;
     status: string; tax_amount: string; total: string; journal_id: string; memo: string; created_at: string;
+    fob: string; fob_term_id: string | null; fob_term_name: string | null;
   }>(
-    `SELECT id, number, date, supplier_name, contact_id, po_id, status, tax_amount, total, journal_id, memo, created_at,
-            due_date, payment_term_id, extra_costs, extra_cost_total, rounding_amount, kind
-       FROM purchase_invoices WHERE company_id = $1
-      ORDER BY date DESC, number DESC`,
+    `SELECT pi.id, pi.number, pi.date, pi.supplier_name, pi.contact_id, pi.po_id, pi.status, pi.tax_amount, pi.total,
+            pi.journal_id, pi.memo, pi.created_at,
+            pi.due_date, pi.payment_term_id, pi.extra_costs, pi.extra_cost_total, pi.rounding_amount, pi.kind,
+            pi.fob, pi.fob_term_id, ft.name AS fob_term_name
+       FROM purchase_invoices pi
+       LEFT JOIN fob_terms ft ON ft.id = pi.fob_term_id
+      WHERE pi.company_id = $1
+      ORDER BY pi.date DESC, pi.number DESC`,
     [companyId],
   );
   const data = [];

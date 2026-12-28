@@ -383,7 +383,12 @@ Legenda status (dicek ke kode `src/ledger`, `src/auth`, `db/migrations`, `docs/F
 
 **Aturan penting.** FOB adalah istilah perdagangan internasional (ICC); fitur ini hanya menandai ketentuan, tidak mengubah perhitungan biaya.
 
-**Status.** **BELUM** — tidak ada tabel `fob_terms` atau kolom FOB di faktur.
+**Status.** **ADA** (F115) — migrasi `0089_f115_fob_terms.sql` membuat tabel `fob_terms` (id, company_id, code, name, description, is_active, created_at; UNIQUE(company_id, code)) dan menambah `fob_term_id` (UUID REFERENCES `fob_terms(id)`) di `sales_orders`, `sales_invoices`, `purchase_invoices`, plus kolom `purchase_invoices.fob`. Dua default (`FOB_DESTINATION` "FOB Destination", `FOB_SHIPPING_POINT` "FOB Shipping Point") di-seed untuk perusahaan lama lewat migrasi dan perusahaan baru lewat `seedDefaultFobTerms()` di `auth.service.ts`. Route:
+- `GET /api/v1/fob-terms` — daftar FOB aktif/nonaktif (`requireModulePermission(..., "settings")`).
+- `POST /api/v1/fob-terms` — buat FOB (kode otomatis dari nama bila kosong, uppercase, spasi → `_`; 400 `code and name required`, 400 `FOB code already exists`).
+- `PATCH /api/v1/fob-terms/:id` — ubah kode/nama/deskripsi/`isActive` (404 `FOB term not found`).
+
+Pemakaian di transaksi (`src/ledger/shipping.service.ts` `resolveFobTerm`): `fobTermId` di `POST/PATCH /api/v1/sales-orders`, `POST /api/v1/sales-invoices`, `POST /api/v1/purchase-invoices`; kode FOB terpilih disimpan ke kolom `fob` dan `fob_term_id`. 404 `FOB term not found`, 400 `FOB term is inactive`. Daftar/detail mengembalikan `fob_term_id` dan `fob_term_name`; cetakan menampilkan nama FOB bila ada. UI Persediaan → Pengaturan → FOB untuk tambah/edit/nonaktifkan; select FOB di SO, Faktur Penjualan, Faktur Pembelian diisi dari master. Test `test/f115-fob-terms.test.ts`.
 
 ---
 
@@ -586,7 +591,7 @@ Dump `vendor-kat.txt` adalah halaman "Page Not Found", jadi tidak ada uraian fit
 | 9 | Pajak — master, tipe, PPh 23 | SEBAGIAN | `taxes` 9 jenis (`0051_f46_tax_master_1721.sql:17-18`), `tax_invoices`, `tax_invoice_serials`, `tax_payments`, `pph23-withholdings`, `pph-final-withholdings`, `reports/vat-return`, `reports/spt-ppn-1111`, `reports/pph-unifikasi` | akun penjualan/pembelian terpisah per master pajak belum |
 | 10 | Syarat Pembayaran | ADA | `0014_misc.sql` `payment_terms`; `POST/GET/PATCH payment-terms`; `resolveDueDate()` `terms.ts` | hanya `days` (tanpa cicilan); F14 |
 | 11 | Pengiriman | ADA | `delivery_terms` (`0034_f28_print_delivery.sql`); `print.controller.ts:29-47`; `module_preferences.shipping` | — |
-| 12 | FOB | ADA | kolom `fob` + `FOB_OPTIONS` di `module-preferences.service.ts` | — |
+| 12 | FOB | ADA | `fob_terms` (`0089_f115_fob_terms.sql`); `fob_term_id` di `sales_orders`/`sales_invoices`/`purchase_invoices`; route `fob-terms` di `print.controller.ts`; `resolveFobTerm`/`seedDefaultFobTerms` di `shipping.service.ts`; F115 | — |
 | 13 | Karyawan | ADA | `employees` 24 kolom (npwp, position, ptkp_status, base_salary, allowance, taxable, pph_start_date, prior_gross, prior_pph21, pension_contribution, bpjs_health, address, id_number, employment_status, is_salesperson, login_enabled, bank_*) | — |
 | 14 | Gaji/Tunjangan (master) | ADA | `salary_components`; 4 route `salary-components` (`tax.controller.ts:587-623`) | — |
 | 14 | Pencatatan Gaji + PPh 21 | ADA | `payrolls` (4 route + `pay`, `slip`); `src/ledger/pph21.ts` (`PTKP`, `PTKP_STATUSES`, `TER_TABLE_A/B/C`, `pph21Annual`); test `test/f67-payroll-complete.test.ts` | — |

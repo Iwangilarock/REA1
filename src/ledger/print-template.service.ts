@@ -483,6 +483,7 @@ interface PrintDoc {
   tax: string | null;
   total: string;
   fob?: string;
+  fobTermName?: string | null;
   deliveryTermName?: string | null;
 }
 
@@ -495,7 +496,7 @@ async function loadDoc(db: Queryable, companyId: string, docType: PrintDocType, 
       number: inv.number, date: inv.date, partner: inv.customer_name, partnerLabel: "Kepada",
       status: inv.status, memo: inv.memo, lines: inv.lines,
       subtotal, tax, total: fmtSum(subtotal, tax),
-      fob: inv.fob, deliveryTermName: inv.delivery_term_name,
+      fob: inv.fob, fobTermName: inv.fob_term_name, deliveryTermName: inv.delivery_term_name,
     };
   }
   if (docType === "SALES_ORDER") {
@@ -504,15 +505,16 @@ async function loadDoc(db: Queryable, companyId: string, docType: PrintDocType, 
       number: so.number, date: so.date, partner: so.customer_name, partnerLabel: "Kepada",
       status: so.status, memo: so.memo, lines: so.lines,
       subtotal: so.total, tax: null, total: so.total,
-      fob: so.fob, deliveryTermName: so.delivery_term_name,
+      fob: so.fob, fobTermName: so.fob_term_name, deliveryTermName: so.delivery_term_name,
     };
   }
   if (docType === "DELIVERY") {
     const d = await getDelivery(db, companyId, id);
-    const so = await db.query<{ customer_name: string; fob: string; delivery_term_name: string | null }>(
-      `SELECT so.customer_name, so.fob, dt.name AS delivery_term_name
+    const so = await db.query<{ customer_name: string; fob: string; fob_term_name: string | null; delivery_term_name: string | null }>(
+      `SELECT so.customer_name, so.fob, ft.name AS fob_term_name, dt.name AS delivery_term_name
          FROM sales_orders so
          LEFT JOIN delivery_terms dt ON dt.id = so.delivery_term_id
+         LEFT JOIN fob_terms ft ON ft.id = so.fob_term_id
         WHERE so.id = $1 AND so.company_id = $2`,
       [d.so_id, companyId],
     );
@@ -520,7 +522,8 @@ async function loadDoc(db: Queryable, companyId: string, docType: PrintDocType, 
       number: d.number, date: d.date, partner: so.rows[0]?.customer_name ?? "", partnerLabel: "Kepada",
       status: d.status, memo: d.memo, lines: d.lines,
       subtotal: d.total, tax: null, total: d.total,
-      fob: so.rows[0]?.fob ?? "", deliveryTermName: so.rows[0]?.delivery_term_name ?? null,
+      fob: so.rows[0]?.fob ?? "", fobTermName: so.rows[0]?.fob_term_name ?? null,
+      deliveryTermName: so.rows[0]?.delivery_term_name ?? null,
     };
   }
   if (docType === "PURCHASE_ORDER") {
@@ -536,6 +539,7 @@ async function loadDoc(db: Queryable, companyId: string, docType: PrintDocType, 
     number: inv.number, date: inv.date, partner: inv.supplier_name, partnerLabel: "Dari",
     status: inv.status, memo: inv.memo, lines: inv.lines,
     subtotal: inv.total, tax: inv.tax_amount, total: fmtSum(inv.total, inv.tax_amount),
+    fob: inv.fob, fobTermName: inv.fob_term_name,
   };
 }
 
@@ -685,7 +689,7 @@ export async function renderDocument(
     subtotal: amount(doc.subtotal, decimalFormat),
     tax: doc.tax === null ? "" : amount(doc.tax, decimalFormat),
     total: amount(doc.total, decimalFormat),
-    fob: doc.fob ?? "",
+    fob: doc.fobTermName ?? doc.fob ?? "",
     delivery_term: doc.deliveryTermName ?? "",
     ...attrVarsOf(doc),
   };
@@ -703,7 +707,8 @@ export async function renderDocument(
     ["Status", doc.status],
   ];
   if (doc.deliveryTermName) metaRows.push(["Syarat Pengiriman", doc.deliveryTermName]);
-  if (doc.fob) metaRows.push(["FOB", doc.fob]);
+  if (doc.fobTermName) metaRows.push(["FOB", doc.fobTermName]);
+  else if (doc.fob) metaRows.push(["FOB", doc.fob]);
   if (doc.memo) metaRows.push(["Memo", doc.memo]);
 
   const lineRows = (doc.lines ?? [])

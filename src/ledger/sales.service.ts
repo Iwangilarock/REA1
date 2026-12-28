@@ -15,7 +15,7 @@ import {
 } from "./inventory.service.js";
 import { resolveDueDate } from "./terms.js";
 import { resolveContact } from "./master-data.service.js";
-import { normalizeFob, resolveDeliveryTerm, resolveShippingMethod } from "./shipping.service.js";
+import { normalizeFob, resolveDeliveryTerm, resolveFobTerm, resolveShippingMethod } from "./shipping.service.js";
 import { resolveSalesperson } from "./sales-advanced.service.js";
 import { assertModuleEnabled, getModulePreferenceValues } from "./module-preferences.service.js";
 import { resolveTaxAccount } from "./tax.service.js";
@@ -153,13 +153,16 @@ async function getSoRow(db: Queryable, companyId: string, id: string) {
   const r = await db.query<{
     id: string; number: string; date: string; customer_name: string; contact_id: string | null; status: string; memo: string; total: string; created_at: string;
     delivery_term_id: string | null; fob: string; delivery_term_name: string | null;
+    fob_term_id: string | null; fob_term_name: string | null;
     discount_amount: string; salesperson_id: string | null; salesperson_name: string | null;
   }>(
     `SELECT so.id, so.number, so.date, so.customer_name, so.contact_id, so.status, so.memo, so.total, so.created_at,
             so.delivery_term_id, so.fob, dt.name AS delivery_term_name,
+            so.fob_term_id, ft.name AS fob_term_name,
             so.discount_amount, so.salesperson_id, sp.name AS salesperson_name
        FROM sales_orders so
        LEFT JOIN delivery_terms dt ON dt.id = so.delivery_term_id
+       LEFT JOIN fob_terms ft ON ft.id = so.fob_term_id
        LEFT JOIN salespersons sp ON sp.id = so.salesperson_id
       WHERE so.id = $1 AND so.company_id = $2`,
     [id, companyId],
@@ -186,7 +189,7 @@ export async function createSalesOrder(
   ctx: { companyId: string; userId: string },
   body: {
     date: string; customerName?: string; contactId?: string; memo?: string;
-    deliveryTermId?: string; fob?: string; lines: SalesLineInput[];
+    deliveryTermId?: string; fob?: string; fobTermId?: string; lines: SalesLineInput[];
     discountAmount?: string | number; salespersonId?: string;
   },
 ) {
@@ -199,7 +202,8 @@ export async function createSalesOrder(
   const contactId = contact?.id ?? null;
   if (!body?.date || !customerName) throw new LedgerError("date and customerName required", 400);
   const deliveryTerm = await resolveDeliveryTerm(db, ctx.companyId, body.deliveryTermId);
-  const fob = normalizeFob(body.fob);
+  const fobTerm = await resolveFobTerm(db, ctx.companyId, body.fobTermId);
+  const fob = fobTerm ? fobTerm.code : normalizeFob(body.fob);
   const salesperson = await resolveSalesperson(db, ctx.companyId, body.salespersonId);
   const lines = normalizeLines(body.lines);
   for (const l of lines) l.itemId = await resolveItemId(db, ctx.companyId, l.itemId);
@@ -210,10 +214,10 @@ export async function createSalesOrder(
   const id = randomUUID();
   await db.query(
     `INSERT INTO sales_orders (id, company_id, number, date, customer_name, contact_id, status, memo, total,
-            delivery_term_id, fob, discount_amount, salesperson_id)
-     VALUES ($1,$2,$3,$4,$5,$6,'DRAFT',$7,$8,$9,$10,$11,$12)`,
+            delivery_term_id, fob, discount_amount, salesperson_id, fob_term_id)
+     VALUES ($1,$2,$3,$4,$5,$6,'DRAFT',$7,$8,$9,$10,$11,$12,$13)`,
     [id, ctx.companyId, number, body.date, customerName, contactId, body.memo ?? "", fmt(total),
-      deliveryTerm?.id ?? null, fob, fmt(discountAmount), salesperson?.id ?? null],
+      deliveryTerm?.id ?? null, fob, fmt(discountAmount), salesperson?.id ?? null, fobTerm?.id ?? null],
   );
   for (const l of lines) {
     await db.query(
@@ -245,6 +249,8 @@ export async function createSalesOrder(
     deliveryTermId: deliveryTerm?.id ?? null,
     deliveryTermName: deliveryTerm?.name ?? null,
     fob,
+    fobTermId: fobTerm?.id ?? null,
+    fobTermName: fobTerm?.name ?? null,
   };
 }
 
@@ -252,9 +258,11 @@ export async function listSalesOrders(db: Queryable, companyId: string) {
   const r = await db.query(
     `SELECT so.id, so.number, so.date, so.customer_name, so.contact_id, so.status, so.memo, so.total, so.created_at,
             so.delivery_term_id, so.fob, dt.name AS delivery_term_name,
+            so.fob_term_id, ft.name AS fob_term_name,
             so.discount_amount, so.salesperson_id, sp.name AS salesperson_name
        FROM sales_orders so
        LEFT JOIN delivery_terms dt ON dt.id = so.delivery_term_id
+       LEFT JOIN fob_terms ft ON ft.id = so.fob_term_id
        LEFT JOIN salespersons sp ON sp.id = so.salesperson_id
       WHERE so.company_id = $1
       ORDER BY so.date DESC, so.number DESC`,
@@ -310,7 +318,7 @@ export async function updateSalesOrder(
   id: string,
   body: {
     date?: string; customerName?: string; contactId?: string; memo?: string;
-    deliveryTermId?: string; fob?: string; lines?: SalesLineInput[];
+    deliveryTermId?: string; fob?: string; fobTermId?: string; lines?: SalesLineInput[];
     discountAmount?: string | number; salespersonId?: string;
   },
 ) {
@@ -327,7 +335,11 @@ export async function updateSalesOrder(
     body.deliveryTermId === undefined
       ? so.delivery_term_id
       : (await resolveDeliveryTerm(db, ctx.companyId, body.deliveryTermId))?.id ?? null;
-  const fob = normalizeFob(body.fob, so.fob);
+  const fobTerm =
+    body.fobTermId === undefined
+      ? (so.fob_term_id ? await resolveFobTerm(db, ctx.companyId, so.fob_term_id) : null)
+      : await resolveFobTerm(db, ctx.companyId, body.fobTermId);
+  const fob = fobTerm ? fobTerm.code : normalizeFob(body.fob, body.fobTermId === undefined ? so.fob : "");
   const salespersonId =
     body.salespersonId === undefined
       ? so.salesperson_id
@@ -353,9 +365,9 @@ export async function updateSalesOrder(
   const total = linesTotal - discountAmount;
   await db.query(
     `UPDATE sales_orders SET date = $1, customer_name = $2, memo = $3, total = $4, contact_id = $5,
-            delivery_term_id = $6, fob = $7, discount_amount = $8, salesperson_id = $9
+            delivery_term_id = $6, fob = $7, discount_amount = $8, salesperson_id = $9, fob_term_id = $12
       WHERE id = $10 AND company_id = $11`,
-    [date, customerName, memo, fmt(total), contactId, deliveryTermId, fob, fmt(discountAmount), salespersonId, id, ctx.companyId],
+    [date, customerName, memo, fmt(total), contactId, deliveryTermId, fob, fmt(discountAmount), salespersonId, id, ctx.companyId, fobTerm?.id ?? null],
   );
   await audit(db, {
     companyId: ctx.companyId,
@@ -723,6 +735,7 @@ async function getInvoiceRow(db: Queryable, companyId: string, id: string) {
     status: string; tax_amount: string; total: string; journal_id: string; memo: string; created_at: string;
     due_date: string | null; payment_term_id: string | null; project_id: string | null;
     delivery_term_id: string | null; fob: string; delivery_term_name: string | null;
+    fob_term_id: string | null; fob_term_name: string | null;
     discount_amount: string; salesperson_id: string | null; salesperson_name: string | null;
     gift_voucher_amount: string; sales_category_id: string | null;
     sales_category_code: string | null; sales_category_name: string | null;
@@ -734,6 +747,7 @@ async function getInvoiceRow(db: Queryable, companyId: string, id: string) {
     `SELECT si.id, si.number, si.date, si.customer_name, si.contact_id, si.so_id, si.status, si.tax_amount, si.total,
             si.journal_id, si.memo, si.created_at, si.due_date, si.payment_term_id, si.project_id,
             si.delivery_term_id, si.fob, dt.name AS delivery_term_name,
+            si.fob_term_id, ft.name AS fob_term_name,
             si.discount_amount, si.salesperson_id, sp.name AS salesperson_name,
             si.gift_voucher_amount, si.sales_category_id,
             sc.code AS sales_category_code, sc.name AS sales_category_name,
@@ -743,6 +757,7 @@ async function getInvoiceRow(db: Queryable, companyId: string, id: string) {
             si.emailed_at, si.emailed_to
        FROM sales_invoices si
        LEFT JOIN delivery_terms dt ON dt.id = si.delivery_term_id
+       LEFT JOIN fob_terms ft ON ft.id = si.fob_term_id
        LEFT JOIN salespersons sp ON sp.id = si.salesperson_id
        LEFT JOIN sales_categories sc ON sc.id = si.sales_category_id
       WHERE si.id = $1 AND si.company_id = $2`,
@@ -769,6 +784,7 @@ export async function createSalesInvoice(
     deliveryTermId?: string;
     shippingMethodId?: string;
     fob?: string;
+    fobTermId?: string;
     discountAmount?: string | number;
     discountTiers?: (string | number)[];
     withholdingAmount?: string | number;
@@ -794,7 +810,8 @@ export async function createSalesInvoice(
   const due = await resolveDueDate(db, ctx.companyId, body.date, body.paymentTermId, body.dueDate);
   const deliveryTerm = await resolveDeliveryTerm(db, ctx.companyId, body.deliveryTermId);
   const shippingMethod = await resolveShippingMethod(db, ctx.companyId, body.shippingMethodId);
-  const fob = normalizeFob(body.fob);
+  const fobTerm = await resolveFobTerm(db, ctx.companyId, body.fobTermId);
+  const fob = fobTerm ? fobTerm.code : normalizeFob(body.fob);
   const salesperson = await resolveSalesperson(db, ctx.companyId, body.salespersonId);
 
   let salesCategoryId: string | null = null;
@@ -982,9 +999,9 @@ export async function createSalesInvoice(
         due_date, payment_term_id, project_id, delivery_term_id, shipping_method_id, fob, discount_amount, salesperson_id,
         sales_category_id, gift_voucher_amount, discount_tiers, withholding_amount, withholding_number,
         currency_code, exchange_rate, foreign_total, foreign_tax_amount, foreign_discount_amount,
-        foreign_gift_voucher_amount, foreign_withholding_amount)
+        foreign_gift_voucher_amount, foreign_withholding_amount, fob_term_id)
      VALUES ($1,$2,$3,$4,$5,$6,$7,'POSTED',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,
-             $22,$23,$24,$25,$26,$27,$28,$29,$30,$31)`,
+             $22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32)`,
     [
       id, ctx.companyId, number, body.date, customerName, contactId,
       body.soId ?? null, fmt(baseTax), fmt(baseTotal), journal.id, memo,
@@ -993,7 +1010,7 @@ export async function createSalesInvoice(
       salesCategoryId, fmt(baseVoucher),
       JSON.stringify(discountTiers.map((p) => fmt(p))), fmt(baseWithholding), withholdingNumber,
       currencyCode, fmt(rate), fmt(total), fmt(tax), fmt(discountTotal),
-      fmt(voucherTotal), fmt(withholding),
+      fmt(voucherTotal), fmt(withholding), fobTerm?.id ?? null,
     ],
   );
   for (const v of vouchers) {
@@ -1047,6 +1064,8 @@ export async function createSalesInvoice(
     deliveryTermId: deliveryTerm?.id ?? null,
     deliveryTermName: deliveryTerm?.name ?? null,
     fob,
+    fobTermId: fobTerm?.id ?? null,
+    fobTermName: fobTerm?.name ?? null,
     discountAmount: fmt(baseDiscount),
     discountTiers: discountTiers.map((p) => fmt(p)),
     salespersonId: salesperson?.id ?? null,
@@ -1089,6 +1108,7 @@ export async function listSalesInvoices(db: Queryable, companyId: string) {
     `SELECT si.id, si.number, si.date, si.customer_name, si.contact_id, si.so_id, si.status, si.tax_amount, si.total,
             si.journal_id, si.memo, si.created_at, si.due_date, si.payment_term_id, si.project_id,
             si.delivery_term_id, si.fob, dt.name AS delivery_term_name,
+            si.fob_term_id, ft.name AS fob_term_name,
             si.discount_amount, si.salesperson_id, sp.name AS salesperson_name,
             si.gift_voucher_amount, si.sales_category_id,
             sc.code AS sales_category_code, sc.name AS sales_category_name,
@@ -1098,6 +1118,7 @@ export async function listSalesInvoices(db: Queryable, companyId: string) {
             si.emailed_at, si.emailed_to
        FROM sales_invoices si
        LEFT JOIN delivery_terms dt ON dt.id = si.delivery_term_id
+       LEFT JOIN fob_terms ft ON ft.id = si.fob_term_id
        LEFT JOIN salespersons sp ON sp.id = si.salesperson_id
        LEFT JOIN sales_categories sc ON sc.id = si.sales_category_id
       WHERE si.company_id = $1
