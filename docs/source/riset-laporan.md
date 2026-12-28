@@ -131,7 +131,7 @@ Status di `accurate-replica` dinilai dari endpoint runtime (`docs/audit/runtime-
 |---|---|---|---|
 | Pembelian | Pembelian per Pemasok | Belum ada laporan padanan `sales-by-customer` untuk pembelian | ADA (F77) — `reports/purchases-by-supplier` |
 | Pembelian | Pembelian per Barang; Pembelian per Biaya | Total pembelian terlihat di `reports/cogs`, bukan per barang/pemasok | SEBAGIAN — `reports/purchases-by-supplier`, `reports/cogs` |
-| Pembelian | Rincian Pembelian per Pemasok; Rincian Pembelian per Barang | Faktur pembentuk total pembelian | BELUM |
+| Pembelian | Rincian Pembelian per Pemasok; Rincian Pembelian per Barang; Pembelian per Biaya | Faktur pembentuk total pembelian | ADA (F130) |
 | Pembelian | Pesanan per Pemasok/Barang (Belum Proses); Daftar dan Rincian Pesanan Pembelian | PO terbuka/belum diterima dan itemnya | ADA (F126) — `reports/unprocessed-purchase-orders` (qty pesan/terima/sisa per PO), `reports/unprocessed-purchase-qty` (rincian per baris), keduanya bisa diekspor via `reports/export` (CSV) |
 | Pembelian | Daftar dan Rincian Penerimaan Barang | Penerimaan barang terkait PO | ADA (F127) — `reports/goods-receipts` (daftar per penerimaan) & `reports/goods-receipts-detail` (rincian per baris + item), filter `from`/`to`, CSV via `reports/export?report=goods-receipts[-detail]` |
 | Pembelian | Daftar dan Rincian Faktur Pembelian | Dokumen faktur ada | ADA (F129) — `reports/purchase-invoices`, `reports/purchase-invoices-detail` (+CSV) |

@@ -2675,6 +2675,205 @@ export async function purchaseInvoicesDetail(db: Queryable, companyId: string, f
   };
 }
 
+// -------------------------------------------------- F130 Pembelian per Pemasok / Barang / Biaya
+function docDate(d: string | Date): string {
+  return d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10);
+}
+
+export async function purchasesBySupplierDetail(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  supplier?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["pi.company_id = $1", "pi.status IN ('POSTED','PAID')"];
+  if (from) { params.push(from); cond.push(`pi.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`pi.date <= $${params.length}`); }
+  if (supplier && supplier.trim()) {
+    params.push(`%${supplier.trim()}%`);
+    cond.push(`pi.supplier_name ILIKE $${params.length}`);
+  }
+  const r = await db.query<{
+    invoice_id: string; invoice_number: string; date: string | Date; supplier_name: string;
+    status: string; po_number: string | null; line_id: string; item_id: string | null;
+    item_code: string | null; item_name: string | null; description: string;
+    account_code: string | null; account_name: string | null;
+    qty: string; unit_price: string; amount: string;
+  }>(
+    `SELECT pi.id AS invoice_id, pi.number AS invoice_number, pi.date, pi.supplier_name, pi.status,
+            po.number AS po_number, pil.id AS line_id, pil.item_id,
+            i.code AS item_code, i.name AS item_name, pil.description,
+            a.code AS account_code, a.name AS account_name,
+            pil.qty, pil.unit_price, pil.amount
+       FROM purchase_invoices pi
+       JOIN purchase_invoice_lines pil ON pil.invoice_id = pi.id AND pil.company_id = pi.company_id
+       LEFT JOIN purchase_orders po ON po.id = pi.po_id AND po.company_id = pi.company_id
+       LEFT JOIN items i ON i.id = pil.item_id AND i.company_id = pi.company_id
+       LEFT JOIN accounts a ON a.id = pil.account_id AND a.company_id = pi.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY pi.supplier_name, pi.date, pi.number, pil.id`,
+    params,
+  );
+  let tQty = 0n, tAmount = 0n;
+  const suppliers = new Set<string>();
+  const invoiceIds = new Set<string>();
+  const rows = r.rows.map((x) => {
+    const qty = dec(x.qty);
+    const amount = dec(x.amount);
+    tQty += qty; tAmount += amount;
+    suppliers.add(x.supplier_name);
+    invoiceIds.add(x.invoice_id);
+    const d = docDate(x.date);
+    return {
+      supplier: x.supplier_name,
+      invoiceId: x.invoice_id,
+      invoiceNumber: x.invoice_number,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      status: x.status,
+      poNumber: x.po_number ?? "",
+      lineId: x.line_id,
+      itemId: x.item_id,
+      itemCode: x.item_code ?? "",
+      itemName: x.item_name ?? x.description,
+      description: x.description,
+      accountCode: x.account_code ?? "",
+      accountName: x.account_name ?? "",
+      qty: fmt(qty),
+      unitPrice: fmt(dec(x.unit_price)),
+      amount: fmt(amount),
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    dateFormat,
+    rows,
+    totals: {
+      suppliers: suppliers.size,
+      invoices: invoiceIds.size,
+      lines: rows.length,
+      qty: fmt(tQty),
+      amount: fmt(tAmount),
+    },
+  };
+}
+
+export async function purchasesByItem(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  itemId?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["pi.company_id = $1", "pi.status IN ('POSTED','PAID')"];
+  if (from) { params.push(from); cond.push(`pi.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`pi.date <= $${params.length}`); }
+  if (itemId) { params.push(itemId); cond.push(`pil.item_id = $${params.length}`); }
+  const r = await db.query<{
+    item_id: string | null; item_code: string | null; item_name: string | null;
+    description: string | null; invoices: string; lines: string; qty: string; amount: string;
+  }>(
+    `SELECT pil.item_id, i.code AS item_code, i.name AS item_name,
+            CASE WHEN pil.item_id IS NULL THEN pil.description ELSE NULL END AS description,
+            COUNT(DISTINCT pi.id) AS invoices, COUNT(*) AS lines,
+            COALESCE(SUM(pil.qty),0) AS qty,
+            COALESCE(SUM(pil.amount),0) AS amount
+       FROM purchase_invoices pi
+       JOIN purchase_invoice_lines pil ON pil.invoice_id = pi.id AND pil.company_id = pi.company_id
+       LEFT JOIN items i ON i.id = pil.item_id AND i.company_id = pi.company_id
+      WHERE ${cond.join(" AND ")}
+      GROUP BY pil.item_id, i.code, i.name, (CASE WHEN pil.item_id IS NULL THEN pil.description ELSE NULL END)
+      ORDER BY amount DESC, i.code NULLS LAST, description`,
+    params,
+  );
+  let tQty = 0n, tAmount = 0n;
+  const rows = r.rows.map((x) => {
+    const qty = dec(x.qty);
+    const amount = dec(x.amount);
+    tQty += qty; tAmount += amount;
+    return {
+      itemId: x.item_id,
+      itemCode: x.item_code ?? "",
+      itemName: x.item_name ?? x.description ?? "",
+      invoices: Number(x.invoices),
+      lines: Number(x.lines),
+      qty: fmt(qty),
+      unitPrice: fmt(qty === 0n ? 0n : divAmount(amount, qty)),
+      amount: fmt(amount),
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    dateFormat,
+    rows,
+    totals: { items: rows.length, qty: fmt(tQty), amount: fmt(tAmount) },
+  };
+}
+
+export async function purchasesByExpense(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["pi.company_id = $1", "pi.status IN ('POSTED','PAID')", "pil.account_id IS NOT NULL"];
+  if (from) { params.push(from); cond.push(`pi.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`pi.date <= $${params.length}`); }
+  const r = await db.query<{
+    account_id: string | null; account_code: string | null; account_name: string | null;
+    invoices: string; lines: string; qty: string; amount: string;
+  }>(
+    `SELECT pil.account_id, a.code AS account_code, a.name AS account_name,
+            COUNT(DISTINCT pi.id) AS invoices, COUNT(*) AS lines,
+            COALESCE(SUM(pil.qty),0) AS qty,
+            COALESCE(SUM(pil.amount),0) AS amount
+       FROM purchase_invoices pi
+       JOIN purchase_invoice_lines pil ON pil.invoice_id = pi.id AND pil.company_id = pi.company_id
+       LEFT JOIN accounts a ON a.id = pil.account_id AND a.company_id = pi.company_id
+      WHERE ${cond.join(" AND ")}
+      GROUP BY pil.account_id, a.code, a.name
+      ORDER BY amount DESC, a.code`,
+    params,
+  );
+  let tQty = 0n, tAmount = 0n, tLines = 0;
+  const rows = r.rows.map((x) => {
+    const qty = dec(x.qty);
+    const amount = dec(x.amount);
+    tQty += qty; tAmount += amount; tLines += Number(x.lines);
+    return {
+      accountId: x.account_id,
+      accountCode: x.account_code ?? "",
+      accountName: x.account_name ?? "Tanpa Akun",
+      invoices: Number(x.invoices),
+      lines: Number(x.lines),
+      qty: fmt(qty),
+      amount: fmt(amount),
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    dateFormat,
+    rows,
+    totals: { accounts: rows.length, lines: tLines, qty: fmt(tQty), amount: fmt(tAmount) },
+  };
+}
+
 export async function projectProfitLoss(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
   const from = optDate(fromRaw);
   const to = optDate(toRaw);

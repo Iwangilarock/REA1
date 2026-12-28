@@ -21,6 +21,9 @@ import {
   netWorthChart,
   salesVsProfit,
   purchasesBySupplier,
+  purchasesBySupplierDetail,
+  purchasesByItem,
+  purchasesByExpense,
   projectProfitLoss,
   unprocessedDeliveryQty,
   unprocessedSalesOrders,
@@ -540,6 +543,38 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return goodsReceiptsDetail(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/purchases-by-supplier-detail")
+  async purchasesBySupplierDetail(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("supplier") supplier?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return purchasesBySupplierDetail(db, ctx.companyId, from, to, supplier);
+  }
+
+  @Get("reports/purchases-by-item")
+  async purchasesByItem(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("itemId") itemId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return purchasesByItem(db, ctx.companyId, from, to, itemId);
+  }
+
+  @Get("reports/purchases-by-expense")
+  async purchasesByExpense(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return purchasesByExpense(db, ctx.companyId, from, to);
   }
 
   @Get("reports/project-profit-loss")

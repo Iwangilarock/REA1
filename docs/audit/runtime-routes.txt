@@ -711,3 +711,6 @@ POST /api/v1/print-templates/:id/default
 DELETE /api/v1/print-templates/:id
 GET /api/v1/print/:docType/:idGET /api/v1/reports/purchase-invoices
 GET /api/v1/reports/purchase-invoices-detail
+GET /api/v1/reports/purchases-by-supplier-detail
+GET /api/v1/reports/purchases-by-item
+GET /api/v1/reports/purchases-by-expense
