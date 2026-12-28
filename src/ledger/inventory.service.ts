@@ -64,6 +64,54 @@ export interface ItemRow {
   preferred_supplier_id: string | null;
   preferred_supplier_name: string | null;
   last_purchase_price: string | null;
+  tax_code_ref: string;
+  sales_tax_id: string | null;
+  sales_tax_code: string | null;
+  sales_tax_rate: string | null;
+  purchase_tax_id: string | null;
+  purchase_tax_code: string | null;
+  purchase_tax_rate: string | null;
+}
+
+export const MAX_TAX_CODE_REF_LENGTH = 30;
+
+export function normalizeTaxCodeRef(v: unknown): string {
+  if (v === undefined || v === null) return "";
+  if (typeof v !== "string") throw new LedgerError("taxCodeRef must be a string", 400);
+  const s = v.trim();
+  if (s.length > MAX_TAX_CODE_REF_LENGTH) {
+    throw new LedgerError(`Field too long (max ${MAX_TAX_CODE_REF_LENGTH})`, 400);
+  }
+  return s;
+}
+
+export const SALES_TAX_KINDS = ["PPN_OUT"];
+export const PURCHASE_TAX_KINDS = ["PPN_IN", "PPH23"];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Memvalidasi referensi pajak default item: harus ada di master pajak perusahaan
+// dan jenisnya cocok (Penjualan: PPN_OUT; Pembelian: PPN_IN atau PPH23).
+export async function resolveItemTax(
+  db: Queryable,
+  companyId: string,
+  id: string | null | undefined,
+  direction: "SALES" | "PURCHASE",
+): Promise<string | null> {
+  if (id === undefined || id === null || id === "") return null;
+  if (typeof id !== "string" || !UUID_RE.test(id)) throw new LedgerError("Tax not found", 404);
+  const r = await db.query<{ kind: string }>(
+    `SELECT kind FROM taxes WHERE id = $1 AND company_id = $2`,
+    [id, companyId],
+  );
+  if (!r.rows.length) throw new LedgerError("Tax not found", 404);
+  const kinds = direction === "SALES" ? SALES_TAX_KINDS : PURCHASE_TAX_KINDS;
+  if (!kinds.includes(r.rows[0].kind)) {
+    throw new LedgerError(
+      direction === "SALES" ? "Sales tax must be PPN_OUT" : "Purchase tax must be PPN_IN or PPH23",
+      400,
+    );
+  }
+  return id;
 }
 
 function itemJson(r: ItemRow) {
@@ -78,6 +126,13 @@ function itemJson(r: ItemRow) {
     preferredSupplierId: r.preferred_supplier_id,
     preferredSupplierName: r.preferred_supplier_name,
     lastPurchasePrice: r.last_purchase_price,
+    taxCodeRef: r.tax_code_ref ?? "",
+    salesTaxId: r.sales_tax_id ?? null,
+    salesTaxCode: r.sales_tax_code ?? "",
+    salesTaxRate: r.sales_tax_rate ?? null,
+    purchaseTaxId: r.purchase_tax_id ?? null,
+    purchaseTaxCode: r.purchase_tax_code ?? "",
+    purchaseTaxRate: r.purchase_tax_rate ?? null,
   };
 }
 
@@ -112,11 +167,15 @@ export async function getItemRow(db: Queryable, companyId: string, id: string): 
             i.min_qty, i.is_active, i.created_at, i.category_id, i.brand, i.brand_id,
             b.name AS brand_name, i.track_serial, i.track_batch,
             i.reorder_qty, i.preferred_supplier_id, sup.name AS preferred_supplier_name,
-            i.last_purchase_price, c.name AS category_name
+            i.last_purchase_price, c.name AS category_name,
+            i.tax_code_ref, i.sales_tax_id, st.code AS sales_tax_code, st.rate AS sales_tax_rate,
+            i.purchase_tax_id, pt.code AS purchase_tax_code, pt.rate AS purchase_tax_rate
        FROM items i
        LEFT JOIN master_categories c ON c.id = i.category_id
        LEFT JOIN brands b ON b.id = i.brand_id
        LEFT JOIN contacts sup ON sup.id = i.preferred_supplier_id
+       LEFT JOIN taxes st ON st.id = i.sales_tax_id
+       LEFT JOIN taxes pt ON pt.id = i.purchase_tax_id
       WHERE i.id = $1 AND i.company_id = $2`,
     [id, companyId],
   );
@@ -314,6 +373,9 @@ export async function createItem(
     trackBatch?: boolean;
     reorderQty?: string | number;
     preferredSupplierId?: string | null;
+    taxCodeRef?: string;
+    salesTaxId?: string | null;
+    purchaseTaxId?: string | null;
   },
 ) {
   if (!body?.code || !body?.name) throw new LedgerError("code and name required", 400);
@@ -347,11 +409,14 @@ export async function createItem(
       ? 0n
       : nonNeg(body.reorderQty, "reorderQty");
   const preferredSupplierId = await resolvePreferredSupplier(db, ctx.companyId, body.preferredSupplierId);
+  const taxCodeRef = normalizeTaxCodeRef(body.taxCodeRef);
+  const salesTaxId = await resolveItemTax(db, ctx.companyId, body.salesTaxId, "SALES");
+  const purchaseTaxId = await resolveItemTax(db, ctx.companyId, body.purchaseTaxId, "PURCHASE");
   const id = randomUUID();
   await db.query(
-    `INSERT INTO items (id, company_id, code, name, unit, selling_price, cost_method, min_qty, is_active, category_id, brand, brand_id, track_serial, track_batch, reorder_qty, preferred_supplier_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$10,$11,$12,$13,$14,$15)`,
-    [id, ctx.companyId, body.code, body.name, unit, fmt(sellingPrice), costMethod, fmt(minQty), categoryId, brand, brandId, trackSerial, trackBatch, fmt(reorderQty), preferredSupplierId],
+    `INSERT INTO items (id, company_id, code, name, unit, selling_price, cost_method, min_qty, is_active, category_id, brand, brand_id, track_serial, track_batch, reorder_qty, preferred_supplier_id, tax_code_ref, sales_tax_id, purchase_tax_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+    [id, ctx.companyId, body.code, body.name, unit, fmt(sellingPrice), costMethod, fmt(minQty), categoryId, brand, brandId, trackSerial, trackBatch, fmt(reorderQty), preferredSupplierId, taxCodeRef, salesTaxId, purchaseTaxId],
   );
   await audit(db, {
     companyId: ctx.companyId,
@@ -376,11 +441,15 @@ export async function listItems(db: Queryable, companyId: string, filter: { bran
             i.min_qty, i.is_active, i.created_at, i.category_id, i.brand, i.brand_id,
             b.name AS brand_name, i.track_serial, i.track_batch,
             i.reorder_qty, i.preferred_supplier_id, sup.name AS preferred_supplier_name,
-            i.last_purchase_price, c.name AS category_name
+            i.last_purchase_price, c.name AS category_name,
+            i.tax_code_ref, i.sales_tax_id, st.code AS sales_tax_code, st.rate AS sales_tax_rate,
+            i.purchase_tax_id, pt.code AS purchase_tax_code, pt.rate AS purchase_tax_rate
        FROM items i
        LEFT JOIN master_categories c ON c.id = i.category_id
        LEFT JOIN brands b ON b.id = i.brand_id
        LEFT JOIN contacts sup ON sup.id = i.preferred_supplier_id
+       LEFT JOIN taxes st ON st.id = i.sales_tax_id
+       LEFT JOIN taxes pt ON pt.id = i.purchase_tax_id
       WHERE ${where} ORDER BY i.code`,
     params,
   );
@@ -406,6 +475,9 @@ export async function updateItem(
     trackBatch?: boolean;
     reorderQty?: string | number;
     preferredSupplierId?: string | null;
+    taxCodeRef?: string;
+    salesTaxId?: string | null;
+    purchaseTaxId?: string | null;
   },
 ) {
   const cur = await getItemRow(db, ctx.companyId, id);
@@ -442,13 +514,20 @@ export async function updateItem(
     body.brandId === undefined && body.brand === undefined
       ? { brandId: cur.brand_id, brand: cur.brand }
       : await resolveBrand(db, ctx.companyId, body.brandId, body.brand === undefined ? "" : String(body.brand));
+  const taxCodeRef = body.taxCodeRef === undefined ? cur.tax_code_ref : normalizeTaxCodeRef(body.taxCodeRef);
+  const salesTaxId =
+    body.salesTaxId === undefined ? cur.sales_tax_id : await resolveItemTax(db, ctx.companyId, body.salesTaxId, "SALES");
+  const purchaseTaxId =
+    body.purchaseTaxId === undefined
+      ? cur.purchase_tax_id
+      : await resolveItemTax(db, ctx.companyId, body.purchaseTaxId, "PURCHASE");
   await db.query(
     `UPDATE items SET code = $1, name = $2, unit = $3, selling_price = $4, cost_method = $5, min_qty = $6,
             is_active = $7, category_id = $8, brand = $9, brand_id = $10, track_serial = $11, track_batch = $12,
-            reorder_qty = $13, preferred_supplier_id = $14
-      WHERE id = $15 AND company_id = $16`,
+            reorder_qty = $13, preferred_supplier_id = $14, tax_code_ref = $15, sales_tax_id = $16, purchase_tax_id = $17
+      WHERE id = $18 AND company_id = $19`,
     [code, name, unit, fmt(sellingPrice), costMethod, fmt(minQty), isActive, categoryId, brandResolved.brand, brandResolved.brandId, trackSerial, trackBatch,
-      fmt(reorderQty), preferredSupplierId, id, ctx.companyId],
+      fmt(reorderQty), preferredSupplierId, taxCodeRef, salesTaxId, purchaseTaxId, id, ctx.companyId],
   );
   await audit(db, {
     companyId: ctx.companyId,

@@ -816,6 +816,9 @@
             <label>Stok Min<input id="itMin" type="number" step="0.0001" value="0" /></label>
             <label>Reorder Qty<input id="itReorder" type="number" step="0.0001" value="0" /></label>
             <label>Supplier Utama<select id="itSupplier"></select></label>
+            <label>Ref. Kode Pajak<input id="itTaxCodeRef" maxlength="30" placeholder="mis. 01.00.00" /></label>
+            <label>Pajak Penjualan<select id="itSalesTax"></select></label>
+            <label>Pajak Pembelian<select id="itPurchaseTax"></select></label>
             <label>Metode<select id="itMethod"><option value="AVG">Rata-rata</option><option value="FIFO">FIFO</option></select></label>
             <label><input type="checkbox" id="itTrackSerial" /> Lacak Nomor Seri</label>
             <label><input type="checkbox" id="itTrackBatch" /> Lacak Batch/Expiry</label>
@@ -823,7 +826,7 @@
           </div>
           <p id="itMsg" class="msg"></p>
           <table>
-            <thead><tr><th>Kode</th><th>Nama</th><th>Satuan</th><th>Merek</th><th class="num">Harga Jual</th><th class="num">Stok Min</th><th class="num">Reorder</th><th>Supplier</th><th>Metode</th><th>Lacak</th><th>Status</th><th></th></tr></thead>
+            <thead><tr><th>Kode</th><th>Nama</th><th>Satuan</th><th>Merek</th><th>Ref. Pajak</th><th>Pajak Jual</th><th>Pajak Beli</th><th class="num">Harga Jual</th><th class="num">Stok Min</th><th class="num">Reorder</th><th>Supplier</th><th>Metode</th><th>Lacak</th><th>Status</th><th></th></tr></thead>
             <tbody id="itBody"></tbody>
           </table>
 
@@ -5000,18 +5003,22 @@
         } catch (e) { setMsg("pckMsg", e.message, "err"); }
       };
 
-      const invState = { items: [], warehouses: [], suppliers: [], brands: [] };
+      const invState = { items: [], warehouses: [], suppliers: [], brands: [], taxes: [] };
 
       async function loadInventoryTab() {
         try {
-          const [items, whs, cts, brs] = await Promise.all([api("/items"), api("/warehouses"), api("/contacts"), api("/brands")]);
+          const [items, whs, cts, brs, txs] = await Promise.all([api("/items"), api("/warehouses"), api("/contacts"), api("/brands"), api("/taxes").catch(() => ({ data: [] }))]);
           invState.items = items.data || [];
           invState.warehouses = whs.data || [];
           invState.suppliers = (cts.data || []).filter((c) => c.type === "SUPPLIER" && c.is_active !== false);
           invState.brands = (brs.data || []).filter((b) => b.is_active !== false);
+          invState.taxes = (txs.data || []).filter((t) => t.is_active !== false);
           $("itBody").innerHTML = invState.items.map((i) => `<tr>
             <td>${i.code}</td><td>${i.name}</td><td>${i.unit}</td>
             <td>${i.brandName || i.brand || "—"}</td>
+            <td>${i.taxCodeRef || "—"}</td>
+            <td>${i.salesTaxCode ? `${i.salesTaxCode} (${i.salesTaxRate ?? "0"}%)` : "—"}</td>
+            <td>${i.purchaseTaxCode ? `${i.purchaseTaxCode} (${i.purchaseTaxRate ?? "0"}%)` : "—"}</td>
             <td class="num">${money(i.selling_price)}</td><td class="num">${money(i.min_qty || "0")}</td>
             <td class="num">${money(i.reorderQty || "0")}</td><td>${i.preferredSupplierName || "—"}</td><td>${i.cost_method || "AVG"}</td>
             <td>${[i.track_serial ? "Serial" : "", i.track_batch ? "Batch" : ""].filter(Boolean).join(" + ") || "—"}</td>
@@ -5023,6 +5030,14 @@
           const brandCur = $("itBrand").value;
           $("itBrand").innerHTML = `<option value="">— tanpa merek —</option>` + invState.brands.map((b) => `<option value="${b.id}">${b.name}</option>`).join("");
           if (brandCur) $("itBrand").value = brandCur;
+          const salesTaxes = invState.taxes.filter((t) => t.kind === "PPN_OUT");
+          const purchaseTaxes = invState.taxes.filter((t) => t.kind === "PPN_IN" || t.kind === "PPH23");
+          const salesTaxCur = $("itSalesTax").value;
+          $("itSalesTax").innerHTML = `<option value="">— tanpa pajak —</option>` + salesTaxes.map((t) => `<option value="${t.id}">${t.code} · ${t.name} (${t.rate}%)</option>`).join("");
+          if (salesTaxCur) $("itSalesTax").value = salesTaxCur;
+          const purchaseTaxCur = $("itPurchaseTax").value;
+          $("itPurchaseTax").innerHTML = `<option value="">— tanpa pajak —</option>` + purchaseTaxes.map((t) => `<option value="${t.id}">${t.code} · ${t.name} (${t.rate}%)</option>`).join("");
+          if (purchaseTaxCur) $("itPurchaseTax").value = purchaseTaxCur;
           $("itBody").querySelectorAll(".itEdit").forEach((b) => b.onclick = async () => {
             const it = invState.items.find((x) => x.id === b.dataset.id);
             const min = prompt(`Stok minimum ${it.code} (${it.name})`, it.min_qty || "0");
@@ -5043,12 +5058,23 @@
             if (brandName === null) return;
             const br = invState.brands.find((x) => x.name.trim().toLowerCase() === brandName.trim().toLowerCase());
             if (brandName.trim() && !br) { setMsg("itMsg", "Merek tidak ditemukan: " + brandName, "err"); return; }
+            const taxCodeRef = prompt(`Ref. kode pajak ${it.code} (maks 30 karakter, kosongkan untuk hapus)`, it.taxCodeRef || "");
+            if (taxCodeRef === null) return;
+            const salesTaxName = prompt(`Pajak penjualan ${it.code} (kode pajak PPN_OUT, kosongkan untuk hapus)`, it.salesTaxCode || "");
+            if (salesTaxName === null) return;
+            const st = invState.taxes.find((x) => x.kind === "PPN_OUT" && x.code.trim().toLowerCase() === salesTaxName.trim().toLowerCase());
+            if (salesTaxName.trim() && !st) { setMsg("itMsg", "Pajak penjualan tidak ditemukan: " + salesTaxName, "err"); return; }
+            const purchaseTaxName = prompt(`Pajak pembelian ${it.code} (kode pajak PPN_IN/PPH23, kosongkan untuk hapus)`, it.purchaseTaxCode || "");
+            if (purchaseTaxName === null) return;
+            const pt = invState.taxes.find((x) => (x.kind === "PPN_IN" || x.kind === "PPH23") && x.code.trim().toLowerCase() === purchaseTaxName.trim().toLowerCase());
+            if (purchaseTaxName.trim() && !pt) { setMsg("itMsg", "Pajak pembelian tidak ditemukan: " + purchaseTaxName, "err"); return; }
             try {
               await api(`/items/${it.id}`, { method: "PATCH", body: JSON.stringify({
                 minQty: min || "0", costMethod: method.trim().toUpperCase(),
                 trackSerial: t.includes("S"), trackBatch: t.includes("B"),
                 reorderQty: reorder || "0", preferredSupplierId: sup ? sup.id : null,
                 brandId: br ? br.id : null,
+                taxCodeRef, salesTaxId: st ? st.id : null, purchaseTaxId: pt ? pt.id : null,
               }) });
               setMsg("itMsg", `${it.code} diperbarui`, "ok");
               await loadInventoryTab();
@@ -5101,9 +5127,11 @@
             brandId: $("itBrand").value || null,
             trackSerial: $("itTrackSerial").checked, trackBatch: $("itTrackBatch").checked,
             reorderQty: $("itReorder").value || "0", preferredSupplierId: $("itSupplier").value || null,
+            taxCodeRef: $("itTaxCodeRef").value, salesTaxId: $("itSalesTax").value || null, purchaseTaxId: $("itPurchaseTax").value || null,
           }) });
           setMsg("itMsg", "Barang ditambahkan", "ok");
           $("itCode").value = ""; $("itName").value = ""; $("itPrice").value = "0"; $("itMin").value = "0"; $("itReorder").value = "0"; $("itSupplier").value = ""; $("itBrand").value = "";
+          $("itTaxCodeRef").value = ""; $("itSalesTax").value = ""; $("itPurchaseTax").value = "";
           $("itTrackSerial").checked = false; $("itTrackBatch").checked = false;
           await loadInventoryTab();
         } catch (e) { setMsg("itMsg", e.message, "err"); }

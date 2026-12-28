@@ -111,8 +111,9 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   pada akun pengeluaran ditolak aplikasi (peringatan tipe akun tidak sesuai). Akun pajak tidak boleh sama
   dengan akun pendapatan/beban.
 - **Status di accurate-replica**: **SEBAGIAN**. Kode akun baku: `2110` PPN Keluaran, `1150` PPN Masukan,
-  `2200` Utang PPh (dipakai payroll), `2100` Utang Usaha, `4100` Pendapatan, `1300` Persediaan. `taxes.account_id`
-  ikut tersimpan tetapi penghitungan faktur belum membaca master pajak (lihat 2.4–2.6); belum ada akun
+  `2200` Utang PPh (dipakai payroll), `2100` Utang Usaha, `4100` Pendapatan, `1300` Persediaan. Sejak F118
+  faktur penjualan/pembelian membaca master pajak (`taxes.rate`, akun `sales_account_id`/`purchase_account_id`
+  fallback `account_id`) melalui pajak default barang atau `taxId` eksplisit (lihat 2.4–2.6); belum ada akun
   Beban/Hutang PPh Final UMKM baku.
 
 ### 2.4 Referensi kode pajak pada Barang & Jasa
@@ -129,8 +130,16 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   "Kode dan Nomor Seri Faktur Pajak").
 - **Aturan penting**: barang yang tidak dikenai PPN diberi setelan bebas PPN; untuk faktur pajak digunggung
   (penjualan eceran ke konsumen akhir) dipakai tipe transaksi pajak khusus pada pelanggan.
-- **Status di accurate-replica**: **BELUM**. Master barang di repo belum punya kolom Ref. Kode Pajak, pajak
-  penjualan, pajak pembelian, atau PPN per barang; PPN faktur diisi manual sebagai satu angka `taxAmount`.
+- **Status di accurate-replica**: **ADA (F118)**. Migrasi `db/migrations/0090_f118_item_tax_reference.sql`
+  menambah kolom `items.tax_code_ref` (TEXT, maks 30 karakter), `items.sales_tax_id` dan
+  `items.purchase_tax_id` (UUID ke `taxes`). `src/ledger/inventory.service.ts`: `createItem`/`updateItem`
+  menerima `taxCodeRef`, `salesTaxId`, `purchaseTaxId`; `resolveItemTax` memvalidasi pajak ada di master
+  perusahaan (tidak ada → 404 `Tax not found`) dan jenisnya cocok (penjualan hanya `PPN_OUT`, pembelian
+  `PPN_IN`/`PPH23`; salah jenis → 400 `Sales tax must be PPN_OUT` / `Purchase tax must be PPN_IN or PPH23`).
+  `taxCodeRef` > 30 karakter → 400 `Field too long (max 30)`. Daftar/detail barang mengembalikan
+  `taxCodeRef`, `salesTaxId`, `salesTaxCode`, `salesTaxRate`, `purchaseTaxId`, `purchaseTaxCode`,
+  `purchaseTaxRate`. UI form Barang menambahkan Ref. Kode Pajak + select Pajak Penjualan/Pembelian; tabel
+  menampilkan ketiganya. Test `test/f118-item-tax-reference.test.ts`.
 
 ### 2.5 Pajak pada Faktur Penjualan (termasuk PPN Keluaran via Biaya Lainnya)
 
@@ -150,12 +159,14 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   tanpa koreksi (retur/nota kredit); pembulatan PPN dibulatkan ke rupiah penuh pada cetakan/laporan.
   Faktur dengan uang muka: PPN dikenakan saat uang muka dibayar lebih dulu, lalu saat faktur pelunasan
   dikurangi porsi PPN uang muka.
-- **Status di accurate-replica**: **ADA (dasar) / SEBAGIAN**. `POST` pembuatan faktur penjualan menerima
-  `taxAmount` non-negatif secara manual (tidak dihitung dari tarif/master pajak), menjurnal
-  `Piutang (1200) D total+PPN; Pendapatan (4100) K total; PPN Keluaran (2110) K PPN`; ada sisa piutang
-  mempertimbangkan `tax_amount` (termasuk retur dan pembayaran). Kolom `tax_amount` ada di `sales_invoices`.
-  UI punya input "PPN". Belum ada tab Biaya Lainnya/alokasi PPN, belum ada pengisian otomatis dari master
-  pajak atau per barang, belum ada integrasi NSFP di cetakan.
+- **Status di accurate-replica**: **ADA (dasar) / SEBAGIAN**. Sejak F118 `POST` faktur penjualan: bila
+  `taxAmount` diisi → dipakai apa adanya (non-negatif); bila kosong dan `taxId` ada atau semua baris barang
+  punya pajak default penjualan yang sama → PPN dihitung otomatis `taxFromRate(DPP, taxes.rate)` (pembulatan
+  bigint 4 desimal) dan akun PPN mengikuti `sales_account_id`/`account_id` master pajak. Kombinasi item
+  berpajak berbeda atau item berpajak + baris tanpa item → 400 `Items have different sales tax; specify taxId`.
+  Jurnal `Piutang (1200) D total+PPN; Pendapatan (4100) K total; PPN Keluaran (2110) K PPN`; sisa piutang
+  mempertimbangkan `tax_amount`. Kolom `tax_amount` ada di `sales_invoices`. UI punya input "PPN". Belum ada
+  tab Biaya Lainnya/alokasi PPN dan integrasi NSFP di cetakan.
 
 ### 2.6 Pajak pada Faktur Pembelian (PPN Masukan, impor, PPh 23/PPh 22)
 
@@ -173,8 +184,11 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
 - **Aturan penting**: PPN Masukan baru bisa dikreditkan bila faktur pajak masukan valid (NSFP valid,
   identitas lawan transaksi benar, telah diimpor ke e-Faktur/Coretax); PPN Masukan yang tidak dapat dikreditkan
   menjadi biaya (diakui sebagai HPP/beban). Nilai PPN Masukan dihitung dari DPP; kurs pajak dipakai pada impor.
-- **Status di accurate-replica**: **ADA (dasar) / SEBAGIAN**. Sama dengan penjualan: `taxAmount` manual,
-  jurnal `Persediaan (1300) D total; PPN Masukan (1150) D PPN; Utang Usaha (2100) K total+PPN`; ada `tax_amount`
+- **Status di accurate-replica**: **ADA (dasar) / SEBAGIAN**. Sejak F118 sama dengan penjualan: `taxAmount`
+  manual menang; bila kosong dan ada `taxId` atau pajak default pembelian barang (`PPN_IN` atau `PPH23`) →
+  PPN dihitung dari `taxes.rate` dan akun mengikuti `purchase_account_id`/`account_id` (default `1150` untuk
+  PPN Masukan, `2200` untuk PPh 23). Campuran berbeda → 400 `Items have different purchase tax; specify taxId`.
+  Jurnal `Persediaan (1300) D total; PPN Masukan (1150) D PPN; Utang Usaha (2100) K total+PPN`; ada `tax_amount`
   di `purchase_invoices`. Belum ada pemisahan PPN Masukan yang bisa/tidak bisa dikreditkan, belum ada impor
   dengan kurs pajak, belum ada PPh 22 impor atau PPh 23 item-level.
 
@@ -535,6 +549,7 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
 | Data pajak perusahaan / Preferensi | BELUM (settings: npwp, tax_enabled, tax_rate) | **SEBAGIAN** — `company_settings` (`npwp`, `tax_enabled`, `tax_rate`, `default_pph21_rate`, `default_pph26_rate`) + `module_preferences.tax` (`taxEnabled`, `taxRate`, `defaultPph23Rate`, `defaultPph26Rate`, `defaultTransactionCode`); tanpa PKP/KLU/NITKU/DPP 11-12 |
 | PPN 12% / DPP 11/12 | BELUM | **SEBAGIAN** — tarif PPN di settings/module preferences; belum ada faktor DPP 11/12 otomatis |
 | Pajak faktur penjualan/pembelian | BELUM | **ADA** — `taxAmount` tingkat header faktur penjualan & pembelian, jurnal PPN `2110`/`1150`, impor PPN `purchase-import-vats` (3 route) |
+| Referensi kode pajak pada Barang & Jasa | BELUM | **ADA (F118)** — `items.tax_code_ref` (maks 30), `items.sales_tax_id` (PPN_OUT), `items.purchase_tax_id` (PPN_IN/PPH23) (`0090_f118_item_tax_reference.sql`); PPN faktur otomatis dari tarif master saat `taxAmount` kosong; `resolveItemTax`, `defaultItemTaxId`, `getTaxRate`, `taxFromRate` (`tax.service.ts`); test `test/f118-item-tax-reference.test.ts` |
 | Pajak uang muka & PPh 23 potong | BELUM | **ADA (SEBAGIAN)** — DP penjualan/pembelian 14 route (`down-payments.service.ts`); pemotongan PPh 23 via `pph23-withholdings` (4 route), PPh Final via `pph-final-withholdings` (4 route) |
 | Retur + PPN | BELUM | **ADA** — retur penjualan/pembelian dengan PPN, jurnal balik PPN |
 | Faktur pajak keluaran/masukan (NSFP) | BELUM | **ADA** — `tax-invoice-serials` (2 route), `tax-invoices` (4 route: list, create, email, void); nomor `PREFIX-YYYY-NNNNNNNN`; kolom `transaction_code`, `ppnbm`, `creditable`, `emailed_at` |

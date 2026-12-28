@@ -18,7 +18,7 @@ import { resolveContact } from "./master-data.service.js";
 import { normalizeFob, resolveDeliveryTerm, resolveFobTerm, resolveShippingMethod } from "./shipping.service.js";
 import { resolveSalesperson } from "./sales-advanced.service.js";
 import { assertModuleEnabled, getModulePreferenceValues } from "./module-preferences.service.js";
-import { resolveTaxAccount } from "./tax.service.js";
+import { defaultItemTaxId, getTaxRate, resolveTaxAccount, taxFromRate } from "./tax.service.js";
 import { applyPriceAdjustments } from "./price-adjustment.service.js";
 import { attachLineAttributes, saveLineAttributes } from "./custom-attribute.service.js";
 import { isValidEmail, MailerError, sendMail } from "../mailer.js";
@@ -895,10 +895,14 @@ export async function createSalesInvoice(
   const grossTotal = linesTotal - discountTotal;
   const total = grossTotal - voucherTotal;
   if (total < 0n) throw new LedgerError("Gift voucher amount exceeds invoice total", 400);
+  const explicitTax = body.taxAmount !== undefined && body.taxAmount !== null && body.taxAmount !== "";
+  const taxId = body.taxId || (explicitTax ? null : await defaultItemTaxId(db, ctx.companyId, lines.map((l) => l.itemId), "SALES"));
   let tax = 0n;
-  if (body.taxAmount !== undefined && body.taxAmount !== null && body.taxAmount !== "") {
-    tax = dec(body.taxAmount);
+  if (explicitTax) {
+    tax = dec(body.taxAmount as string | number);
     if (tax < 0n) throw new LedgerError("taxAmount cannot be negative", 400);
+  } else if (taxId) {
+    tax = taxFromRate(grossTotal, await getTaxRate(db, ctx.companyId, taxId));
   }
   if (total + tax <= 0n) throw new LedgerError("Invoice total must be greater than 0", 400);
 
@@ -934,8 +938,8 @@ export async function createSalesInvoice(
   const salesPref = await salesPrefs(db, ctx.companyId);
   const revenueAccount = await accountIdByCode(db, ctx.companyId, salesPref.salesAccount);
   const accruedAccount = await accountIdByCode(db, ctx.companyId, salesPref.accruedDeliveryAccount);
-  const vatAccount = body.taxId
-    ? await resolveTaxAccount(db, ctx.companyId, body.taxId, "SALES")
+  const vatAccount = taxId
+    ? await resolveTaxAccount(db, ctx.companyId, taxId, "SALES")
     : await accountIdByCode(db, ctx.companyId, "2110");
   const arAccount = await receivableAccountId(db, ctx.companyId);
 

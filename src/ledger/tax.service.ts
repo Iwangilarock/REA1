@@ -136,6 +136,54 @@ export async function resolveTaxAccount(
   return (direction === "SALES" ? row.sales_account_id : row.purchase_account_id) ?? row.account_id;
 }
 
+// Tarif pajak (bigint 4 desimal) dari master pajak.
+export async function getTaxRate(db: Queryable, companyId: string, taxId: string): Promise<bigint> {
+  const r = await db.query<{ rate: string }>(
+    `SELECT rate FROM taxes WHERE id = $1 AND company_id = $2`,
+    [taxId, companyId],
+  );
+  if (!r.rows.length) throw new LedgerError("Tax not found", 404);
+  return dec(r.rows[0].rate);
+}
+
+// DPP × tarif% dengan pembulatan ke 0,0001 (bigint berskala 4 desimal).
+export function taxFromRate(base: bigint, rate: bigint): bigint {
+  if (base <= 0n || rate <= 0n) return 0n;
+  return (base * rate + 500000n) / 1000000n;
+}
+
+// Pajak default faktur dari pajak default item: hanya dipakai bila SEMUA baris
+// barang punya pajak default yang sama. Campuran item berpajak berbeda atau item
+// berpajak dengan baris tanpa item → 400 minta taxId eksplisit.
+export async function defaultItemTaxId(
+  db: Queryable,
+  companyId: string,
+  itemIds: (string | null | undefined)[],
+  direction: "SALES" | "PURCHASE",
+): Promise<string | null> {
+  const ids = [...new Set(itemIds.filter((x): x is string => !!x))];
+  if (!ids.length) return null;
+  const column = direction === "SALES" ? "sales_tax_id" : "purchase_tax_id";
+  const params: unknown[] = [companyId, ...ids];
+  const placeholders = ids.map((_, i) => `$${i + 2}`).join(",");
+  const r = await db.query<{ tax_id: string | null }>(
+    `SELECT ${column} AS tax_id FROM items WHERE company_id = $1 AND id IN (${placeholders})`,
+    params,
+  );
+  const taxIds = new Set(r.rows.map((x) => x.tax_id));
+  if (taxIds.size === 0 || (taxIds.size === 1 && taxIds.has(null))) return null;
+  const noItemLines = itemIds.some((x) => !x);
+  if (taxIds.size > 1 || taxIds.has(null) || noItemLines || r.rows.length !== ids.length) {
+    throw new LedgerError(
+      direction === "SALES"
+        ? "Items have different sales tax; specify taxId"
+        : "Items have different purchase tax; specify taxId",
+      400,
+    );
+  }
+  return [...taxIds][0] ?? null;
+}
+
 export async function listTaxes(db: Queryable, companyId: string) {
   await ensureSeeded(db, companyId);
   const r = await db.query<TaxRow>(`${TAX_SELECT} WHERE t.company_id = $1 ORDER BY t.code`, [companyId]);

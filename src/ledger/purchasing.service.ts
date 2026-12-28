@@ -14,7 +14,7 @@ import {
 import { resolveDueDate } from "./terms.js";
 import { resolveContact } from "./master-data.service.js";
 import { assertModuleEnabled, getModulePreferenceValues } from "./module-preferences.service.js";
-import { resolveTaxAccount } from "./tax.service.js";
+import { defaultItemTaxId, getTaxRate, resolveTaxAccount, taxFromRate } from "./tax.service.js";
 import { resolveFobTerm } from "./shipping.service.js";
 import { attachLineAttributes, saveLineAttributes } from "./custom-attribute.service.js";
 
@@ -736,18 +736,22 @@ export async function createPurchaseInvoice(
   }
   const total = linesTotal + extraTotal + rounding;
   if (total <= 0n) throw new LedgerError("Invoice total must be greater than 0", 400);
+  const explicitTax = body.taxAmount !== undefined && body.taxAmount !== null && body.taxAmount !== "";
+  const taxId = body.taxId || (explicitTax ? null : await defaultItemTaxId(db, ctx.companyId, lines.map((l) => l.itemId), "PURCHASE"));
   let tax = 0n;
-  if (body.taxAmount !== undefined && body.taxAmount !== null && body.taxAmount !== "") {
-    tax = dec(body.taxAmount);
+  if (explicitTax) {
+    tax = dec(body.taxAmount as string | number);
     if (tax < 0n) throw new LedgerError("taxAmount cannot be negative", 400);
+  } else if (taxId) {
+    tax = taxFromRate(total, await getTaxRate(db, ctx.companyId, taxId));
   }
   if (total + tax <= 0n) throw new LedgerError("Invoice total must be greater than 0", 400);
 
   const purchasePref = await purchasePrefs(db, ctx.companyId);
   const accruedAccount = await accountIdByCode(db, ctx.companyId, purchasePref.accruedPurchaseAccount);
   const inventoryAccount = await accountIdByCode(db, ctx.companyId, purchasePref.purchaseAccount);
-  const vatAccount = body.taxId
-    ? await resolveTaxAccount(db, ctx.companyId, body.taxId, "PURCHASE")
+  const vatAccount = taxId
+    ? await resolveTaxAccount(db, ctx.companyId, taxId, "PURCHASE")
     : await accountIdByCode(db, ctx.companyId, "1150");
   const apAccount = await payableAccountId(db, ctx.companyId);
   const roundingAccount = await accountIdByCode(db, ctx.companyId, purchasePref.roundingAccount);
