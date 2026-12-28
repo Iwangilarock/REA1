@@ -61,6 +61,8 @@ import {
   salesByCustomer,
   salesDetailByCustomer,
   salesDetailByItem,
+  salesShare,
+  salesMonthlyChart,
   trialBalance,
 } from "./reports.service.js";
 import {
@@ -117,6 +119,8 @@ export async function buildReportCsv(
     departmentId?: string;
     projectId?: string;
     salesCategoryId?: string;
+    year?: string;
+    groupBy?: string;
   },
 ): Promise<Table> {
   const asOf = optDate(q.asOf);
@@ -277,6 +281,23 @@ export async function buildReportCsv(
         filename: `rincian-penjualan-barang${suffix([from, to])}.csv`,
         header: ["Kode Barang", "Nama Barang", "No Faktur", "Tanggal", "Pelanggan", "Deskripsi", "Qty", "Harga Satuan", "Diskon", "Jumlah"],
         rows: r.rows.map((x) => [x.itemCode, x.itemName, x.invoiceNumber, x.date, x.customer, x.description, x.qty, x.unitPrice, x.discount, x.amount]),
+      };
+    }
+    case "sales-share": {
+      const groupBy = (q.groupBy ?? "customer").trim().toLowerCase();
+      const r = await salesShare(db, companyId, q.from, q.to, groupBy);
+      return {
+        filename: `porsi-penjualan-${groupBy === "item" ? "barang" : "pelanggan"}${suffix([from, to])}.csv`,
+        header: ["Peringkat", "Kode", "Nama", "Faktur", "Qty", "Nilai", "Persen", "Kumulatif"],
+        rows: r.rows.map((x) => [x.rank, x.itemCode, x.name, x.invoices, x.qty, x.amount, x.percent ?? "", x.cumulative ?? ""]),
+      };
+    }
+    case "sales-chart": {
+      const r = await salesMonthlyChart(db, companyId, q.year, q.from, q.to);
+      return {
+        filename: `grafik-penjualan-bulanan-${r.year}.csv`,
+        header: ["Bulan", "Faktur", "Qty", "Nilai", "Persen"],
+        rows: r.months.map((m) => [m.label, m.invoices, m.qty, m.amount, m.percent ?? ""]),
       };
     }
     case "aging-receivable-chart":

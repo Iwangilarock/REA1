@@ -751,3 +751,5 @@ DELETE /api/v1/items/:id/bundles/:componentId
 GET /api/v1/reports/item-bundles
 GET /api/v1/reports/sales-detail-by-customer
 GET /api/v1/reports/sales-detail-by-item
+GET /api/v1/reports/sales-share
+GET /api/v1/reports/sales-chart

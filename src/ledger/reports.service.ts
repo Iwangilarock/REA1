@@ -4709,3 +4709,142 @@ export async function salesDetailByItem(
     },
   };
 }
+
+export async function salesShare(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  groupByRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const groupBy = (groupByRaw ?? "customer").trim().toLowerCase();
+  if (groupBy !== "customer" && groupBy !== "item") {
+    throw new LedgerError("groupBy must be customer or item", 400);
+  }
+  const params: unknown[] = [companyId];
+  const cond = ["si.company_id = $1", "si.status IN ('POSTED','PAID')"];
+  if (from) { params.push(from); cond.push(`si.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`si.date <= $${params.length}`); }
+  const r = await db.query<{
+    name: string; code: string | null; invoice_id: string; qty: string; amount: string;
+  }>(
+    `SELECT ${groupBy === "item"
+      ? "COALESCE(i.name, sil.description)"
+      : "si.customer_name"} AS name,
+            ${groupBy === "item" ? "COALESCE(i.code, '')" : "''"} AS code,
+            si.id AS invoice_id, sil.qty, sil.amount
+       FROM sales_invoices si
+       JOIN sales_invoice_lines sil ON sil.invoice_id = si.id AND sil.company_id = si.company_id
+       LEFT JOIN items i ON i.id = sil.item_id AND i.company_id = si.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY name`,
+    params,
+  );
+  type Agg = { code: string; invoices: Set<string>; qty: bigint; amount: bigint };
+  const per = new Map<string, Agg>();
+  let tQty = 0n, tAmount = 0n;
+  const allInvoices = new Set<string>();
+  for (const x of r.rows) {
+    const qty = dec(x.qty), amount = dec(x.amount);
+    tQty += qty; tAmount += amount;
+    allInvoices.add(x.invoice_id);
+    const key = `${x.code}\u0000${x.name}`;
+    const cur = per.get(key) ?? { code: x.code ?? "", invoices: new Set<string>(), qty: 0n, amount: 0n };
+    cur.invoices.add(x.invoice_id); cur.qty += qty; cur.amount += amount;
+    per.set(key, cur);
+  }
+  const sorted = [...per.entries()].map(([key, v]) => ({
+    name: key.split("\u0000")[1], code: v.code, invoices: v.invoices.size,
+    qty: fmt(v.qty), amount: fmt(v.amount), percent: pct2(v.amount, tAmount),
+  })).sort((a, b) => {
+    const av = dec(a.amount), bv = dec(b.amount);
+    return bv > av ? 1 : bv < av ? -1 : a.name.localeCompare(b.name);
+  });
+  let run = 0n;
+  const rows = sorted.map((x, idx) => {
+    run += dec(x.amount);
+    return {
+      rank: idx + 1,
+      name: x.name,
+      itemCode: groupBy === "item" ? x.code : "",
+      invoices: x.invoices,
+      qty: x.qty,
+      amount: x.amount,
+      percent: x.percent,
+      cumulative: pct2(run, tAmount),
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    groupBy,
+    rows,
+    totals: {
+      groups: rows.length,
+      invoices: allInvoices.size,
+      qty: fmt(tQty),
+      amount: fmt(tAmount),
+    },
+  };
+}
+
+export async function salesMonthlyChart(
+  db: Queryable,
+  companyId: string,
+  yearRaw?: string,
+  fromRaw?: string,
+  toRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  let year = yearRaw && yearRaw.trim() ? yearRaw.trim() : undefined;
+  if (year && !/^\d{4}$/.test(year)) throw new LedgerError("Invalid year", 400);
+  if (!year) {
+    const cur = await db.query<{ y: string }>("SELECT EXTRACT(YEAR FROM CURRENT_DATE)::text AS y");
+    year = cur.rows[0]?.y ?? String(new Date().getUTCFullYear());
+  }
+  const params: unknown[] = [companyId];
+  const cond = ["si.company_id = $1", "si.status IN ('POSTED','PAID')"];
+  if (from) { params.push(from); cond.push(`si.date >= $${params.length}`); }
+  else { params.push(`${year}-01-01`); cond.push(`si.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`si.date <= $${params.length}`); }
+  else { params.push(`${year}-12-31`); cond.push(`si.date <= $${params.length}`); }
+  const r = await db.query<{ month: string; invoice_id: string; qty: string; amount: string }>(
+    `SELECT to_char(si.date, 'YYYY-MM') AS month, si.id AS invoice_id, sil.qty, sil.amount
+       FROM sales_invoices si
+       JOIN sales_invoice_lines sil ON sil.invoice_id = si.id AND sil.company_id = si.company_id
+      WHERE ${cond.join(" AND ")}`,
+    params,
+  );
+  type Agg = { invoices: Set<string>; qty: bigint; amount: bigint };
+  const per = new Map<string, Agg>();
+  let tQty = 0n, tAmount = 0n;
+  const allInvoices = new Set<string>();
+  for (const x of r.rows) {
+    const qty = dec(x.qty), amount = dec(x.amount);
+    tQty += qty; tAmount += amount; allInvoices.add(x.invoice_id);
+    const cur = per.get(x.month) ?? { invoices: new Set<string>(), qty: 0n, amount: 0n };
+    cur.invoices.add(x.invoice_id); cur.qty += qty; cur.amount += amount;
+    per.set(x.month, cur);
+  }
+  const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  const y = Number(year);
+  const months = MONTHS.map((label, i) => {
+    const key = `${year}-${String(i + 1).padStart(2, "0")}`;
+    const v = per.get(key) ?? { invoices: new Set<string>(), qty: 0n, amount: 0n };
+    return {
+      month: key, label: `${label} ${year}`,
+      invoices: v.invoices.size, qty: fmt(v.qty), amount: fmt(v.amount),
+      percent: pct2(v.amount, tAmount),
+    };
+  });
+  return {
+    year: String(y),
+    from: from ?? `${year}-01-01`,
+    to: to ?? `${year}-12-31`,
+    months,
+    totals: { invoices: allInvoices.size, qty: fmt(tQty), amount: fmt(tAmount) },
+  };
+}

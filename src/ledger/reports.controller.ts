@@ -63,6 +63,8 @@ import {
   salesByCustomer,
   salesDetailByCustomer,
   salesDetailByItem,
+  salesShare,
+  salesMonthlyChart,
 } from "./reports.service.js";
 import {
   apLedger,
@@ -289,6 +291,28 @@ export class ReportsController {
     return salesDetailByItem(db, ctx.companyId, from, to, itemId);
   }
 
+  @Get("reports/sales-share")
+  async salesShare(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("groupBy") groupBy?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return salesShare(db, ctx.companyId, from, to, groupBy);
+  }
+
+  @Get("reports/sales-chart")
+  async salesChart(
+    @Req() req: Request,
+    @Query("year") year?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return salesMonthlyChart(db, ctx.companyId, year, from, to);
+  }
+
   @Get("reports/production-cost")
   async productionCost(
     @Req() req: Request,
@@ -393,6 +417,8 @@ export class ReportsController {
     @Query("month") month?: string,
     @Query("salesCategoryId") salesCategoryId?: string,
     @Query("status") status?: string,
+    @Query("year") year?: string,
+    @Query("groupBy") groupBy?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     const table = await buildReportCsv(db, ctx.companyId, report, {
@@ -414,6 +440,8 @@ export class ReportsController {
       departmentId,
       projectId,
       salesCategoryId,
+      year,
+      groupBy,
     });
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);

@@ -1540,6 +1540,12 @@
             <button class="ghost" data-adv="sales-detail-by-item">Rincian Penjualan per Barang</button>
             <button class="ghost" data-advcsv="sales-detail-by-customer">CSV Rincian Penjualan per Pelanggan</button>
             <button class="ghost" data-advcsv="sales-detail-by-item">CSV Rincian Penjualan per Barang</button>
+            <button class="ghost" data-adv="sales-share" data-groupby="customer">Porsi Penjualan per Pelanggan</button>
+            <button class="ghost" data-adv="sales-share" data-groupby="item">Porsi Penjualan per Barang</button>
+            <button class="ghost" data-adv="sales-chart">Grafik Penjualan Bulanan</button>
+            <button class="ghost" data-advcsv="sales-share" data-groupby="customer">CSV Porsi Penjualan Pelanggan</button>
+            <button class="ghost" data-advcsv="sales-share" data-groupby="item">CSV Porsi Penjualan Barang</button>
+            <button class="ghost" data-advcsv="sales-chart">CSV Grafik Penjualan Bulanan</button>
             <button class="ghost" data-adv="sales-invoices">Daftar Faktur Penjualan</button>
             <button class="ghost" data-adv="sales-invoices-detail">Rincian Faktur Penjualan</button>
             <button class="ghost" data-advcsv="sales-invoices">CSV Faktur Penjualan</button>
@@ -6577,6 +6583,7 @@
                 q.delete("from"); q.delete("to");
                 q.set("asOf", $("advTo").value || $("advFrom").value || new Date().toISOString().slice(0, 10));
               }
+              if (name === "sales-share" && b.dataset.groupby) q.set("groupBy", b.dataset.groupby);
               csvUrl = `/api/v1/reports/export?${q.toString()}`;
             }
             const res = await fetch(csvUrl, { headers });
@@ -6676,6 +6683,7 @@
           if ($("advType").value) q.set("type", $("advType").value);
           if (name === "sales-detail-by-item" && $("advItem") && $("advItem").value) q.set("itemId", $("advItem").value);
           if (name === "sales-detail-by-customer" && party) { q.delete("party"); q.set("customer", party); }
+          if (name === "sales-share" && b.dataset.groupby) q.set("groupBy", b.dataset.groupby);
           if (name === "price-adjustments") {
             if ($("advSalesCategory") && $("advSalesCategory").value) q.set("salesCategoryId", $("advSalesCategory").value);
             if ($("advItem") && $("advItem").value) q.set("itemId", $("advItem").value);
@@ -6757,6 +6765,24 @@
             $("advBody").innerHTML = rows.map((x) => `<tr><td>${x.Jenis}</td><td>${x.Label}</td><td class="num">${x.Nilai}</td><td class="num">${x.Persen}</td><td class="num">${x.Faktur}</td></tr>`).join("");
             $("advSummary").innerHTML = `Total: <b>${r.totals.total}</b> · Dasar umur: <b>${r.aging_base}</b> · ${(r.buckets || []).length} bucket · ${(r.parties || []).length} pihak`;
             setMsg("advMsg", `${rows.length} baris`, "ok");
+            return;
+          }
+          if (name === "sales-share") {
+            const rows = r.rows || [];
+            $("nwChart").style.display = "none";
+            $("advHead").innerHTML = `<tr><th>#</th><th>${r.groupBy === "item" ? "Barang" : "Pelanggan"}</th><th class="num">Faktur</th><th class="num">Qty</th><th class="num">Nilai</th><th class="num">Persen</th><th class="num">Kumulatif</th></tr>`;
+            $("advBody").innerHTML = rows.map((x) => `<tr><td>${x.rank}</td><td>${x.name}</td><td class="num">${x.invoices}</td><td class="num">${x.qty}</td><td class="num">${x.amount}</td><td class="num">${x.percent ?? ""}</td><td class="num">${x.cumulative ?? ""}</td></tr>`).join("");
+            $("advSummary").innerHTML = `Total: <b>${r.totals.amount}</b> · Qty: <b>${r.totals.qty}</b> · Faktur: <b>${r.totals.invoices}</b> · ${r.totals.groups} ${r.groupBy === "item" ? "barang" : "pelanggan"}`;
+            setMsg("advMsg", `${rows.length} baris`, "ok");
+            return;
+          }
+          if (name === "sales-chart") {
+            const rows = r.months || [];
+            $("nwChart").style.display = "none";
+            $("advHead").innerHTML = `<tr><th>Bulan</th><th class="num">Faktur</th><th class="num">Qty</th><th class="num">Nilai</th><th class="num">Persen</th></tr>`;
+            $("advBody").innerHTML = rows.map((x) => `<tr><td>${x.label}</td><td class="num">${x.invoices}</td><td class="num">${x.qty}</td><td class="num">${x.amount}</td><td class="num">${x.percent ?? ""}</td></tr>`).join("");
+            $("advSummary").innerHTML = `Tahun <b>${r.year}</b> · Total: <b>${r.totals.amount}</b> · Faktur: <b>${r.totals.invoices}</b> · Qty: <b>${r.totals.qty}</b>`;
+            setMsg("advMsg", `${rows.length} bulan`, "ok");
             return;
           }
           const rows = name === "bank-history" ? (r.entries || []) : (r.rows || []);
