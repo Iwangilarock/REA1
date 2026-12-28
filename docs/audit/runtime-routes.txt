@@ -334,6 +334,7 @@ GET /api/v1/reports/sales-by-customer
 GET /api/v1/reports/production-cost
 GET /api/v1/reports/production-summary
 GET /api/v1/reports/assets-by-location
+GET /api/v1/reports/assets-by-category
 GET /api/v1/report-formats
 GET /api/v1/report-formats/:id
 POST /api/v1/report-formats

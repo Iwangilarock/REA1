@@ -963,3 +963,11 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - UI `public/index.html`: tombol "Alokasi Overhead Manufaktur" + "CSV Alokasi Overhead Manufaktur" di panel laporan lanjutan.
   - Test `test/f148-manufacturing-overhead.test.ts` (1 test): alokasi overhead 150 + subkon 50 (satu alokasi 25 di-void) → 2 baris, total 200, ringkasan per WO 150/50/200, filter `kind=OVERHEAD` 150, `kind=XX` 400, rentang tanggal 1 baris (50), `woId` acak → 0, CSV 10 kolom berisi `Subkon A`.
   - Docs: `docs/source/riset-laporan.md` baris "Rincian Alokasi Overhead Manufaktur" menjadi ADA (F148); `docs/source/riset-pengaturan.md` status F148; `docs/audit/runtime-routes.txt` +1 route.
+
+- **F149**: Aset Tetap per Kategori:
+  - `src/ledger/reports.service.ts`: `assetsByCategoryReport(db, companyId, year?)` — subtotal aset per kategori aset tetap (`asset_categories`; aset tanpa kategori → "Tanpa Kategori"), kolom `categoryName`, `assetType`, `assetCount`, `cost`, `percent` (porsi harga perolehan), `accumulatedDepreciation` (semua run POSTED s.d. akhir tahun), `bookValue`, `yearDepreciation` (penyusutan run POSTED dalam tahun laporan); `year` default tahun berjalan, bukan angka 4 digit → 400 `Invalid year`; `totals` (`assets`, `cost`, `accumulatedDepreciation`, `bookValue`, `yearDepreciation`).
+  - `src/ledger/reports.controller.ts`: `GET /api/v1/reports/assets-by-category?year=`.
+  - `src/ledger/report-csv.ts`: kasus `assets-by-category` (8 kolom `Kategori,Tipe,Jumlah Aset,Harga Perolehan,Persen,Akumulasi Penyusutan,Nilai Buku,Penyusutan <tahun>` + baris `Jumlah`).
+  - UI `public/index.html`: tombol "Aset Tetap per Kategori" + "CSV Aset Tetap per Kategori" di panel laporan lanjutan.
+  - Test `test/f149-assets-by-category.test.ts` (1 test): 2 aset (Mesin 12.000.000, tanpa kategori 6.000.000), 2 run penyusutan 2025-12-31 & 2026-01-31 → 2 baris kategori (Mesin 66.67% / akumulasi > penyusutan 2026, Tanpa Kategori `categoryId` null), total 2 aset 18.000.000, tahun 2025 hanya run 2025 sebagai akumulasi, `year=abc` 400, CSV berisi header + `Jumlah`.
+  - Docs: `docs/source/riset-laporan.md` baris "Aset Tetap per Kategori" → ADA (F149); `docs/source/riset-pengaturan.md` status F149; `docs/audit/runtime-routes.txt` +1 route.

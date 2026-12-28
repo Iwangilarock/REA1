@@ -9,6 +9,7 @@ import {
   agingReceivable,
   agingChart,
   assetsByLocation,
+  assetsByCategoryReport,
   fixedAssetDetailReport,
   installmentScheduleReport,
   pph23PaymentReport,
@@ -334,6 +335,12 @@ export class ReportsController {
   async assetsByLocation(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
     return assetsByLocation(db, ctx.companyId);
+  }
+
+  @Get("reports/assets-by-category")
+  async assetsByCategory(@Req() req: Request, @Query("year") year?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return assetsByCategoryReport(db, ctx.companyId, year);
   }
 
   @Get("reports/fixed-asset-detail")

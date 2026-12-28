@@ -599,6 +599,79 @@ export async function assetsByLocation(db: Queryable, companyId: string) {
   };
 }
 
+export async function assetsByCategoryReport(db: Queryable, companyId: string, yearInput?: string) {
+  const year = yearInput && yearInput !== "" ? Number(yearInput) : new Date().getUTCFullYear();
+  if (!Number.isInteger(year) || year < 1900 || year > 9999) throw new LedgerError("Invalid year", 400);
+  const yearStart = `${year}-01-01`;
+  const yearEnd = `${year}-12-31`;
+  const r = await db.query<{
+    category_id: string; category_name: string; asset_type: string; id: string;
+    cost: string; accumulated: string; year_depreciation: string;
+  }>(
+    `SELECT COALESCE(c.id::text, '') AS category_id,
+            COALESCE(c.name, 'Tanpa Kategori') AS category_name,
+            COALESCE(c.asset_type, 'TANGIBLE') AS asset_type,
+            fa.id, fa.cost,
+            COALESCE((SELECT SUM(l.amount) FROM depreciation_run_lines l
+                        JOIN depreciation_runs dr ON dr.id = l.run_id
+                       WHERE l.asset_id = fa.id AND l.company_id = fa.company_id
+                         AND dr.status = 'POSTED' AND dr.date <= $3::date), 0) AS accumulated,
+            COALESCE((SELECT SUM(l.amount) FROM depreciation_run_lines l
+                        JOIN depreciation_runs dr ON dr.id = l.run_id
+                       WHERE l.asset_id = fa.id AND l.company_id = fa.company_id
+                         AND dr.status = 'POSTED' AND dr.date BETWEEN $2::date AND $3::date), 0) AS year_depreciation
+       FROM fixed_assets fa
+       LEFT JOIN asset_categories c ON c.id = fa.category_id
+      WHERE fa.company_id = $1 AND fa.status <> 'VOID'
+      ORDER BY category_name, fa.name`,
+    [companyId, yearStart, yearEnd],
+  );
+  type Bucket = { key: string; label: string; assetType: string; count: number; cost: bigint; accum: bigint; yearDep: bigint };
+  const groups = new Map<string, Bucket>();
+  let tCount = 0, tCost = 0n, tAccum = 0n, tYear = 0n;
+  for (const row of r.rows) {
+    const cost = dec(row.cost);
+    const accum = dec(row.accumulated);
+    const ydep = dec(row.year_depreciation);
+    const key = `${row.category_id}|${row.category_name}`;
+    const g = groups.get(key) ?? { key, label: row.category_name, assetType: row.asset_type, count: 0, cost: 0n, accum: 0n, yearDep: 0n };
+    g.count += 1;
+    g.cost += cost;
+    g.accum += accum;
+    g.yearDep += ydep;
+    groups.set(key, g);
+    tCount += 1;
+    tCost += cost;
+    tAccum += accum;
+    tYear += ydep;
+  }
+  const pct = (part: bigint) => (tCost === 0n ? "0.00" : ((Number(part) / Number(tCost)) * 100).toFixed(2));
+  const rows = [...groups.values()]
+    .sort((a, b) => a.label.localeCompare(b.label))
+    .map((g) => ({
+      categoryId: g.key.split("|")[0] || null,
+      categoryName: g.label,
+      assetType: g.assetType,
+      assetCount: g.count,
+      cost: fmt(g.cost),
+      percent: pct(g.cost),
+      accumulatedDepreciation: fmt(g.accum),
+      bookValue: fmt(g.cost - g.accum),
+      yearDepreciation: fmt(g.yearDep),
+    }));
+  return {
+    year,
+    rows,
+    totals: {
+      assets: tCount,
+      cost: fmt(tCost),
+      accumulatedDepreciation: fmt(tAccum),
+      bookValue: fmt(tCost - tAccum),
+      yearDepreciation: fmt(tYear),
+    },
+  };
+}
+
 export async function fixedAssetDetailReport(db: Queryable, companyId: string, asOf?: string) {
   if (asOf !== undefined && asOf !== "" && !isValidDate(asOf)) throw new LedgerError("Invalid asOf", 400);
   const asOfDate = asOf && asOf !== "" ? asOf : null;

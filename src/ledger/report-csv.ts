@@ -4,6 +4,7 @@ import {
   agingReceivable,
   agingChart,
   assetsByLocation,
+  assetsByCategoryReport,
   fixedAssetDetailReport,
   installmentScheduleReport,
   balanceSheet,
@@ -424,6 +425,22 @@ export async function buildReportCsv(
         filename: `assets-by-location.csv`,
         header: ["Lokasi", "Jumlah Aset", "Harga Perolehan", "Akumulasi Penyusutan", "Nilai Buku"],
         rows: r.rows.map((x) => [x.location, x.count, x.cost, x.accumulatedDepreciation, x.bookValue]),
+      };
+    }
+    case "assets-by-category": {
+      const r = await assetsByCategoryReport(db, companyId, q.year);
+      const rows: Cell[][] = r.rows.map((x) => [
+        x.categoryName, x.assetType, String(x.assetCount), x.cost, x.percent,
+        x.accumulatedDepreciation, x.bookValue, x.yearDepreciation,
+      ]);
+      rows.push([
+        "Jumlah", "", String(r.totals.assets), r.totals.cost, "",
+        r.totals.accumulatedDepreciation, r.totals.bookValue, r.totals.yearDepreciation,
+      ]);
+      return {
+        filename: `assets-by-category-${r.year}.csv`,
+        header: ["Kategori", "Tipe", "Jumlah Aset", "Harga Perolehan", "Persen", "Akumulasi Penyusutan", "Nilai Buku", `Penyusutan ${r.year}`],
+        rows,
       };
     }
     case "installment-schedule": {
