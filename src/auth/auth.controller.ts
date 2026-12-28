@@ -26,7 +26,7 @@ export class AuthController {
   }
 
   @Post("accept-invitation")
-  async acceptInvite(@Body() body: { token?: string; password?: string }) {
+  async acceptInvite(@Body() body: { token?: string; password?: string; email?: string }) {
     return acceptInvitation(await getDb(), body ?? {});
   }
 

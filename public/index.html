@@ -54,6 +54,7 @@
         <div id="inviteBox" class="hidden" style="margin-top:14px">
           <h4 style="font-size:13px;color:var(--mut)">Terima Undangan Pengguna</h4>
           <div class="row">
+            <label>Email (wajib untuk undangan via No. HP)<input id="inviteEmail" type="email" /></label>
             <label>Password (untuk akun baru)<input id="invitePassword" type="password" /></label>
             <button id="inviteAccept">Terima Undangan</button>
           </div>
@@ -2699,13 +2700,14 @@
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Undangan Pengguna</h3>
           <div class="row" style="margin-bottom:8px">
             <label>Email<input id="dimInvEmail" /></label>
+            <label>No. HP (WhatsApp)<input id="dimInvPhone" placeholder="08xxxxxxxxxx" /></label>
             <label>Peran<select id="dimInvRole"><option value="ADMIN">ADMIN</option><option value="OPERATOR">OPERATOR</option><option value="VIEWER">VIEWER</option></select></label>
             <label>Grup<select id="dimInvGroup"></select></label>
             <label>Cabang (pilih banyak)<select id="dimInvBranches" multiple size="2" style="min-width:150px"></select></label>
             <button id="dimInvSave">Kirim Undangan</button>
           </div>
           <p id="dimInvMsg" class="msg"></p>
-          <table><thead><tr><th>Email</th><th>Peran</th><th>Status</th><th>Kedaluwarsa</th><th></th></tr></thead><tbody id="dimInvBody"></tbody></table>
+          <table><thead><tr><th>Email</th><th>No. HP</th><th>Saluran</th><th>Peran</th><th>Status</th><th>Kedaluwarsa</th><th></th></tr></thead><tbody id="dimInvBody"></tbody></table>
 
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Persetujuan (Approval) Jurnal &amp; Transaksi</h3>
           <div class="row" style="margin-bottom:8px">
@@ -3047,7 +3049,7 @@
       if (inviteToken) $("inviteBox").classList.remove("hidden");
       $("inviteAccept").onclick = async () => {
         try {
-          const data = await api("/auth/accept-invitation", { method: "POST", body: JSON.stringify({ token: inviteToken, password: $("invitePassword").value }) });
+          const data = await api("/auth/accept-invitation", { method: "POST", body: JSON.stringify({ token: inviteToken, password: $("invitePassword").value, email: $("inviteEmail").value || undefined }) });
           state.token = data.token;
           state.companyId = data.company.id;
           localStorage.setItem("token", data.token);
@@ -9024,7 +9026,7 @@
         try {
           const r = await api(`/companies/${state.companyId}/user-invitations`);
           const rows = r.data || [];
-          $("dimInvBody").innerHTML = rows.map((x) => `<tr><td>${x.email}</td><td>${x.role}</td><td>${x.status}</td><td>${formatDate(x.expiresAt)}</td>
+          $("dimInvBody").innerHTML = rows.map((x) => `<tr><td>${x.email}</td><td>${x.phone || ""}</td><td>${x.channel || "EMAIL"}</td><td>${x.role}</td><td>${x.status}</td><td>${formatDate(x.expiresAt)}</td>
             <td>${x.status === "PENDING" ? `<button class="ghost" data-inv-revoke="${x.id}">Batalkan</button>` : ""}</td></tr>`).join("");
           $("dimInvBody").querySelectorAll("[data-inv-revoke]").forEach((b) => b.onclick = async () => {
             if (!confirm("Batalkan undangan ini?")) return;
@@ -9036,11 +9038,12 @@
       $("dimInvSave").onclick = async () => {
         try {
           const selectedBranches = [...$("dimInvBranches").selectedOptions].map((o) => o.value);
-          const body = { email: $("dimInvEmail").value, role: $("dimInvRole").value, groupId: $("dimInvGroup").value || null, branchIds: selectedBranches };
+          const body = { email: $("dimInvEmail").value, phone: $("dimInvPhone").value, role: $("dimInvRole").value, groupId: $("dimInvGroup").value || null, branchIds: selectedBranches };
           const r = await api(`/companies/${state.companyId}/user-invitations`, { method: "POST", body: JSON.stringify(body) });
-          $("dimInvEmail").value = ""; $("dimInvGroup").value = "";
+          $("dimInvEmail").value = ""; $("dimInvPhone").value = ""; $("dimInvGroup").value = "";
           [...$("dimInvBranches").options].forEach((o) => { o.selected = false; });
-          setMsg("dimInvMsg", `Undangan dikirim ke ${r.email} · tautan: ${r.inviteUrl || ""}`, "ok");
+          const target = r.phone ? `${r.email || "(email diisi saat terima)"} / ${r.phone}` : r.email;
+          setMsg("dimInvMsg", `Undangan dikirim ke ${target} · tautan: ${r.inviteUrl || ""}${r.whatsappUrl ? " · WA: " + r.whatsappUrl : ""}`, "ok");
           await loadUserInvitations();
         } catch (e) { setMsg("dimInvMsg", e.message, "err"); }
       };

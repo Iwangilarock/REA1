@@ -97,7 +97,7 @@ export class AccessController {
   async createUser(
     @Req() req: Request,
     @Param("companyId") companyId: string,
-    @Body() body: { email?: string; role?: string; groupId?: string | null; branchIds?: string[] },
+    @Body() body: { email?: string; phone?: string; role?: string; groupId?: string | null; branchIds?: string[] },
   ) {
     const { db, ctx } = await ctxOf(req);
     requireWrite(ctx);
@@ -139,7 +139,7 @@ export class AccessController {
   async createInvitation(
     @Req() req: Request,
     @Param("companyId") companyId: string,
-    @Body() body: { email?: string; role?: string; groupId?: string | null; branchIds?: string[] },
+    @Body() body: { email?: string; phone?: string; role?: string; groupId?: string | null; branchIds?: string[] },
   ) {
     const { db, ctx } = await ctxOf(req);
     requireWrite(ctx);

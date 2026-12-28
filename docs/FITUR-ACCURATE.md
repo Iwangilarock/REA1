@@ -870,3 +870,12 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - UI `public/index.html`: tombol "Perubahan Harga Beli" dan "CSV Perubahan Harga Beli" di panel laporan lanjutan.
   - Test `test/f137-purchase-price-history.test.ts` (1 test): tiga pembelian harga 100→120→90 menghasilkan selisih/persen benar, filter periode membawa harga sebelumnya dari sebelum periode, filter `itemId`, dan ekspor CSV.
   - Docs: `docs/source/riset-laporan.md` baris "Perubahan Harga Beli per Barang" menjadi ADA (F137); `docs/audit/runtime-routes.txt` ditambah 1 route.
+
+- **F138**: Undangan Pengguna via Nomor HP (WhatsApp):
+  - Migrasi `db/migrations/0095_f138_invitation_phone.sql`: `user_invitations.email` jadi nullable, kolom `phone TEXT NOT NULL DEFAULT ''`, indeks `(company_id, phone)`.
+  - `src/ledger/access.service.ts`: `normalizeInvitePhone` (08xx / 8xx → 62xx, hanya digit) + validasi `^62\d{8,13}$`; `createUserInvitation` menerima `email` dan/atau `phone` (tanpa keduanya 400 `email required`, HP tidak valid 400 `Invalid phone number`), cek duplikat pending per email atau per HP (409 `Invitation already pending`), undangan HP-only tidak butuh SMTP, respons menyertakan `phone`, `channel` (`WHATSAPP`/`EMAIL`), dan `whatsappUrl` (`https://wa.me/<phone>?text=<pesan+tautan>`); `listUserInvitations`/`revokeUserInvitation` memakai `INVITATION_COLS`.
+  - `src/ledger/access.controller.ts`: body `POST /companies/:companyId/user-invitations` menerima `phone`.
+  - `src/auth/auth.service.ts`: `acceptInvitation` menerima `email` di body; untuk undangan tanpa email, `email` wajib (400 `Email required`) dan valid (`Invalid email`), dipakai membuat akun/pengguna dan disimpan ke baris undangan saat diterima.
+  - UI `public/index.html`: kolom "No. HP (WhatsApp)" di form Undangan Pengguna, tabel menampilkan No. HP + Saluran, pesan menampilkan tautan WA, form Terima Undangan menambah input Email.
+  - Test `test/f138-invitation-phone.test.ts` (2 test): undangan HP-only tanpa SMTP → wa.me/62… → terima wajib email → login → status ACCEPTED; undangan dengan email tetap butuh SMTP walau HP diisi.
+  - Docs: `docs/source/riset-pengaturan.md` bagian 4 (Pengguna) + tabel ringkasan baris 4 diperbarui.

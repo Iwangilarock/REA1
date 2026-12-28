@@ -5,6 +5,7 @@ import { LedgerError, audit, seedDefaultBankAccounts, seedDefaultCoa } from "../
 import { seedDefaultAddons } from "../ledger/addons.js";
 import { seedDefaultFobTerms } from "../ledger/shipping.service.js";
 import { generateTotpSecret, otpauthUri, verifyTotp } from "./totp.js";
+import { isValidEmail } from "../mailer.js";
 
 const scrypt = promisify(scryptCb) as (
   password: string,
@@ -132,21 +133,22 @@ export async function login(
 
 export async function acceptInvitation(
   db: Queryable,
-  input: { token?: string; password?: string },
+  input: { token?: string; password?: string; email?: string },
 ): Promise<AuthResult> {
   const token = typeof input?.token === "string" ? input.token.trim() : "";
   if (!token) throw new LedgerError("token required", 400);
   const inv = await db.query<{
     id: string;
     company_id: string;
-    email: string;
+    email: string | null;
+    phone: string;
     role: Role;
     group_id: string | null;
     branch_ids: string[] | null;
     status: string;
     expires_at: string | Date;
   }>(
-    `SELECT id, company_id, email, role, group_id, branch_ids, status, expires_at
+    `SELECT id, company_id, email, phone, role, group_id, branch_ids, status, expires_at
        FROM user_invitations WHERE token_hash = $1`,
     [hashToken(token)],
   );
@@ -157,7 +159,16 @@ export async function acceptInvitation(
     throw new LedgerError("Invitation expired", 410);
   }
 
-  const u = await db.query<{ id: string }>(`SELECT id FROM users WHERE email = $1`, [row.email]);
+  // Invitations via phone have no email yet: the invitee supplies one when accepting.
+  let inviteEmail = (row.email ?? "").trim().toLowerCase();
+  if (!inviteEmail) {
+    const supplied = typeof input?.email === "string" ? input.email.trim().toLowerCase() : "";
+    if (!supplied) throw new LedgerError("Email required", 400);
+    if (!isValidEmail(supplied)) throw new LedgerError("Invalid email", 400);
+    inviteEmail = supplied;
+  }
+
+  const u = await db.query<{ id: string }>(`SELECT id FROM users WHERE email = $1`, [inviteEmail]);
   let userId: string;
   if (u.rows.length) {
     userId = u.rows[0].id;
@@ -167,7 +178,7 @@ export async function acceptInvitation(
     userId = randomUUID();
     await db.query(`INSERT INTO users (id, email, password_hash) VALUES ($1,$2,$3)`, [
       userId,
-      row.email,
+      inviteEmail,
       await hashPassword(password),
     ]);
   }
@@ -198,8 +209,8 @@ export async function acceptInvitation(
     ]);
   }
   await db.query(
-    `UPDATE user_invitations SET status = 'ACCEPTED', accepted_at = now() WHERE id = $1`,
-    [row.id],
+    `UPDATE user_invitations SET status = 'ACCEPTED', accepted_at = now(), email = $2 WHERE id = $1`,
+    [row.id, inviteEmail],
   );
   await audit(db, {
     companyId: row.company_id,
@@ -207,7 +218,7 @@ export async function acceptInvitation(
     action: "ACCEPT",
     entity: "user_invitation",
     entityId: row.id,
-    detail: { email: row.email, role: row.role },
+    detail: { email: inviteEmail, phone: row.phone ?? "", role: row.role },
   });
 
   const sessionToken = randomUUID().replace(/-/g, "") + randomUUID().replace(/-/g, "");
@@ -223,7 +234,7 @@ export async function acceptInvitation(
   );
   return {
     token: sessionToken,
-    user: { id: userId, email: row.email },
+    user: { id: userId, email: inviteEmail },
     company: { id: row.company_id, name: c.rows[0]?.name ?? "" },
     role: row.role,
   };
