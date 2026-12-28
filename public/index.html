@@ -2411,11 +2411,13 @@
           <h3 style="font-size:14px;color:var(--mut)">Kategori Master</h3>
           <div class="row" style="margin-bottom:8px">
             <label>Jenis<select id="catKind"><option value="CUSTOMER">Pelanggan</option><option value="SUPPLIER">Pemasok</option><option value="ITEM">Barang</option><option value="SALES">Penjualan</option></select></label>
+            <label>Induk (opsional)<select id="catParent"><option value="">— kategori utama —</option></select></label>
             <label>Nama<input id="catName" /></label>
+            <label style="display:inline-flex;align-items:center;gap:4px"><input id="catDefault" type="checkbox" /> Default</label>
             <button id="catSave">Tambah Kategori</button>
           </div>
           <p id="catMsg" class="msg"></p>
-          <table><thead><tr><th>Jenis</th><th>Nama</th><th>Status</th><th></th></tr></thead><tbody id="catBody"></tbody></table>
+          <table><thead><tr><th>Jenis</th><th>Nama</th><th>Induk</th><th>Default</th><th>Status</th><th></th></tr></thead><tbody id="catBody"></tbody></table>
 
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Kontak (Pelanggan / Pemasok)</h3>
           <div class="row" style="margin-bottom:8px">
@@ -7728,8 +7730,16 @@
       function renderMaster() {
         const legacy = state.accounts || [];
         const accs = masterState.accounts.length ? masterState.accounts : legacy;
+        const parentOpts = masterState.cats
+          .filter((c) => c.kind === $("catKind").value && !c.parentId)
+          .map((c) => `<option value="${c.id}">${c.name}</option>`)
+          .join("");
+        const curParent = $("catParent").value;
+        $("catParent").innerHTML = `<option value="">— kategori utama —</option>` + parentOpts;
+        if (curParent) $("catParent").value = curParent;
         $("catBody").innerHTML = masterState.cats.map((c) => `<tr>
-          <td>${KIND_LABEL[c.kind] || c.kind}</td><td>${c.name}</td><td>${c.isActive ? "Aktif" : "Nonaktif"}</td>
+          <td>${KIND_LABEL[c.kind] || c.kind}</td><td>${c.name}</td><td>${c.parentName || ""}</td>
+          <td>${c.isDefault ? "Ya" : ""}</td><td>${c.isActive ? "Aktif" : "Nonaktif"}</td>
           <td><button class="ghost catToggle" data-id="${c.id}">${c.isActive ? "Nonaktifkan" : "Aktifkan"}</button></td></tr>`).join("");
         $("catBody").querySelectorAll(".catToggle").forEach((b) => b.onclick = async () => {
           const c = masterState.cats.find((x) => x.id === b.dataset.id);
@@ -7808,10 +7818,13 @@
           } catch (e) { setMsg("acMsg", e.message, "err"); }
         });
       }
+      $("catKind").onchange = () => renderMaster();
       $("catSave").onclick = async () => {
         try {
-          await api("/categories", { method: "POST", body: JSON.stringify({ kind: $("catKind").value, name: $("catName").value }) });
-          setMsg("catMsg", "Kategori ditambahkan", "ok"); $("catName").value = "";
+          const body = { kind: $("catKind").value, name: $("catName").value, isDefault: $("catDefault").checked };
+          if ($("catParent").value) body.parentId = $("catParent").value;
+          await api("/categories", { method: "POST", body: JSON.stringify(body) });
+          setMsg("catMsg", "Kategori ditambahkan", "ok"); $("catName").value = ""; $("catDefault").checked = false; $("catParent").value = "";
           await loadMasterTab();
         } catch (e) { setMsg("catMsg", e.message, "err"); }
       };

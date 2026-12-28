@@ -3,6 +3,7 @@ import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal, reverseJournal } from "../ledger.js";
 import { readCsvRows, readXlsxRows } from "./xlsx.js";
 import { assertModuleEnabled, getModulePreferenceValues } from "./module-preferences.service.js";
+import { defaultCategoryId } from "./master-data.service.js";
 
 const SCALE = 10000n;
 
@@ -301,7 +302,10 @@ export async function createItem(
   const unit = body.unit?.trim() || String(pref.defaultUnit || "PCS");
   const costMethod = body.costMethod?.trim() || String(pref.costMethod || "AVG");
   if (costMethod !== "AVG" && costMethod !== "FIFO") throw new LedgerError("costMethod must be AVG or FIFO", 400);
-  const categoryId = await resolveItemCategory(db, ctx.companyId, body.categoryId);
+  const categoryId =
+    body.categoryId === undefined || body.categoryId === null || body.categoryId === ""
+      ? await defaultCategoryId(db, ctx.companyId, "ITEM")
+      : await resolveItemCategory(db, ctx.companyId, body.categoryId);
   const brand = typeof body.brand === "string" ? body.brand : String(pref.defaultBrand ?? "");
   const trackSerial = body.trackSerial === true;
   const trackBatch = body.trackBatch === true;

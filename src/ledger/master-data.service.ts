@@ -28,8 +28,16 @@ interface CategoryRow {
   kind: string;
   name: string;
   is_active: boolean;
+  parent_id: string | null;
+  parent_name: string | null;
+  is_default: boolean;
   created_at: string | Date;
 }
+
+const CATEGORY_SELECT = `SELECT mc.id, mc.company_id, mc.kind, mc.name, mc.is_active,
+            mc.parent_id, p.name AS parent_name, mc.is_default, mc.created_at
+       FROM master_categories mc
+       LEFT JOIN master_categories p ON p.id = mc.parent_id`;
 
 function categoryJson(r: CategoryRow) {
   return {
@@ -38,33 +46,66 @@ function categoryJson(r: CategoryRow) {
     kind: r.kind,
     name: r.name,
     isActive: Boolean(r.is_active),
+    parentId: r.parent_id ?? null,
+    parentName: r.parent_name ?? null,
+    isDefault: Boolean(r.is_default),
+    isSubCategory: Boolean(r.parent_id),
     createdAt: r.created_at,
   };
 }
 
 async function getCategoryRow(db: Queryable, companyId: string, id: string): Promise<CategoryRow> {
   const r = await db.query<CategoryRow>(
-    `SELECT id, company_id, kind, name, is_active, created_at
-       FROM master_categories WHERE id = $1 AND company_id = $2`,
+    `${CATEGORY_SELECT} WHERE mc.id = $1 AND mc.company_id = $2`,
     [id, companyId],
   );
   if (!r.rows.length) throw new LedgerError("Category not found", 404);
   return r.rows[0];
 }
 
+async function resolveCategoryParent(
+  db: Queryable,
+  companyId: string,
+  kind: string,
+  parentId: string | null | undefined,
+  selfId?: string,
+): Promise<string | null> {
+  if (parentId === undefined || parentId === null || parentId === "") return null;
+  if (typeof parentId !== "string" || (selfId && parentId === selfId)) {
+    throw new LedgerError("Invalid parent category", 400);
+  }
+  const r = await db.query<{ kind: string; parent_id: string | null }>(
+    `SELECT kind, parent_id FROM master_categories WHERE id = $1 AND company_id = $2`,
+    [parentId, companyId],
+  );
+  const p = r.rows[0];
+  if (!p || p.kind !== kind) throw new LedgerError("Invalid parent category", 400);
+  if (p.parent_id) throw new LedgerError("Sub category cannot have sub category", 400);
+  return parentId;
+}
+
+export async function defaultCategoryId(db: Queryable, companyId: string, kind: string): Promise<string | null> {
+  const r = await db.query<{ id: string }>(
+    `SELECT id FROM master_categories
+      WHERE company_id = $1 AND kind = $2 AND is_default = true AND is_active = true
+      LIMIT 1`,
+    [companyId, kind],
+  );
+  return r.rows[0]?.id ?? null;
+}
+
 export async function listCategories(db: Queryable, companyId: string, kind?: string) {
   const params: unknown[] = [companyId];
-  const where = ["company_id = $1"];
+  const where = ["mc.company_id = $1"];
   if (kind !== undefined && kind !== "") {
     if (!CATEGORY_KINDS.includes(kind)) throw new LedgerError("Invalid category kind", 400);
     params.push(kind);
-    where.push(`kind = $${params.length}`);
+    where.push(`mc.kind = $${params.length}`);
   }
   const r = await db.query<CategoryRow>(
-    `SELECT id, company_id, kind, name, is_active, created_at
-       FROM master_categories
+    `${CATEGORY_SELECT}
       WHERE ${where.join(" AND ")}
-      ORDER BY kind, name`,
+      ORDER BY mc.kind, mc.name`,
     params,
   );
   return { data: r.rows.map(categoryJson) };
@@ -73,7 +114,7 @@ export async function listCategories(db: Queryable, companyId: string, kind?: st
 export async function createCategory(
   db: Queryable,
   ctx: { companyId: string; userId: string },
-  body: { kind?: string; name?: string },
+  body: { kind?: string; name?: string; parentId?: string | null; isDefault?: boolean },
 ) {
   const kind = body?.kind;
   if (typeof kind !== "string" || !CATEGORY_KINDS.includes(kind)) {
@@ -81,16 +122,26 @@ export async function createCategory(
   }
   const name = typeof body?.name === "string" ? body.name.trim() : "";
   if (!name) throw new LedgerError("name required", 400);
+  const parentId = await resolveCategoryParent(db, ctx.companyId, kind, body?.parentId);
+  const isDefault = body?.isDefault === true;
+  if (isDefault && parentId) throw new LedgerError("Sub category cannot be default", 400);
   const dup = await db.query(
     `SELECT 1 FROM master_categories WHERE company_id = $1 AND kind = $2 AND name = $3`,
     [ctx.companyId, kind, name],
   );
   if (dup.rows.length) throw new LedgerError("Category already exists", 409);
+  if (isDefault) {
+    await db.query(
+      `UPDATE master_categories SET is_default = false
+        WHERE company_id = $1 AND kind = $2 AND is_default = true`,
+      [ctx.companyId, kind],
+    );
+  }
   const id = randomUUID();
   await db.query(
-    `INSERT INTO master_categories (id, company_id, kind, name, is_active)
-     VALUES ($1,$2,$3,$4,true)`,
-    [id, ctx.companyId, kind, name],
+    `INSERT INTO master_categories (id, company_id, kind, name, is_active, parent_id, is_default)
+     VALUES ($1,$2,$3,$4,true,$5,$6)`,
+    [id, ctx.companyId, kind, name, parentId, isDefault],
   );
   await audit(db, {
     companyId: ctx.companyId,
@@ -98,7 +149,7 @@ export async function createCategory(
     action: "CREATE",
     entity: "master_category",
     entityId: id,
-    detail: { kind, name },
+    detail: { kind, name, parentId, isDefault },
   });
   return categoryJson(await getCategoryRow(db, ctx.companyId, id));
 }
@@ -107,7 +158,7 @@ export async function updateCategory(
   db: Queryable,
   ctx: { companyId: string; userId: string },
   id: string,
-  body: { name?: string; isActive?: boolean },
+  body: { name?: string; isActive?: boolean; parentId?: string | null; isDefault?: boolean },
 ) {
   const cur = await getCategoryRow(db, ctx.companyId, id);
   let name = cur.name;
@@ -123,9 +174,30 @@ export async function updateCategory(
     }
   }
   const isActive = body?.isActive === undefined ? cur.is_active : Boolean(body.isActive);
+  let parentId = cur.parent_id ?? null;
+  if (body?.parentId !== undefined) {
+    parentId = await resolveCategoryParent(db, ctx.companyId, cur.kind, body.parentId, id);
+    if (parentId !== null) {
+      const children = await db.query(
+        `SELECT 1 FROM master_categories WHERE company_id = $1 AND parent_id = $2 LIMIT 1`,
+        [ctx.companyId, id],
+      );
+      if (children.rows.length) throw new LedgerError("Category has sub categories", 400);
+    }
+  }
+  const isDefault = body?.isDefault === undefined ? Boolean(cur.is_default) : Boolean(body.isDefault);
+  if (isDefault && parentId) throw new LedgerError("Sub category cannot be default", 400);
+  if (isDefault && !cur.is_default) {
+    await db.query(
+      `UPDATE master_categories SET is_default = false
+        WHERE company_id = $1 AND kind = $2 AND is_default = true AND id <> $3`,
+      [ctx.companyId, cur.kind, id],
+    );
+  }
   await db.query(
-    `UPDATE master_categories SET name = $1, is_active = $2 WHERE id = $3 AND company_id = $4`,
-    [name, isActive, id, ctx.companyId],
+    `UPDATE master_categories SET name = $1, is_active = $2, parent_id = $3, is_default = $4
+      WHERE id = $5 AND company_id = $6`,
+    [name, isActive, parentId, isDefault, id, ctx.companyId],
   );
   await audit(db, {
     companyId: ctx.companyId,
@@ -133,7 +205,7 @@ export async function updateCategory(
     action: "UPDATE",
     entity: "master_category",
     entityId: id,
-    detail: { name, isActive },
+    detail: { name, isActive, parentId, isDefault },
   });
   return categoryJson(await getCategoryRow(db, ctx.companyId, id));
 }
@@ -276,7 +348,11 @@ export async function createContact(
   if (!code) throw new LedgerError("code required", 400);
   const name = typeof body?.name === "string" ? body.name.trim() : "";
   if (!name) throw new LedgerError("name required", 400);
-  const categoryId = await resolveContactCategory(db, ctx.companyId, body?.categoryId);
+  const contactKind = type === "SUPPLIER" ? "SUPPLIER" : "CUSTOMER";
+  const categoryId =
+    body?.categoryId === undefined || body?.categoryId === null || body?.categoryId === ""
+      ? await defaultCategoryId(db, ctx.companyId, contactKind)
+      : await resolveContactCategory(db, ctx.companyId, body?.categoryId);
   const creditLimit = parseCreditLimit(body?.creditLimit) ?? "0.0000";
   const dup = await db.query(`SELECT 1 FROM contacts WHERE company_id = $1 AND code = $2`, [
     ctx.companyId,

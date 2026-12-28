@@ -40,7 +40,10 @@ export class MasterDataController {
   }
 
   @Post("categories")
-  async createCategory(@Req() req: Request, @Body() body: { kind?: string; name?: string }) {
+  async createCategory(
+    @Req() req: Request,
+    @Body() body: { kind?: string; name?: string; parentId?: string | null; isDefault?: boolean },
+  ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "masters");
     requireWrite(ctx);
@@ -51,7 +54,7 @@ export class MasterDataController {
   async updateCategory(
     @Req() req: Request,
     @Param("id") id: string,
-    @Body() body: { name?: string; isActive?: boolean },
+    @Body() body: { name?: string; isActive?: boolean; parentId?: string | null; isDefault?: boolean },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "masters");

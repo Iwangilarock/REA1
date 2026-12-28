@@ -524,7 +524,7 @@ Legenda status (dicek ke kode `src/ledger`, `src/auth`, `db/migrations`, `docs/F
 **Proses.** Penjualan → Kategori Pelanggan → isi nama → (bila sub) pilih induk → Simpan.
 **Output/jurnal.** Tidak ada jurnal; kategori jadi atribut pelanggan dan filter laporan penjualan/dashboard.
 **Aturan penting.** Hierarki dua tingkat (induk → sub, mis. Jabodetabek → Tangerang); hanya satu kategori default.
-**Status.** **BELUM** — tidak ada tabel kategori pelanggan dan `customers` belum punya `category_id` (cek kode).
+**Status.** **ADA (F111)** — `master_categories` kind `CUSTOMER` + `contacts.category_id` (`0017_master_accruals.sql`); hierarki dua tingkat lewat `master_categories.parent_id` (F111, maks 1 tingkat sub), flag default `master_categories.is_default` (unik per perusahaan+jenis, aktif otomatis saat buat kontak tanpa `categoryId`). UI tab Master & Akrual punya pilihan Induk + centang Default.
 
 ### 18.2 Kategori Penjualan
 **Tujuan.** Tingkatan harga/diskon per kelompok pelanggan/produk (Grosir, Retail, Member, Distributor, Pelanggan Baru).
@@ -540,7 +540,7 @@ Legenda status (dicek ke kode `src/ledger`, `src/auth`, `db/migrations`, `docs/F
 **Proses.** Persediaan → Kategori Barang → isi nama → (bila sub) pilih induk → cek tab Akun → Simpan.
 **Output/jurnal.** Tidak ada jurnal; kategori menentukan akun default barang dan filter laporan persediaan/penjualan.
 **Aturan penting.** Hierarki bertingkat; akun kategori diturunkan dari preferensi akun Barang bila tab Akun tidak diubah.
-**Status.** **BELUM** — `items` (code, name, unit, selling_price, cost_method, is_active) tidak punya `category_id`; tidak ada tabel kategori.
+**Status.** **ADA (F111)** — `master_categories` kind `ITEM` + `items.category_id` (`0017_master_accruals.sql`, dipakai `createItem`/`listItems`); hierarki dua tingkat + default berlaku sama dengan Kategori Pelanggan; default ITEM otomatis dipakai saat buat barang tanpa `categoryId`. Tab Akun per kategori belum ada.
 
 ---
 
@@ -557,7 +557,7 @@ Legenda status (dicek ke kode `src/ledger`, `src/auth`, `db/migrations`, `docs/F
 
 ## 20. Kategori Pemasok (catatan)
 
-Dump `vendor-kat.txt` adalah halaman "Page Not Found", jadi tidak ada uraian fitur dari sumber. Dari menu-tree: `accurate__vendor__vendor-category` — Kategori Pemasok (master data), kemungkinan analog dengan Kategori Pelanggan (hierarki + default). **BELUM** di kode — tidak ada tabel kategori pemasok; `vendors`/`suppliers` belum punya `category_id` (cek kode).
+Dump `vendor-kat.txt` adalah halaman "Page Not Found", jadi tidak ada uraian fitur dari sumber. Dari menu-tree: `accurate__vendor__vendor-category` — Kategori Pemasok (master data), kemungkinan analog dengan Kategori Pelanggan (hierarki + default). **ADA (F111)** — `master_categories` kind `SUPPLIER` + `contacts.category_id`; hierarki dua tingkat dan default berlaku sama dengan Kategori Pelanggan, default SUPPLIER dipakai otomatis untuk kontak bertipe `SUPPLIER` tanpa `categoryId`.
 
 ---
 
@@ -593,11 +593,11 @@ Dump `vendor-kat.txt` adalah halaman "Page Not Found", jadi tidak ada uraian fit
 | 15 | Transaksi Berulang (per periode + massal) | ADA | `recurring_transactions` + `recurring_runs` (`0019_recurring_numbering.sql`); 7 route; test `test/recurring-numbering.test.ts` | — |
 | 16 | Proses Akhir Bulan | ADA | `GET month-end/preview`, `POST month-end/process`, `src/ledger/month-end.service.ts` (`previewMonthEnd`, `processMonthEnd`) | — |
 | 17 | Pencatatan Beban (akrual) | ADA | `expense_accruals` (`0017_master_accruals.sql`), `accrual_schedules` (`accrual-schedule.service.ts`); 5 route `accruals`, 4 route `accrual-schedules` | — |
-| 18 | Kategori Pelanggan | ADA | `master_categories` kind `CUSTOMER` + `contacts.category_id` (`0017_master_accruals.sql`) | — |
+| 18 | Kategori Pelanggan | ADA | `master_categories` kind `CUSTOMER` + `contacts.category_id` (`0017_master_accruals.sql`), `parent_id` + `is_default` (`0087_f111_category_hierarchy.sql`) | F111 |
 | 18 | Kategori Penjualan | ADA | `sales_categories` (`0043_f37_sales_remaining.sql`), `sales_invoices.sales_category_id`, `price_adjustments` (`0071_f70_price_adjustments.sql`) | — |
-| 18 | Kategori Barang | ADA | `master_categories` kind `ITEM` + `items.category_id` (`0017_master_accruals.sql`) | — |
+| 18 | Kategori Barang | ADA | `master_categories` kind `ITEM` + `items.category_id` (`0017_master_accruals.sql`), `parent_id` + `is_default` (`0087_f111_category_hierarchy.sql`) | F111 |
 | 19 | Merek Barang | ADA | `brands` (`0041_f35_units_brands_prefs.sql`), `items.brand`, 4 route `brands`/`units` | — |
-| 20 | Kategori Pemasok | ADA | `master_categories` kind `SUPPLIER` + `contacts.category_id` (`0017_master_accruals.sql`) | sumber dump 404; status dari struktur kode |
+| 20 | Kategori Pemasok | ADA | `master_categories` kind `SUPPLIER` + `contacts.category_id` (`0017_master_accruals.sql`), `parent_id` + `is_default` (`0087_f111_category_hierarchy.sql`) | sumber dump 404; status dari struktur kode; F111 |
 | 21 | Metode pengiriman pada faktur | ADA | `shipping_methods` + `sales_invoices.shipping_method_id` (`0081_f93_invoice_shipping_method.sql`) | hanya metode aktif satu perusahaan yang dapat dipilih |
 
 ### Hitungan
