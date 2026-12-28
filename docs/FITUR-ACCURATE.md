@@ -581,3 +581,8 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - Variabel aman menjadi kosong bila tanggal belum diisi dan dapat dipakai pada elemen teks, QR, atau barcode seperti variabel profil pajak lainnya.
   - Test `test/f100-tax-profile-registration-date-print.test.ts` memverifikasi tanggal tampil pada cetakan faktur.
 
+- **F101**: Status kelengkapan profil pajak pada desain cetakan:
+  - `print-template.service.ts` menyediakan variabel `{{tax_profile_complete}}` dengan nilai `LENGKAP` atau `BELUM LENGKAP`, dihitung dari pemeriksaan profil pajak terbaru (`npwp`, serta field PKP bila `isPkp` aktif).
+  - Variabel dapat dipakai pada elemen teks, QR, dan barcode di semua placement desain cetakan.
+  - Test `test/f101-tax-profile-complete-print.test.ts` memverifikasi status berubah dari belum lengkap menjadi lengkap setelah profil diperbarui.
+

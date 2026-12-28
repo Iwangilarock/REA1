@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { toSVG as bwipToSVG } from "bwip-js";
 import type { Queryable } from "../db.js";
 import { audit, LedgerError } from "../ledger.js";
-import { getSettings } from "./settings.service.js";
+import { getSettings, getTaxProfileCompleteness } from "./settings.service.js";
 import { getDelivery, getSalesInvoice, getSalesOrder } from "./sales.service.js";
 import { getPurchaseInvoice, getPurchaseOrder } from "./purchasing.service.js";
 
@@ -658,6 +658,7 @@ export async function renderDocument(
   const decimalFormat = checkDecimalFormat(settings.decimalFormat);
   const dateFormat = settings.dateFormat ?? "YYYY-MM-DD";
   const docDate = displayDate(doc.date, dateFormat);
+  const completeness = await getTaxProfileCompleteness(db, companyId);
   const vars: Record<string, string> = {
     company_name: settings.companyName ?? "",
     company_address: settings.address ?? "",
@@ -670,6 +671,7 @@ export async function renderDocument(
     tax_nitku: settings.nitku ?? "",
     tax_address: settings.taxAddress ?? "",
     tax_address_source: settings.taxAddressSource ?? "INVOICE",
+    tax_profile_complete: completeness.complete ? "LENGKAP" : "BELUM LENGKAP",
     include_tax_invoice_number: settings.includeTaxInvoiceNumber ? "true" : "false",
     include_purchase_order_number: settings.includePurchaseOrderNumber ? "true" : "false",
     doc_type: docType,
