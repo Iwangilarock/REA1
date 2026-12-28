@@ -599,3 +599,7 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - Dashboard jurnal terbaru, agenda jatuh tempo, quotation, log aktivitas, dan buku besar memakai helper `formatDate`, sehingga mengikuti `dateFormat` perusahaan.
   - Test `test/f104-ui-date-format-coverage.test.ts` memverifikasi seluruh renderer utama tersebut tidak lagi menampilkan tanggal mentah.
 
+- **F105**: Penegakan toggle fitur bisnis:
+  - `assertModuleEnabled(db, companyId, module)` di `module-preferences.service.ts` membaca toggle `salesEnabled`/`purchaseEnabled`/`inventoryEnabled`/`payrollEnabled`/`taxEnabled` dari Preferensi Umum dan menolak transaksi dengan HTTP 403 `Module <module> is disabled` bila fitur dinonaktifkan.
+  - Penegakan berlaku pada pembuatan dokumen Penjualan (pesanan, pengiriman, faktur, penerimaan pembayaran), Pembelian (pesanan, penerimaan barang, faktur, pembayaran), Persediaan (penyesuaian, transfer, stok opname), Gaji (karyawan, komponen gaji, penggajian), dan Pajak (master pajak, seri faktur pajak, faktur pajak).
+  - Test `test/f105-feature-toggle-enforcement.test.ts` memverifikasi penolakan 403 untuk tiap modul dan penerimaan kembali setelah toggle diaktifkan.

@@ -387,3 +387,15 @@ export async function getModulePreferenceValues(
 ): Promise<Record<string, string | number | boolean>> {
   return (await buildView(db, companyId, module)).values;
 }
+
+export type FeatureModule = "sales" | "purchase" | "inventory" | "payroll" | "tax";
+
+/** Tolak transaksi modul bila toggle fitur di Preferensi Umum dimatikan. */
+export async function assertModuleEnabled(
+  db: Queryable,
+  companyId: string,
+  module: FeatureModule,
+): Promise<void> {
+  const enabled = await getModulePreferenceValue(db, companyId, "general", `${module}Enabled`);
+  if (!enabled) throw new LedgerError(`Module ${module} is disabled`, 403);
+}

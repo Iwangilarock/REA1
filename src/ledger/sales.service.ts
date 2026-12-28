@@ -17,7 +17,7 @@ import { resolveDueDate } from "./terms.js";
 import { resolveContact } from "./master-data.service.js";
 import { normalizeFob, resolveDeliveryTerm, resolveShippingMethod } from "./shipping.service.js";
 import { resolveSalesperson } from "./sales-advanced.service.js";
-import { getModulePreferenceValues } from "./module-preferences.service.js";
+import { assertModuleEnabled, getModulePreferenceValues } from "./module-preferences.service.js";
 import { resolveTaxAccount } from "./tax.service.js";
 import { applyPriceAdjustments } from "./price-adjustment.service.js";
 import { attachLineAttributes, saveLineAttributes } from "./custom-attribute.service.js";
@@ -183,6 +183,8 @@ export async function createSalesOrder(
     discountAmount?: string | number; salespersonId?: string;
   },
 ) {
+  await assertModuleEnabled(db, ctx.companyId, "sales");
+
   const contact = body?.contactId
     ? await resolveContact(db, ctx.companyId, body.contactId, "CUSTOMER")
     : null;
@@ -419,6 +421,8 @@ export async function createDelivery(
     }[];
   },
 ) {
+  await assertModuleEnabled(db, ctx.companyId, "sales");
+
   if (!body?.soId || !body?.date) throw new LedgerError("soId and date required", 400);
   if (!Array.isArray(body.lines) || body.lines.length === 0) throw new LedgerError("lines required", 400);
   const so = await getSoRow(db, ctx.companyId, body.soId);
@@ -768,6 +772,8 @@ export async function createSalesInvoice(
     lines: SalesLineInput[];
   },
 ) {
+  await assertModuleEnabled(db, ctx.companyId, "sales");
+
   const contact = body?.contactId
     ? await resolveContact(db, ctx.companyId, body.contactId, "CUSTOMER")
     : null;
@@ -1150,6 +1156,8 @@ export async function createSalesReceipt(
     withholdingAmount?: string | number; withholdingNumber?: string;
   },
 ) {
+  await assertModuleEnabled(db, ctx.companyId, "sales");
+
   if (!body?.invoiceId || !body?.bankAccountId || !body?.date) {
     throw new LedgerError("invoiceId, bankAccountId and date required", 400);
   }

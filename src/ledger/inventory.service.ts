@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal, reverseJournal } from "../ledger.js";
 import { readCsvRows, readXlsxRows } from "./xlsx.js";
-import { getModulePreferenceValues } from "./module-preferences.service.js";
+import { assertModuleEnabled, getModulePreferenceValues } from "./module-preferences.service.js";
 
 const SCALE = 10000n;
 
@@ -496,6 +496,8 @@ export async function createItemAdjustment(
     memo?: string;
   },
 ) {
+  await assertModuleEnabled(db, ctx.companyId, "inventory");
+
   if (!body?.itemId || !body?.warehouseId || !body?.date) {
     throw new LedgerError("itemId, warehouseId and date required", 400);
   }
@@ -912,6 +914,8 @@ export async function createItemTransfer(
     batchNo?: string;
   },
 ) {
+  await assertModuleEnabled(db, ctx.companyId, "inventory");
+
   if (!body?.date || !body?.itemId || !body?.fromWarehouseId || !body?.toWarehouseId) {
     throw new LedgerError("date, itemId, fromWarehouseId and toWarehouseId required", 400);
   }
@@ -1093,6 +1097,8 @@ export async function createStockOpname(
   ctx: { companyId: string; userId: string },
   body: { date?: string; warehouseId?: string; memo?: string; itemIds?: string[] },
 ) {
+  await assertModuleEnabled(db, ctx.companyId, "inventory");
+
   if (!body?.date || !body?.warehouseId) throw new LedgerError("date and warehouseId required", 400);
   const warehouse = await getWarehouseRow(db, ctx.companyId, body.warehouseId);
   let itemIds: string[] = [];

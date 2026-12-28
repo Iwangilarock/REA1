@@ -13,7 +13,7 @@ import {
 } from "./inventory.service.js";
 import { resolveDueDate } from "./terms.js";
 import { resolveContact } from "./master-data.service.js";
-import { getModulePreferenceValues } from "./module-preferences.service.js";
+import { assertModuleEnabled, getModulePreferenceValues } from "./module-preferences.service.js";
 import { resolveTaxAccount } from "./tax.service.js";
 import { attachLineAttributes, saveLineAttributes } from "./custom-attribute.service.js";
 
@@ -157,6 +157,8 @@ export async function createPurchaseOrder(
   ctx: { companyId: string; userId: string },
   body: { date: string; supplierName?: string; contactId?: string; memo?: string; lines: PurchaseLineInput[] },
 ) {
+  await assertModuleEnabled(db, ctx.companyId, "purchase");
+
   const contact = body?.contactId
     ? await resolveContact(db, ctx.companyId, body.contactId, "SUPPLIER")
     : null;
@@ -367,6 +369,8 @@ export async function createGoodsReceipt(
     }[];
   },
 ) {
+  await assertModuleEnabled(db, ctx.companyId, "purchase");
+
   if (!body?.poId || !body?.date) throw new LedgerError("poId and date required", 400);
   if (!Array.isArray(body.lines) || body.lines.length === 0) throw new LedgerError("lines required", 400);
   const po = await getPoRow(db, ctx.companyId, body.poId);
@@ -650,6 +654,8 @@ export async function createPurchaseInvoice(
     lines: PurchaseLineInput[];
   },
 ) {
+  await assertModuleEnabled(db, ctx.companyId, "purchase");
+
   const contact = body?.contactId
     ? await resolveContact(db, ctx.companyId, body.contactId, "SUPPLIER")
     : null;
@@ -923,6 +929,8 @@ export async function createPurchasePayment(
   ctx: { companyId: string; userId: string },
   body: { invoiceId: string; bankAccountId: string; date: string; amount: string | number; memo?: string },
 ) {
+  await assertModuleEnabled(db, ctx.companyId, "purchase");
+
   if (!body?.invoiceId || !body?.bankAccountId || !body?.date) {
     throw new LedgerError("invoiceId, bankAccountId and date required", 400);
   }

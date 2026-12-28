@@ -3,7 +3,7 @@ import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal, reverseJournal } from "../ledger.js";
 import { pph21Annual, pph21Ter, PTKP_STATUSES, terCategory, terRate } from "./pph21.js";
 import { isValidDateStr } from "./terms.js";
-import { getModulePreferenceValues } from "./module-preferences.service.js";
+import { assertModuleEnabled, getModulePreferenceValues } from "./module-preferences.service.js";
 
 function validatePtkp(status: string): void {
   if (!PTKP_STATUSES.includes(status)) throw new LedgerError("Invalid PTKP status", 400);
@@ -161,6 +161,8 @@ export async function createEmployee(
     bankName?: string; bankAccountNumber?: string; bankAccountName?: string;
   },
 ) {
+  await assertModuleEnabled(db, ctx.companyId, "payroll");
+
   if (!body?.name) throw new LedgerError("name required", 400);
   const ptkpStatus = body.ptkpStatus ?? "TK/0";
   validatePtkp(ptkpStatus);
@@ -304,6 +306,8 @@ export async function createSalaryComponent(
     isTaxable?: boolean; isActive?: boolean;
   },
 ) {
+  await assertModuleEnabled(db, ctx.companyId, "payroll");
+
   const code = (body?.code ?? "").trim().toUpperCase();
   if (!code) throw new LedgerError("code required", 400);
   const name = (body?.name ?? "").trim();
@@ -430,6 +434,8 @@ export async function createPayroll(
     components?: { componentId?: string; amount?: string | number }[];
   },
 ) {
+  await assertModuleEnabled(db, ctx.companyId, "payroll");
+
   if (!body?.employeeId || !body?.date || !body?.period) {
     throw new LedgerError("employeeId, date and period required", 400);
   }

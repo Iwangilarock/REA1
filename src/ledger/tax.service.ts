@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal } from "../ledger.js";
 import { isValidEmail, MailerError, sendMail } from "../mailer.js";
-import { getModulePreferenceValue, getModulePreferenceValues } from "./module-preferences.service.js";
+import { assertModuleEnabled, getModulePreferenceValue, getModulePreferenceValues } from "./module-preferences.service.js";
 
 const KINDS = ["PPN_OUT", "PPN_IN", "PPH21", "PPH23", "PPH_FINAL", "PPH_15", "PPH_22", "PPH_24", "PPH_4_2"] as const;
 type TaxKind = (typeof KINDS)[number];
@@ -155,6 +155,8 @@ export async function createTax(
     purchaseAccountId?: string | null;
   },
 ) {
+  await assertModuleEnabled(db, ctx.companyId, "tax");
+
   await ensureSeeded(db, ctx.companyId);
   if (!body?.code || !body?.name || !body?.kind) throw new LedgerError("code, name and kind required", 400);
   if (!KINDS.includes(body.kind as TaxKind)) throw new LedgerError("Invalid tax kind", 400);
@@ -269,6 +271,8 @@ export async function createSerial(
   ctx: { companyId: string; userId: string },
   body: { prefix?: string; year?: number; startNo?: number; endNo?: number },
 ) {
+  await assertModuleEnabled(db, ctx.companyId, "tax");
+
   if (!body?.prefix) throw new LedgerError("prefix required", 400);
   const year = Number(body.year);
   const startNo = Number(body.startNo);
@@ -324,6 +328,8 @@ export async function createTaxInvoice(
     creditable?: boolean;
   },
 ) {
+  await assertModuleEnabled(db, ctx.companyId, "tax");
+
   if (!body?.date || !body?.direction || !body?.partnerName) {
     throw new LedgerError("date, direction and partnerName required", 400);
   }
