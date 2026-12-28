@@ -5332,3 +5332,229 @@ export async function salesCheckinsReport(
     },
   };
 }
+
+// F160: Laporan Daftar / Rincian Pengiriman Pesanan & Status Pengiriman Pesanan
+export async function deliveryOrdersReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  customerRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const customer = customerRaw && customerRaw.trim() !== "" ? customerRaw.trim() : undefined;
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["d.company_id = $1"];
+  if (from) { params.push(from); cond.push(`d.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`d.date <= $${params.length}`); }
+  if (customer) { params.push(customer); cond.push(`so.customer_name ILIKE '%' || $${params.length} || '%'`); }
+  const r = await db.query<{
+    id: string; number: string; date: string | Date; so_number: string | null; customer_name: string | null;
+    delivery_term_name: string | null; status: string; memo: string; total: string;
+    line_count: string; qty_total: string;
+  }>(
+    `SELECT d.id, d.number, d.date, so.number AS so_number, so.customer_name,
+            dt.name AS delivery_term_name, d.status, d.memo, d.total,
+            (SELECT COUNT(*) FROM delivery_lines dl WHERE dl.delivery_id = d.id AND dl.company_id = d.company_id) AS line_count,
+            (SELECT COALESCE(SUM(dl.qty),0) FROM delivery_lines dl WHERE dl.delivery_id = d.id AND dl.company_id = d.company_id) AS qty_total
+       FROM deliveries d
+       LEFT JOIN sales_orders so ON so.id = d.so_id AND so.company_id = d.company_id
+       LEFT JOIN delivery_terms dt ON dt.id = so.delivery_term_id AND dt.company_id = so.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY d.date, d.number`,
+    params,
+  );
+  let tQty = 0n, tTotal = 0n, tLines = 0, tPosted = 0, tVoid = 0;
+  const rows = r.rows.map((x) => {
+    const qty = dec(x.qty_total);
+    const total = dec(x.total);
+    tQty += qty; tTotal += total; tLines += Number(x.line_count);
+    if (x.status === "VOID") tVoid += 1; else tPosted += 1;
+    const d = docDate(x.date);
+    return {
+      id: x.id,
+      number: x.number,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      soNumber: x.so_number ?? "",
+      customer: x.customer_name ?? "",
+      deliveryTerm: x.delivery_term_name ?? "",
+      status: x.status,
+      lineCount: Number(x.line_count),
+      qty: fmt(qty),
+      total: fmt(total),
+      memo: x.memo,
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    customer: customer ?? null,
+    dateFormat,
+    rows,
+    totals: {
+      deliveries: rows.length,
+      posted: tPosted,
+      void: tVoid,
+      lines: tLines,
+      qty: fmt(tQty),
+      total: fmt(tTotal),
+    },
+  };
+}
+
+export async function deliveryOrdersDetailReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  customerRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const customer = customerRaw && customerRaw.trim() !== "" ? customerRaw.trim() : undefined;
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["d.company_id = $1"];
+  if (from) { params.push(from); cond.push(`d.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`d.date <= $${params.length}`); }
+  if (customer) { params.push(customer); cond.push(`so.customer_name ILIKE '%' || $${params.length} || '%'`); }
+  const r = await db.query<{
+    delivery_id: string; number: string; date: string | Date; so_number: string | null; customer_name: string | null;
+    status: string; line_id: string; item_code: string | null; item_name: string | null;
+    description: string; qty: string; unit_price: string; amount: string;
+  }>(
+    `SELECT d.id AS delivery_id, d.number, d.date, so.number AS so_number, so.customer_name, d.status,
+            dl.id AS line_id, i.code AS item_code, i.name AS item_name,
+            dl.description, dl.qty, dl.unit_price, dl.amount
+       FROM deliveries d
+       JOIN delivery_lines dl ON dl.delivery_id = d.id AND dl.company_id = d.company_id
+       LEFT JOIN sales_orders so ON so.id = d.so_id AND so.company_id = d.company_id
+       LEFT JOIN sales_order_lines sol ON sol.id = dl.so_line_id AND sol.company_id = d.company_id
+       LEFT JOIN items i ON i.id = sol.item_id AND i.company_id = d.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY d.date, d.number, dl.id`,
+    params,
+  );
+  let tQty = 0n, tAmount = 0n;
+  const rows = r.rows.map((x) => {
+    const qty = dec(x.qty);
+    const amount = dec(x.amount);
+    tQty += qty; tAmount += amount;
+    const d = docDate(x.date);
+    return {
+      deliveryId: x.delivery_id,
+      number: x.number,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      soNumber: x.so_number ?? "",
+      customer: x.customer_name ?? "",
+      status: x.status,
+      lineId: x.line_id,
+      itemCode: x.item_code ?? "",
+      itemName: x.item_name ?? x.description,
+      description: x.description,
+      qty: fmt(qty),
+      unitPrice: fmt(dec(x.unit_price)),
+      amount: fmt(amount),
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    customer: customer ?? null,
+    dateFormat,
+    rows,
+    totals: {
+      lines: rows.length,
+      deliveries: new Set(rows.map((x) => x.deliveryId)).size,
+      qty: fmt(tQty),
+      amount: fmt(tAmount),
+    },
+  };
+}
+
+export async function deliveryStatusReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  customerRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const customer = customerRaw && customerRaw.trim() !== "" ? customerRaw.trim() : undefined;
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["so.company_id = $1", "so.status <> 'VOID'"];
+  if (from) { params.push(from); cond.push(`so.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`so.date <= $${params.length}`); }
+  if (customer) { params.push(customer); cond.push(`so.customer_name ILIKE '%' || $${params.length} || '%'`); }
+  const r = await db.query<{
+    id: string; number: string; date: string | Date; customer_name: string; status: string;
+    ordered_qty: string; delivered_qty: string; delivery_count: string; last_delivery_date: string | Date | null;
+    invoice_number: string | null;
+  }>(
+    `SELECT so.id, so.number, so.date, so.customer_name, so.status,
+            COALESCE((SELECT SUM(sol.qty) FROM sales_order_lines sol WHERE sol.so_id = so.id AND sol.company_id = so.company_id),0) AS ordered_qty,
+            COALESCE((SELECT SUM(dl.qty) FROM delivery_lines dl
+                        JOIN deliveries d ON d.id = dl.delivery_id AND d.company_id = dl.company_id
+                       WHERE dl.so_line_id IN (SELECT id FROM sales_order_lines s2 WHERE s2.so_id = so.id AND s2.company_id = so.company_id)
+                         AND dl.company_id = so.company_id AND d.status = 'POSTED'),0) AS delivered_qty,
+            (SELECT COUNT(*) FROM deliveries d WHERE d.so_id = so.id AND d.company_id = so.company_id AND d.status = 'POSTED') AS delivery_count,
+            (SELECT MAX(d.date) FROM deliveries d WHERE d.so_id = so.id AND d.company_id = so.company_id AND d.status = 'POSTED') AS last_delivery_date,
+            (SELECT si.number FROM sales_invoices si WHERE si.so_id = so.id AND si.company_id = so.company_id AND si.status <> 'VOID'
+              ORDER BY si.date DESC, si.number DESC LIMIT 1) AS invoice_number
+       FROM sales_orders so
+      WHERE ${cond.join(" AND ")}
+      ORDER BY so.date, so.number`,
+    params,
+  );
+  let tOrdered = 0n, tDelivered = 0n, tRemaining = 0n;
+  const counts = { BELUM: 0, SEBAGIAN: 0, PENUH: 0 };
+  const rows = r.rows.map((x) => {
+    const ordered = dec(x.ordered_qty);
+    const delivered = dec(x.delivered_qty);
+    const remaining = ordered - delivered > 0n ? ordered - delivered : 0n;
+    const shipStatus = ordered <= 0n || delivered <= 0n ? "BELUM" : delivered >= ordered ? "PENUH" : "SEBAGIAN";
+    counts[shipStatus] += 1;
+    tOrdered += ordered; tDelivered += delivered; tRemaining += remaining;
+    const d = docDate(x.date);
+    const last = x.last_delivery_date ? docDate(x.last_delivery_date) : "";
+    return {
+      id: x.id,
+      number: x.number,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      customer: x.customer_name,
+      status: x.status,
+      orderedQty: fmt(ordered),
+      deliveredQty: fmt(delivered),
+      remainingQty: fmt(remaining),
+      deliveryStatus: shipStatus,
+      deliveryCount: Number(x.delivery_count),
+      lastDeliveryDate: last,
+      lastDeliveryDateDisplay: last ? formatReportDate(last, dateFormat) : "",
+      invoiceNumber: x.invoice_number ?? "",
+      invoiceStatus: x.invoice_number ? "DIFAKTURKAN" : "BELUM",
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    customer: customer ?? null,
+    dateFormat,
+    rows,
+    totals: {
+      orders: rows.length,
+      belum: counts.BELUM,
+      sebagian: counts.SEBAGIAN,
+      penuh: counts.PENUH,
+      orderedQty: fmt(tOrdered),
+      deliveredQty: fmt(tDelivered),
+      remainingQty: fmt(tRemaining),
+    },
+  };
+}

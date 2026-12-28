@@ -14,6 +14,9 @@ import {
   fixedAssetDetailReport,
   fxGainLossReport,
   salesCheckinsReport,
+  deliveryOrdersReport,
+  deliveryOrdersDetailReport,
+  deliveryStatusReport,
   installmentScheduleReport,
   pph23PaymentReport,
   cashFlow,
@@ -864,6 +867,39 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return paymentOrdersDetail(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/delivery-orders")
+  async deliveryOrders(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("customer") customer?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return deliveryOrdersReport(db, ctx.companyId, from, to, customer);
+  }
+
+  @Get("reports/delivery-orders-detail")
+  async deliveryOrdersDetail(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("customer") customer?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return deliveryOrdersDetailReport(db, ctx.companyId, from, to, customer);
+  }
+
+  @Get("reports/delivery-status")
+  async deliveryStatus(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("customer") customer?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return deliveryStatusReport(db, ctx.companyId, from, to, customer);
   }
 
   @Get("reports/sales-orders")

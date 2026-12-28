@@ -9,6 +9,9 @@ import {
   fixedAssetDetailReport,
   fxGainLossReport,
   salesCheckinsReport,
+  deliveryOrdersReport,
+  deliveryOrdersDetailReport,
+  deliveryStatusReport,
   installmentScheduleReport,
   balanceSheet,
   balanceSheetMulti,
@@ -777,6 +780,30 @@ export async function buildReportCsv(
         filename: `payment-orders-detail${suffix([from, to])}.csv`,
         header: ["Nomor", "Tanggal", "Pemasok", "Status", "Nomor Faktur", "Tanggal Faktur", "Jumlah", "Memo"],
         rows: r.rows.map((x) => [x.orderNumber, x.dateDisplay, x.supplierName, x.status, x.invoiceNumber, x.invoiceDateDisplay, x.amount, x.memo]),
+      };
+    }
+    case "delivery-orders": {
+      const r = await deliveryOrdersReport(db, companyId, q.from, q.to, q.customer);
+      return {
+        filename: `daftar-pengiriman-pesanan${suffix([from, to, q.customer])}.csv`,
+        header: ["Nomor", "Tanggal", "No Pesanan", "Pelanggan", "Syarat Kirim", "Status", "Jumlah Baris", "Total Qty", "Total Nilai", "Memo"],
+        rows: r.rows.map((x) => [x.number, x.dateDisplay, x.soNumber, x.customer, x.deliveryTerm, x.status, x.lineCount, x.qty, x.total, x.memo]),
+      };
+    }
+    case "delivery-orders-detail": {
+      const r = await deliveryOrdersDetailReport(db, companyId, q.from, q.to, q.customer);
+      return {
+        filename: `rincian-pengiriman-pesanan${suffix([from, to, q.customer])}.csv`,
+        header: ["Nomor", "Tanggal", "No Pesanan", "Pelanggan", "Status", "Kode Barang", "Nama Barang", "Deskripsi", "Qty", "Harga Satuan", "Jumlah"],
+        rows: r.rows.map((x) => [x.number, x.dateDisplay, x.soNumber, x.customer, x.status, x.itemCode, x.itemName, x.description, x.qty, x.unitPrice, x.amount]),
+      };
+    }
+    case "delivery-status": {
+      const r = await deliveryStatusReport(db, companyId, q.from, q.to, q.customer);
+      return {
+        filename: `status-pengiriman-pesanan${suffix([from, to, q.customer])}.csv`,
+        header: ["No Pesanan", "Tanggal", "Pelanggan", "Status Pesanan", "Qty Dipesan", "Qty Terkirim", "Sisa", "Status Pengiriman", "Jumlah Pengiriman", "Pengiriman Terakhir", "No Faktur", "Status Faktur"],
+        rows: r.rows.map((x) => [x.number, x.dateDisplay, x.customer, x.status, x.orderedQty, x.deliveredQty, x.remainingQty, x.deliveryStatus, x.deliveryCount, x.lastDeliveryDateDisplay, x.invoiceNumber, x.invoiceStatus]),
       };
     }
     case "sales-orders": {

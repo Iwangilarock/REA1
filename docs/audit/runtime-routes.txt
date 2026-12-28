@@ -729,6 +729,9 @@ GET /api/v1/reports/payment-orders-detail
 
 GET /api/v1/reports/sales-orders
 GET /api/v1/reports/sales-orders-detail
+GET /api/v1/reports/delivery-orders
+GET /api/v1/reports/delivery-orders-detail
+GET /api/v1/reports/delivery-status
 
 GET /api/v1/reports/purchase-returns
 GET /api/v1/reports/purchase-returns-detail
