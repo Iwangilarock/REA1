@@ -23,6 +23,7 @@ import {
   purchasesBySupplier,
   purchasesBySupplierDetail,
   purchasesByItem,
+  purchasePriceHistory,
   purchasesByExpense,
   projectProfitLoss,
   unprocessedDeliveryQty,
@@ -572,6 +573,17 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return purchasesByItem(db, ctx.companyId, from, to, itemId);
+  }
+
+  @Get("reports/purchase-price-history")
+  async purchasePriceHistory(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("itemId") itemId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return purchasePriceHistory(db, ctx.companyId, from, to, itemId);
   }
 
   @Get("reports/purchases-by-expense")

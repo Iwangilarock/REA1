@@ -138,7 +138,7 @@ Status di `accurate-replica` dinilai dari endpoint runtime (`docs/audit/runtime-
 | Pembelian | Daftar/Rincian Retur Pembelian; Retur Pembelian per Barang | Retur beserta item dan akumulasi per barang | ADA (F133) — `reports/purchase-returns` (+`.csv`), `reports/purchase-returns-detail` (+`.csv`), `reports/purchase-returns-by-item` (+`.csv`) |
 | Pembelian | Daftar Perintah Pembayaran | Dokumen instruksi pembayaran ke pemasok | ADA (F131) — `reports/payment-orders` (daftar per perintah pembayaran), `reports/payment-orders-detail` (rincian per baris + faktur), filter `from`/`to`, CSV via `reports/export?report=payment-orders[-detail]` |
 | Pembelian | Uang Muka Pembelian; Penggunaan Uang Muka Pembelian | DP ke pemasok dan pemakaiannya pada faktur | ADA (F77) — `purchase-down-payments` 7 route (list, create, detail, by-po, void, apply, refund), `reports/down-payment-card` |
-| Pembelian | Perubahan Harga Beli per Barang; Penyesuaian Harga Beli | Riwayat harga beli dan harga standar | BELUM |
+| Pembelian | Perubahan Harga Beli per Barang; Penyesuaian Harga Beli | Riwayat harga beli dan harga standar | ADA (F137) — `reports/purchase-price-history` (riwayat harga per item + harga sebelumnya, selisih, persen, status BERUBAH/TETAP), filter `from`/`to`/`itemId`, CSV via `reports/export?report=purchase-price-history` |
 | Pembelian | Histori Proses Pembelian | Rantai permintaan → pesanan → penerimaan → faktur → bayar | SEBAGIAN — dokumennya ada, laporan rantai proses belum |
 
 ### 2.8 Persediaan

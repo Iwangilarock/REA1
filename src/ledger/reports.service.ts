@@ -2821,6 +2821,79 @@ export async function purchasesByItem(
   };
 }
 
+// F137: Perubahan Harga Beli per Barang — riwayat harga beli per item dengan selisih vs harga sebelumnya.
+export async function purchasePriceHistory(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  itemId?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["pi.company_id = $1", "pi.status IN ('POSTED','PAID')", "pil.item_id IS NOT NULL"];
+  if (to) { params.push(to); cond.push(`pi.date <= $${params.length}`); }
+  if (itemId) { params.push(itemId); cond.push(`pil.item_id = $${params.length}`); }
+  const r = await db.query<{
+    item_id: string; item_code: string; item_name: string; invoice_number: string;
+    date: string | Date; supplier_name: string; qty: string; unit_price: string;
+  }>(
+    `SELECT pil.item_id, i.code AS item_code, i.name AS item_name,
+            pi.number AS invoice_number, pi.date, pi.supplier_name,
+            pil.qty, pil.unit_price
+       FROM purchase_invoices pi
+       JOIN purchase_invoice_lines pil ON pil.invoice_id = pi.id AND pil.company_id = pi.company_id
+       JOIN items i ON i.id = pil.item_id AND i.company_id = pi.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY i.code, i.name, pi.date, pi.number, pil.id`,
+    params,
+  );
+  const last = new Map<string, bigint>();
+  const items = new Set<string>();
+  const rows: Array<{
+    itemId: string; itemCode: string; itemName: string; date: string; dateDisplay: string;
+    invoiceNumber: string; supplier: string; qty: string; unitPrice: string;
+    previousPrice: string | null; priceChange: string | null; changePercent: string | null;
+    isChanged: boolean;
+  }> = [];
+  let changed = 0, increased = 0, decreased = 0;
+  for (const x of r.rows) {
+    const price = dec(x.unit_price);
+    const prev = last.get(x.item_id);
+    last.set(x.item_id, price);
+    const d = docDate(x.date);
+    if (from && d < from) continue;
+    const change = prev === undefined ? null : price - prev;
+    const isChanged = change !== null && change !== 0n;
+    if (isChanged) { changed++; if (change! > 0n) increased++; else decreased++; }
+    items.add(x.item_id);
+    rows.push({
+      itemId: x.item_id,
+      itemCode: x.item_code,
+      itemName: x.item_name,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      invoiceNumber: x.invoice_number,
+      supplier: x.supplier_name,
+      qty: fmt(dec(x.qty)),
+      unitPrice: fmt(price),
+      previousPrice: prev === undefined ? null : fmt(prev),
+      priceChange: change === null ? null : fmt(change),
+      changePercent: change === null ? null : pct2(change, prev as bigint),
+      isChanged,
+    });
+  }
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    dateFormat,
+    rows,
+    totals: { items: items.size, lines: rows.length, changedLines: changed, increased, decreased },
+  };
+}
+
 export async function purchasesByExpense(
   db: Queryable,
   companyId: string,

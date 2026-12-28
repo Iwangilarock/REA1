@@ -40,6 +40,7 @@ import {
   purchaseReturnsByItem,
   purchasesBySupplierDetail,
   purchasesByItem,
+  purchasePriceHistory,
   purchasesByExpense,
   incomeStatementMulti,
   optDate,
@@ -394,6 +395,18 @@ export async function buildReportCsv(
         filename: `purchases-by-item${suffix([from, to])}.csv`,
         header: ["Kode Item", "Nama Item", "Jumlah Faktur", "Jumlah Baris", "Qty", "Harga Rata-rata", "Total"],
         rows: r.rows.map((x) => [x.itemCode, x.itemName, x.invoices, x.lines, x.qty, x.unitPrice, x.amount]),
+      };
+    }
+    case "purchase-price-history": {
+      const r = await purchasePriceHistory(db, companyId, q.from, q.to, q.itemId);
+      return {
+        filename: `purchase-price-history${suffix([from, to])}.csv`,
+        header: ["Kode Item", "Nama Item", "Tanggal", "Nomor Faktur", "Pemasok", "Qty", "Harga Satuan", "Harga Sebelumnya", "Selisih Harga", "Perubahan (%)", "Status"],
+        rows: r.rows.map((x) => [
+          x.itemCode, x.itemName, x.dateDisplay, x.invoiceNumber, x.supplier, x.qty,
+          x.unitPrice, x.previousPrice ?? "", x.priceChange ?? "", x.changePercent ?? "",
+          x.isChanged ? "BERUBAH" : "TETAP",
+        ]),
       };
     }
     case "purchases-by-expense": {

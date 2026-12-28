@@ -862,3 +862,11 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - UI `public/index.html`: tab Pajak bagian "SPT Masa PPN" — select `vatType` (Keduanya/Keluaran/Masukan) dan `vatCreditable` (Semua/Dikreditkan/Tidak Dikreditkan), ringkasan menampilkan tipe, tabel PPN Masukan berkolom "Status Kredit" (Dikreditkan / Tidak Dikreditkan), tombol CSV ikut memakai filter lewat helper `vatQuery()`.
   - Test `test/f136-vat-return-report-type.test.ts` (5 test): default ALL + penanda kredit + total utuh, `type=OUTPUT`/`INPUT` memangkas sisi lain tanpa mengubah total, filter `creditable=CREDITED`/`NOT_CREDITED` hanya memangkas rincian masukan, nilai `type`/`creditable` tidak valid → 400, ekspor CSV menghormati kedua filter.
   - Docs: `docs/source/riset-pajak.md` §2.17 status menjadi ADA (F136); `docs/audit/runtime-routes.txt` tidak berubah (parameter query saja, route sama).
+
+- **F137**: Laporan Perubahan Harga Beli per Barang:
+  - `src/ledger/reports.service.ts`: fungsi baru `purchasePriceHistory(db, companyId, from?, to?, itemId?)`. Ambil seluruh baris `purchase_invoice_lines` ber-`item_id` dari faktur pembelian berstatus `POSTED`/`PAID` sampai `to` (urut kode item, nama, tanggal, nomor faktur, id baris); harga sebelumnya dihitung dari pembelian sebelumnya per item meski berada sebelum periode `from`. Baris periode menampilkan `unitPrice`, `previousPrice`, `priceChange`, `changePercent` (2 desimal via `pct2`), `isChanged`. Total: `items`, `lines`, `changedLines`, `increased`, `decreased`.
+  - `src/ledger/reports.controller.ts`: `GET /api/v1/reports/purchase-price-history` (`from`, `to`, `itemId`).
+  - `src/ledger/report-csv.ts`: kasus `purchase-price-history` lewat `GET /api/v1/reports/export?report=purchase-price-history` (11 kolom termasuk `Status` BERUBAH/TETAP).
+  - UI `public/index.html`: tombol "Perubahan Harga Beli" dan "CSV Perubahan Harga Beli" di panel laporan lanjutan.
+  - Test `test/f137-purchase-price-history.test.ts` (1 test): tiga pembelian harga 100→120→90 menghasilkan selisih/persen benar, filter periode membawa harga sebelumnya dari sebelum periode, filter `itemId`, dan ekspor CSV.
+  - Docs: `docs/source/riset-laporan.md` baris "Perubahan Harga Beli per Barang" menjadi ADA (F137); `docs/audit/runtime-routes.txt` ditambah 1 route.
