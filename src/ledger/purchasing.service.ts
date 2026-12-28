@@ -55,6 +55,11 @@ async function purchasePrefs(
   };
 }
 
+async function payableAccountId(db: Queryable, companyId: string): Promise<string> {
+  const p = await getModulePreferenceValues(db, companyId, "accounting");
+  return accountIdByCode(db, companyId, String(p.payableAccount || "2100"));
+}
+
 async function earliestReceiptDate(
   db: Queryable,
   companyId: string,
@@ -721,7 +726,7 @@ export async function createPurchaseInvoice(
   const vatAccount = body.taxId
     ? await resolveTaxAccount(db, ctx.companyId, body.taxId, "PURCHASE")
     : await accountIdByCode(db, ctx.companyId, "1150");
-  const apAccount = await accountIdByCode(db, ctx.companyId, "2100");
+  const apAccount = await payableAccountId(db, ctx.companyId);
   const roundingAccount = await accountIdByCode(db, ctx.companyId, purchasePref.roundingAccount);
   const differenceAccount = await accountIdByCode(db, ctx.companyId, purchasePref.differenceAccount);
 
@@ -1021,7 +1026,7 @@ export async function createPurchasePayment(
   const bankRow = bank.rows[0];
   if (!bankRow) throw new LedgerError("Bank account not found", 404);
 
-  const apAccount = await accountIdByCode(db, ctx.companyId, "2100");
+  const apAccount = await payableAccountId(db, ctx.companyId);
   const number = await nextNumber(db, ctx.companyId, "PPY", "purchase_payments", undefined, ctx.userId);
   const journal = await postJournal(db, {
     companyId: ctx.companyId,

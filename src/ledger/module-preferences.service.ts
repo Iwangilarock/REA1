@@ -45,6 +45,7 @@ export const MODULE_SPECS: Record<string, ModuleSpec> = {
     label: "Penjualan",
     fields: {
       defaultSalesAccount: { label: "Akun Default Penjualan", kind: "account", default: "4100", column: "default_sales_account" },
+      accruedDeliveryAccount: { label: "Akun Barang Terkirim", kind: "account", default: "1190" },
       salesInvoiceMemo: { label: "Catatan Default Faktur Penjualan", kind: "string", default: "", column: "sales_invoice_memo" },
       salesOrderMemo: { label: "Catatan Default Pesanan Penjualan", kind: "string", default: "" },
       deliveryMemo: { label: "Catatan Default Pengiriman", kind: "string", default: "" },
@@ -130,6 +131,8 @@ export const MODULE_SPECS: Record<string, ModuleSpec> = {
     label: "Akuntansi",
     fields: {
       retainedEarningsAccount: { label: "Akun Laba Ditahan", kind: "account", default: "3200" },
+      receivableAccount: { label: "Akun Piutang Usaha", kind: "account", default: "1200" },
+      payableAccount: { label: "Akun Utang Usaha", kind: "account", default: "2100" },
       cogsAccount: { label: "Akun Harga Pokok Penjualan", kind: "account", default: "5100" },
       depreciationExpenseAccount: { label: "Akun Beban Penyusutan", kind: "account", default: "6300" },
       roundingDifferenceAccount: { label: "Akun Selisih Pembulatan", kind: "account", default: "5990" },

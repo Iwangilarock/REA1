@@ -37,12 +37,18 @@ function positive(v: unknown, label: string): bigint {
   return n;
 }
 
-async function salesPrefs(db: Queryable, companyId: string): Promise<{ salesAccount: string; salesMemo: string }> {
+async function salesPrefs(db: Queryable, companyId: string): Promise<{ salesAccount: string; salesMemo: string; accruedDeliveryAccount: string }> {
   const p = await getModulePreferenceValues(db, companyId, "sales");
   return {
     salesAccount: String(p.defaultSalesAccount || "4100"),
     salesMemo: String(p.salesInvoiceMemo ?? ""),
+    accruedDeliveryAccount: String(p.accruedDeliveryAccount || "1190"),
   };
+}
+
+async function receivableAccountId(db: Queryable, companyId: string): Promise<string> {
+  const p = await getModulePreferenceValues(db, companyId, "accounting");
+  return accountIdByCode(db, companyId, String(p.receivableAccount || "1200"));
 }
 
 async function accountIdByCode(db: Queryable, companyId: string, code: string): Promise<string> {
@@ -530,8 +536,8 @@ export async function createDelivery(
   }
 
   const number = await nextNumber(db, ctx.companyId, "DO", "deliveries", undefined, ctx.userId);
-  const accruedAccount = await accountIdByCode(db, ctx.companyId, "1190");
   const salesPref = await salesPrefs(db, ctx.companyId);
+  const accruedAccount = await accountIdByCode(db, ctx.companyId, salesPref.accruedDeliveryAccount);
   const revenueAccount = await accountIdByCode(db, ctx.companyId, salesPref.salesAccount);
   const journalLines: { accountId: string; debit?: string; credit?: string }[] = [
     { accountId: accruedAccount, debit: fmt(total) },
@@ -910,11 +916,11 @@ export async function createSalesInvoice(
 
   const salesPref = await salesPrefs(db, ctx.companyId);
   const revenueAccount = await accountIdByCode(db, ctx.companyId, salesPref.salesAccount);
-  const accruedAccount = await accountIdByCode(db, ctx.companyId, "1190");
+  const accruedAccount = await accountIdByCode(db, ctx.companyId, salesPref.accruedDeliveryAccount);
   const vatAccount = body.taxId
     ? await resolveTaxAccount(db, ctx.companyId, body.taxId, "SALES")
     : await accountIdByCode(db, ctx.companyId, "2110");
-  const arAccount = await accountIdByCode(db, ctx.companyId, "1200");
+  const arAccount = await receivableAccountId(db, ctx.companyId);
 
   let creditAccount = revenueAccount;
   if (body.soId) {
@@ -1339,7 +1345,7 @@ export async function createSalesReceipt(
   const bankRow = bank.rows[0];
   if (!bankRow) throw new LedgerError("Bank account not found", 404);
 
-  const arAccount = await accountIdByCode(db, ctx.companyId, "1200");
+  const arAccount = await receivableAccountId(db, ctx.companyId);
   const number = await nextNumber(db, ctx.companyId, "SPY", "sales_receipts", undefined, ctx.userId);
   const lines: { accountId: string; debit?: string; credit?: string }[] = [
     { accountId: bankRow.account_id, debit: fmt(baseAmount) },

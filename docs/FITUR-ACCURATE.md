@@ -660,3 +660,10 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - `sales.service.ts`: `createDelivery` memakai `accounting.cogsAccount` (default `"5100"`) untuk HPP dan `inventory.inventoryAccount` (default `"1300"`) untuk kredit persediaan (sebelumnya `"5100"`/`"1300"` hardcoded).
   - Nilai akun tetap divalidasi ada di CoA perusahaan; kode yang tidak ada → 400 `Account code not found: <kode>`. Bila preferensi tidak diubah, perilaku jurnal sama persis seperti sebelumnya.
   - Test `test/f113-preference-accounts.test.ts` memverifikasi ekspos field + validasi akun, akun kustom pada penyesuaian persediaan, stok opname, dan jurnal HPP pengiriman.
+
+- **F114**: Preferensi Akun Piutang Usaha, Utang Usaha & Barang Terkirim dipakai di jurnal:
+  - `module-preferences.service.ts`: modul `accounting` menambah `receivableAccount` ("Akun Piutang Usaha", default `1200`) dan `payableAccount` ("Akun Utang Usaha", default `2100`); modul `sales` menambah `accruedDeliveryAccount` ("Akun Barang Terkirim", default `1190`).
+  - `sales.service.ts`: jurnal pengiriman (`createDelivery`) dan faktur penjualan memakai `sales.accruedDeliveryAccount` untuk akun Barang Terkirim; faktur penjualan dan penerimaan pembayaran (`createSalesReceipt`) memakai `accounting.receivableAccount` sebagai akun Piutang Usaha.
+  - `purchasing.service.ts`: faktur pembelian dan pembayaran pembelian memakai `accounting.payableAccount` sebagai akun Utang Usaha.
+  - Kode akun tetap divalidasi ada di CoA perusahaan; kode yang tidak ada → 400 `Account code not found: <kode>`. Bila preferensi tidak diubah, perilaku jurnal sama persis seperti sebelumnya.
+  - Test `test/f114-preference-accounts.test.ts` memverifikasi ekspos nilai default + validasi, akun kustom pada jurnal pengiriman, faktur penjualan, faktur pembelian, dan penerimaan pembayaran.
