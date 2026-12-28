@@ -4528,3 +4528,184 @@ export async function itemBundlesReport(db: Queryable, companyId: string, itemId
   };
   return { itemId: itemId ?? null, rows, bundles, totals };
 }
+
+export async function salesDetailByCustomer(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  customerRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const customer = customerRaw && customerRaw.trim() ? customerRaw.trim() : undefined;
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["si.company_id = $1", "si.status IN ('POSTED','PAID')"];
+  if (from) { params.push(from); cond.push(`si.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`si.date <= $${params.length}`); }
+  if (customer) { params.push(customer); cond.push(`si.customer_name = $${params.length}`); }
+  const r = await db.query<{
+    invoice_id: string; invoice_number: string; date: string | Date; customer_name: string;
+    item_code: string | null; item_name: string | null; description: string;
+    qty: string; unit_price: string; discount: string; amount: string;
+  }>(
+    `SELECT si.id AS invoice_id, si.number AS invoice_number, si.date, si.customer_name,
+            i.code AS item_code, i.name AS item_name, sil.description,
+            sil.qty, sil.unit_price, sil.discount, sil.amount
+       FROM sales_invoices si
+       JOIN sales_invoice_lines sil ON sil.invoice_id = si.id AND sil.company_id = si.company_id
+       LEFT JOIN items i ON i.id = sil.item_id AND i.company_id = si.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY si.customer_name, si.date, si.number, sil.id`,
+    params,
+  );
+  let tQty = 0n, tDiscount = 0n, tAmount = 0n;
+  const invoiceIds = new Set<string>();
+  type Agg = { invoices: Set<string>; lines: number; qty: bigint; discount: bigint; amount: bigint };
+  const perCustomer = new Map<string, Agg>();
+  const rows = r.rows.map((x) => {
+    const qty = dec(x.qty), discount = dec(x.discount), amount = dec(x.amount);
+    tQty += qty; tDiscount += discount; tAmount += amount;
+    invoiceIds.add(x.invoice_id);
+    const cur = perCustomer.get(x.customer_name) ?? { invoices: new Set<string>(), lines: 0, qty: 0n, discount: 0n, amount: 0n };
+    cur.invoices.add(x.invoice_id); cur.lines += 1; cur.qty += qty; cur.discount += discount; cur.amount += amount;
+    perCustomer.set(x.customer_name, cur);
+    const d = x.date instanceof Date ? x.date.toISOString().slice(0, 10) : String(x.date).slice(0, 10);
+    return {
+      invoiceId: x.invoice_id,
+      invoiceNumber: x.invoice_number,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      customer: x.customer_name,
+      itemCode: x.item_code ?? "",
+      itemName: x.item_name ?? x.description,
+      description: x.description,
+      qty: fmt(qty),
+      unitPrice: fmt(dec(x.unit_price)),
+      discount: fmt(discount),
+      amount: fmt(amount),
+    };
+  });
+  const byCustomer = [...perCustomer.entries()].map(([name, v]) => ({
+    customer: name,
+    invoices: v.invoices.size,
+    lines: v.lines,
+    qty: fmt(v.qty),
+    discount: fmt(v.discount),
+    amount: fmt(v.amount),
+    percent: pct2(v.amount, tAmount),
+  })).sort((a, b) => {
+    const av = dec(a.amount), bv = dec(b.amount);
+    return bv > av ? 1 : bv < av ? -1 : a.customer.localeCompare(b.customer);
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    dateFormat,
+    rows,
+    byCustomer,
+    totals: {
+      customers: byCustomer.length,
+      invoices: invoiceIds.size,
+      lines: rows.length,
+      qty: fmt(tQty),
+      discount: fmt(tDiscount),
+      amount: fmt(tAmount),
+    },
+  };
+}
+
+export async function salesDetailByItem(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  itemIdRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const itemId = itemIdRaw && itemIdRaw.trim() ? itemIdRaw.trim() : undefined;
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["si.company_id = $1", "si.status IN ('POSTED','PAID')"];
+  if (from) { params.push(from); cond.push(`si.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`si.date <= $${params.length}`); }
+  if (itemId) { params.push(itemId); cond.push(`sil.item_id = $${params.length}`); }
+  const r = await db.query<{
+    invoice_id: string; invoice_number: string; date: string | Date; customer_name: string;
+    item_code: string | null; item_name: string | null; description: string;
+    qty: string; unit_price: string; discount: string; amount: string;
+  }>(
+    `SELECT si.id AS invoice_id, si.number AS invoice_number, si.date, si.customer_name,
+            i.code AS item_code, i.name AS item_name, sil.description,
+            sil.qty, sil.unit_price, sil.discount, sil.amount
+       FROM sales_invoices si
+       JOIN sales_invoice_lines sil ON sil.invoice_id = si.id AND sil.company_id = si.company_id
+       LEFT JOIN items i ON i.id = sil.item_id AND i.company_id = si.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY COALESCE(i.code, ''), COALESCE(i.name, sil.description), si.date, si.number, sil.id`,
+    params,
+  );
+  let tQty = 0n, tDiscount = 0n, tAmount = 0n;
+  const invoiceIds = new Set<string>();
+  type Agg = { invoices: Set<string>; lines: number; qty: bigint; discount: bigint; amount: bigint };
+  const perItem = new Map<string, Agg>();
+  const rows = r.rows.map((x) => {
+    const qty = dec(x.qty), discount = dec(x.discount), amount = dec(x.amount);
+    tQty += qty; tDiscount += discount; tAmount += amount;
+    invoiceIds.add(x.invoice_id);
+    const code = x.item_code ?? "";
+    const name = x.item_name ?? x.description;
+    const key = `${code}\u0000${name}`;
+    const cur = perItem.get(key) ?? { invoices: new Set<string>(), lines: 0, qty: 0n, discount: 0n, amount: 0n };
+    cur.invoices.add(x.invoice_id); cur.lines += 1; cur.qty += qty; cur.discount += discount; cur.amount += amount;
+    perItem.set(key, cur);
+    const d = x.date instanceof Date ? x.date.toISOString().slice(0, 10) : String(x.date).slice(0, 10);
+    return {
+      invoiceId: x.invoice_id,
+      invoiceNumber: x.invoice_number,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      customer: x.customer_name,
+      itemCode: code,
+      itemName: name,
+      description: x.description,
+      qty: fmt(qty),
+      unitPrice: fmt(dec(x.unit_price)),
+      discount: fmt(discount),
+      amount: fmt(amount),
+    };
+  });
+  const byItem = [...perItem.entries()].map(([key, v]) => {
+    const [code, name] = key.split("\u0000");
+    return {
+      itemCode: code,
+      itemName: name,
+      invoices: v.invoices.size,
+      lines: v.lines,
+      qty: fmt(v.qty),
+      discount: fmt(v.discount),
+      amount: fmt(v.amount),
+      percent: pct2(v.amount, tAmount),
+    };
+  }).sort((a, b) => {
+    const av = dec(a.amount), bv = dec(b.amount);
+    return bv > av ? 1 : bv < av ? -1 : a.itemCode.localeCompare(b.itemCode);
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    dateFormat,
+    rows,
+    byItem,
+    totals: {
+      items: byItem.length,
+      invoices: invoiceIds.size,
+      lines: rows.length,
+      qty: fmt(tQty),
+      discount: fmt(tDiscount),
+      amount: fmt(tAmount),
+    },
+  };
+}

@@ -749,3 +749,5 @@ GET /api/v1/items/:id/bundles
 PUT /api/v1/items/:id/bundles
 DELETE /api/v1/items/:id/bundles/:componentId
 GET /api/v1/reports/item-bundles
+GET /api/v1/reports/sales-detail-by-customer
+GET /api/v1/reports/sales-detail-by-item

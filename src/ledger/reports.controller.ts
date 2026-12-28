@@ -61,6 +61,8 @@ import {
   productionCost,
   productionSummary,
   salesByCustomer,
+  salesDetailByCustomer,
+  salesDetailByItem,
 } from "./reports.service.js";
 import {
   apLedger,
@@ -263,6 +265,28 @@ export class ReportsController {
   async salesByCustomer(@Req() req: Request, @Query("from") from?: string, @Query("to") to?: string) {
     const { db, ctx } = await ctxOf(req);
     return salesByCustomer(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/sales-detail-by-customer")
+  async salesDetailByCustomer(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("customer") customer?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return salesDetailByCustomer(db, ctx.companyId, from, to, customer);
+  }
+
+  @Get("reports/sales-detail-by-item")
+  async salesDetailByItem(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("itemId") itemId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return salesDetailByItem(db, ctx.companyId, from, to, itemId);
   }
 
   @Get("reports/production-cost")

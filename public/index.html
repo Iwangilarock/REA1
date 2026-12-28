@@ -1536,6 +1536,10 @@
             <button class="ghost" data-adv="aging-payable-chart">Grafik Umur Utang</button>
             <button class="ghost" data-advcsv="aging-receivable-chart">CSV Grafik Umur Piutang</button>
             <button class="ghost" data-advcsv="aging-payable-chart">CSV Grafik Umur Utang</button>
+            <button class="ghost" data-adv="sales-detail-by-customer">Rincian Penjualan per Pelanggan</button>
+            <button class="ghost" data-adv="sales-detail-by-item">Rincian Penjualan per Barang</button>
+            <button class="ghost" data-advcsv="sales-detail-by-customer">CSV Rincian Penjualan per Pelanggan</button>
+            <button class="ghost" data-advcsv="sales-detail-by-item">CSV Rincian Penjualan per Barang</button>
             <button class="ghost" data-adv="sales-invoices">Daftar Faktur Penjualan</button>
             <button class="ghost" data-adv="sales-invoices-detail">Rincian Faktur Penjualan</button>
             <button class="ghost" data-advcsv="sales-invoices">CSV Faktur Penjualan</button>
@@ -6567,6 +6571,8 @@
               if ($("advFrom").value) q.set("from", $("advFrom").value);
               if ($("advTo").value) q.set("to", $("advTo").value);
               if (name === "item-bundles" && $("advItem") && $("advItem").value) q.set("itemId", $("advItem").value);
+              if (name === "sales-detail-by-item" && $("advItem") && $("advItem").value) q.set("itemId", $("advItem").value);
+              if (name === "sales-detail-by-customer" && $("advParty").value.trim()) q.set("customer", $("advParty").value.trim());
               if (name === "aging-receivable-chart" || name === "aging-payable-chart") {
                 q.delete("from"); q.delete("to");
                 q.set("asOf", $("advTo").value || $("advFrom").value || new Date().toISOString().slice(0, 10));
@@ -6668,6 +6674,8 @@
             else q.set("party", party);
           }
           if ($("advType").value) q.set("type", $("advType").value);
+          if (name === "sales-detail-by-item" && $("advItem") && $("advItem").value) q.set("itemId", $("advItem").value);
+          if (name === "sales-detail-by-customer" && party) { q.delete("party"); q.set("customer", party); }
           if (name === "price-adjustments") {
             if ($("advSalesCategory") && $("advSalesCategory").value) q.set("salesCategoryId", $("advSalesCategory").value);
             if ($("advItem") && $("advItem").value) q.set("itemId", $("advItem").value);
@@ -6722,6 +6730,21 @@
             $("advHead").innerHTML = `<tr><th>Nomor</th><th>Tanggal</th><th>Kategori</th><th>Kode</th><th>Barang</th><th class="num">Harga Dasar</th><th class="num">Harga Baru</th><th class="num">Diskon (%)</th><th class="num">Harga Efektif</th><th class="num">Selisih</th><th class="num">Selisih (%)</th></tr>`;
             $("advBody").innerHTML = rows.map((x) => `<tr><td>${x.number}</td><td>${x.date}</td><td>${x.salesCategoryName}</td><td>${x.itemCode}</td><td>${x.itemName}</td><td class="num">${x.basePrice}</td><td class="num">${x.newPrice ?? ""}</td><td class="num">${x.discountPercent}</td><td class="num">${x.effectivePrice}</td><td class="num">${x.priceChange}</td><td class="num">${x.priceChangePct ?? ""}</td></tr>`).join("");
             $("advSummary").innerHTML = `Baris: <b>${r.totals.lineCount}</b> · Dokumen: <b>${r.totals.adjustmentCount}</b> · Barang: <b>${r.totals.itemCount}</b> · Kategori: <b>${r.totals.categoryCount}</b> · Rata-rata diskon: <b>${r.totals.avgDiscountPercent ?? "-"}%</b>`;
+            setMsg("advMsg", `${rows.length} baris`, "ok");
+            return;
+          }
+          if (name === "sales-detail-by-customer" || name === "sales-detail-by-item") {
+            const isCust = name === "sales-detail-by-customer";
+            const rows = r.rows || [];
+            $("nwChart").style.display = "none";
+            $("advHead").innerHTML = isCust
+              ? `<tr><th>Pelanggan</th><th>No Faktur</th><th>Tanggal</th><th>Kode</th><th>Barang</th><th>Deskripsi</th><th class="num">Qty</th><th class="num">Harga</th><th class="num">Diskon</th><th class="num">Jumlah</th></tr>`
+              : `<tr><th>Kode</th><th>Barang</th><th>No Faktur</th><th>Tanggal</th><th>Pelanggan</th><th>Deskripsi</th><th class="num">Qty</th><th class="num">Harga</th><th class="num">Diskon</th><th class="num">Jumlah</th></tr>`;
+            $("advBody").innerHTML = rows.map((x) => isCust
+              ? `<tr><td>${x.customer}</td><td>${x.invoiceNumber}</td><td>${x.dateDisplay || x.date}</td><td>${x.itemCode}</td><td>${x.itemName}</td><td>${x.description}</td><td class="num">${x.qty}</td><td class="num">${x.unitPrice}</td><td class="num">${x.discount}</td><td class="num">${x.amount}</td></tr>`
+              : `<tr><td>${x.itemCode}</td><td>${x.itemName}</td><td>${x.invoiceNumber}</td><td>${x.dateDisplay || x.date}</td><td>${x.customer}</td><td>${x.description}</td><td class="num">${x.qty}</td><td class="num">${x.unitPrice}</td><td class="num">${x.discount}</td><td class="num">${x.amount}</td></tr>`).join("");
+            const groups = isCust ? (r.byCustomer || []) : (r.byItem || []);
+            $("advSummary").innerHTML = `Total: <b>${r.totals.amount}</b> · Qty: <b>${r.totals.qty}</b> · Faktur: <b>${r.totals.invoices}</b> · Baris: <b>${r.totals.lines}</b> · ${groups.length} ${isCust ? "pelanggan" : "barang"}`;
             setMsg("advMsg", `${rows.length} baris`, "ok");
             return;
           }

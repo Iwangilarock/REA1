@@ -59,6 +59,8 @@ import {
   productionSummary,
   pph23PaymentReport,
   salesByCustomer,
+  salesDetailByCustomer,
+  salesDetailByItem,
   trialBalance,
 } from "./reports.service.js";
 import {
@@ -259,6 +261,22 @@ export async function buildReportCsv(
         filename: `sales-vs-profit-${rangeTag}.csv`,
         header: ["Komponen", "Jumlah"],
         rows,
+      };
+    }
+    case "sales-detail-by-customer": {
+      const r = await salesDetailByCustomer(db, companyId, q.from, q.to, q.customer);
+      return {
+        filename: `rincian-penjualan-pelanggan${suffix([from, to, q.customer])}.csv`,
+        header: ["Pelanggan", "No Faktur", "Tanggal", "Kode Barang", "Nama Barang", "Deskripsi", "Qty", "Harga Satuan", "Diskon", "Jumlah"],
+        rows: r.rows.map((x) => [x.customer, x.invoiceNumber, x.date, x.itemCode, x.itemName, x.description, x.qty, x.unitPrice, x.discount, x.amount]),
+      };
+    }
+    case "sales-detail-by-item": {
+      const r = await salesDetailByItem(db, companyId, q.from, q.to, q.itemId);
+      return {
+        filename: `rincian-penjualan-barang${suffix([from, to])}.csv`,
+        header: ["Kode Barang", "Nama Barang", "No Faktur", "Tanggal", "Pelanggan", "Deskripsi", "Qty", "Harga Satuan", "Diskon", "Jumlah"],
+        rows: r.rows.map((x) => [x.itemCode, x.itemName, x.invoiceNumber, x.date, x.customer, x.description, x.qty, x.unitPrice, x.discount, x.amount]),
       };
     }
     case "aging-receivable-chart":
