@@ -2532,6 +2532,149 @@ export async function salesInvoicesDetail(db: Queryable, companyId: string, from
   };
 }
 
+// -------------------------------------------------- F129 Daftar & Rincian Faktur Pembelian
+export async function purchaseInvoicesReport(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["pi.company_id = $1"];
+  if (from) { params.push(from); cond.push(`pi.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`pi.date <= $${params.length}`); }
+  const r = await db.query<{
+    id: string; number: string; date: string | Date; supplier_name: string; status: string;
+    po_number: string | null; due_date: string | Date | null; kind: string;
+    total: string; tax_amount: string; extra_cost_total: string; rounding_amount: string;
+    memo: string; line_count: string;
+  }>(
+    `SELECT pi.id, pi.number, pi.date, pi.supplier_name, pi.status,
+            po.number AS po_number, pi.due_date, pi.kind,
+            pi.total, pi.tax_amount, pi.extra_cost_total, pi.rounding_amount, pi.memo,
+            COALESCE((SELECT COUNT(*) FROM purchase_invoice_lines pil WHERE pil.invoice_id = pi.id),0) AS line_count
+       FROM purchase_invoices pi
+       LEFT JOIN purchase_orders po ON po.id = pi.po_id AND po.company_id = pi.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY pi.date, pi.number`,
+    params,
+  );
+  let tSubtotal = 0n, tTax = 0n, tTotal = 0n, tExtra = 0n, tRounding = 0n, tLines = 0;
+  const rows = r.rows.map((x) => {
+    const subtotal = dec(x.total);
+    const tax = dec(x.tax_amount);
+    const grand = subtotal + tax;
+    const extra = dec(x.extra_cost_total);
+    const rounding = dec(x.rounding_amount);
+    tSubtotal += subtotal; tTax += tax; tTotal += grand;
+    tExtra += extra; tRounding += rounding; tLines += Number(x.line_count);
+    const d = x.date instanceof Date ? x.date.toISOString().slice(0, 10) : String(x.date).slice(0, 10);
+    const due = x.due_date
+      ? (x.due_date instanceof Date ? x.due_date.toISOString().slice(0, 10) : String(x.due_date).slice(0, 10))
+      : "";
+    return {
+      id: x.id,
+      number: x.number,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      supplier: x.supplier_name,
+      status: x.status,
+      poNumber: x.po_number ?? "",
+      dueDate: due,
+      dueDateDisplay: due ? formatReportDate(due, dateFormat) : "",
+      kind: x.kind,
+      lineCount: Number(x.line_count),
+      extraCost: fmt(extra),
+      rounding: fmt(rounding),
+      subtotal: fmt(subtotal),
+      tax: fmt(tax),
+      total: fmt(grand),
+      memo: x.memo,
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    dateFormat,
+    rows,
+    totals: {
+      invoices: rows.length,
+      lines: tLines,
+      extraCost: fmt(tExtra),
+      rounding: fmt(tRounding),
+      subtotal: fmt(tSubtotal),
+      tax: fmt(tTax),
+      total: fmt(tTotal),
+    },
+  };
+}
+
+export async function purchaseInvoicesDetail(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["pi.company_id = $1"];
+  if (from) { params.push(from); cond.push(`pi.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`pi.date <= $${params.length}`); }
+  const r = await db.query<{
+    invoice_id: string; invoice_number: string; date: string | Date; supplier_name: string;
+    status: string; kind: string; line_id: string; item_id: string | null; item_code: string | null;
+    item_name: string | null; description: string; account_code: string | null; account_name: string | null;
+    qty: string; unit_price: string; amount: string;
+  }>(
+    `SELECT pi.id AS invoice_id, pi.number AS invoice_number, pi.date, pi.supplier_name, pi.status, pi.kind,
+            pil.id AS line_id, pil.item_id, i.code AS item_code, i.name AS item_name,
+            pil.description, a.code AS account_code, a.name AS account_name,
+            pil.qty, pil.unit_price, pil.amount
+       FROM purchase_invoices pi
+       JOIN purchase_invoice_lines pil ON pil.invoice_id = pi.id AND pil.company_id = pi.company_id
+       LEFT JOIN items i ON i.id = pil.item_id AND i.company_id = pi.company_id
+       LEFT JOIN accounts a ON a.id = pil.account_id AND a.company_id = pi.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY pi.date, pi.number, pil.id`,
+    params,
+  );
+  let tQty = 0n, tAmount = 0n;
+  const invoiceIds = new Set<string>();
+  const rows = r.rows.map((x) => {
+    const qty = dec(x.qty);
+    const amount = dec(x.amount);
+    tQty += qty; tAmount += amount;
+    invoiceIds.add(x.invoice_id);
+    const d = x.date instanceof Date ? x.date.toISOString().slice(0, 10) : String(x.date).slice(0, 10);
+    return {
+      invoiceId: x.invoice_id,
+      invoiceNumber: x.invoice_number,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      supplier: x.supplier_name,
+      status: x.status,
+      kind: x.kind,
+      lineId: x.line_id,
+      itemId: x.item_id,
+      itemCode: x.item_code ?? "",
+      itemName: x.item_name ?? x.description,
+      description: x.description,
+      accountCode: x.account_code ?? "",
+      accountName: x.account_name ?? "",
+      qty: fmt(qty),
+      unitPrice: fmt(dec(x.unit_price)),
+      amount: fmt(amount),
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    dateFormat,
+    rows,
+    totals: {
+      invoices: invoiceIds.size,
+      lines: rows.length,
+      qty: fmt(tQty),
+      amount: fmt(tAmount),
+    },
+  };
+}
+
 export async function projectProfitLoss(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
   const from = optDate(fromRaw);
   const to = optDate(toRaw);

@@ -30,6 +30,8 @@ import {
   goodsReceiptsDetail,
   salesInvoicesReport,
   salesInvoicesDetail,
+  purchaseInvoicesReport,
+  purchaseInvoicesDetail,
   balanceSheetMulti,
   chartReport,
   incomeStatementMulti,
@@ -498,6 +500,26 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return salesInvoicesDetail(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/purchase-invoices")
+  async purchaseInvoices(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return purchaseInvoicesReport(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/purchase-invoices-detail")
+  async purchaseInvoicesDetail(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return purchaseInvoicesDetail(db, ctx.companyId, from, to);
   }
 
   @Get("reports/goods-receipts")
