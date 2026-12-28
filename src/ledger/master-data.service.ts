@@ -519,7 +519,7 @@ export async function createAccrual(
     payableAccountId = pay.rows[0].id;
   }
 
-  const number = await nextNumber(db, ctx.companyId, "ACC", "expense_accruals");
+  const number = await nextNumber(db, ctx.companyId, "ACC", "expense_accruals", undefined, ctx.userId);
   const memo = typeof body?.memo === "string" ? body.memo : "";
   const journal = await postJournal(db, {
     companyId: ctx.companyId,

@@ -128,9 +128,10 @@ export async function nextNumber(
   prefix: string,
   table = "journals",
   date?: string,
+  userId?: string | null,
 ): Promise<string> {
-  const fmtRes = await db.query<{ pattern: string; reset_period: string }>(
-    `SELECT pattern, reset_period FROM numbering_formats
+  const fmtRes = await db.query<{ pattern: string; reset_period: string; allowed_user_ids: unknown }>(
+    `SELECT pattern, reset_period, allowed_user_ids FROM numbering_formats
       WHERE company_id = $1 AND prefix = $2 AND is_active = true`,
     [companyId, prefix],
   );
@@ -142,6 +143,22 @@ export async function nextNumber(
     );
     const n = (rows.rows[0]?.n ?? 0) + 1;
     return `${prefix}-${String(n).padStart(6, "0")}`;
+  }
+  const allowed = Array.isArray(format.allowed_user_ids)
+    ? format.allowed_user_ids.map(String)
+    : typeof format.allowed_user_ids === "string"
+      ? (() => { try { const p = JSON.parse(format.allowed_user_ids as string); return Array.isArray(p) ? p.map(String) : []; } catch { return []; } })()
+      : [];
+  if (allowed.length) {
+    if (!userId) throw new LedgerError("User is not allowed to use this numbering format", 403);
+    const member = await db.query<{ role: string }>(
+      `SELECT role FROM memberships WHERE company_id = $1 AND user_id = $2`,
+      [companyId, userId],
+    );
+    const role = member.rows[0]?.role;
+    if (!role || (!["OWNER", "ADMIN"].includes(role) && !allowed.includes(userId))) {
+      throw new LedgerError("User is not allowed to use this numbering format", 403);
+    }
   }
   const refDate = date ? date : new Date().toISOString().slice(0, 10);
   if (!isDateStr(refDate)) throw new LedgerError("Invalid date", 400);
@@ -230,7 +247,7 @@ export async function postJournal(db: Queryable, input: PostJournalInput): Promi
     }
   }
 
-  const number = await nextNumber(db, input.companyId, input.source?.toUpperCase() || "JV", "journals", input.date);
+  const number = await nextNumber(db, input.companyId, input.source?.toUpperCase() || "JV", "journals", input.date, input.userId ?? undefined);
   const id = randomUUID();
   await db.query(
     `INSERT INTO journals (id, company_id, number, date, memo, status, source, created_by)

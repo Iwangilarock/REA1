@@ -20,7 +20,42 @@ interface NumberingFormatRow {
   pattern: string;
   reset_period: string;
   is_active: boolean;
+  allowed_user_ids: unknown;
   created_at: string | Date;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function allowedUsersOf(r: NumberingFormatRow): string[] {
+  if (Array.isArray(r.allowed_user_ids)) return r.allowed_user_ids.map(String);
+  if (typeof r.allowed_user_ids === "string") {
+    try {
+      const parsed = JSON.parse(r.allowed_user_ids);
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+async function checkAllowedUserIds(db: Queryable, companyId: string, value: unknown): Promise<string[]> {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new LedgerError("Invalid user id", 400);
+  const ids: string[] = [];
+  for (const raw of value) {
+    const id = String(raw ?? "").trim();
+    if (!UUID_RE.test(id)) throw new LedgerError("Invalid user id", 400);
+    if (!ids.includes(id)) ids.push(id);
+  }
+  if (ids.length) {
+    const r = await db.query(
+      `SELECT user_id FROM memberships WHERE company_id = $1 AND user_id = ANY($2::uuid[])`,
+      [companyId, ids],
+    );
+    if (r.rows.length !== ids.length) throw new LedgerError("User not found", 400);
+  }
+  return ids;
 }
 
 function formatJson(r: NumberingFormatRow) {
@@ -31,11 +66,12 @@ function formatJson(r: NumberingFormatRow) {
     pattern: r.pattern,
     resetPeriod: r.reset_period,
     isActive: Boolean(r.is_active),
+    allowedUserIds: allowedUsersOf(r),
     createdAt: r.created_at,
   };
 }
 
-const FORMAT_SELECT = `SELECT id, company_id, prefix, name, pattern, reset_period, is_active, created_at
+const FORMAT_SELECT = `SELECT id, company_id, prefix, name, pattern, reset_period, is_active, allowed_user_ids, created_at
   FROM numbering_formats`;
 
 async function getFormatRow(db: Queryable, companyId: string, id: string): Promise<NumberingFormatRow> {
@@ -160,7 +196,13 @@ export async function setNumberingCounter(
 export async function createNumberingFormat(
   db: Queryable,
   ctx: { companyId: string; userId: string },
-  body: { prefix?: string; name?: string; pattern?: string; resetPeriod?: string },
+  body: {
+    prefix?: string;
+    name?: string;
+    pattern?: string;
+    resetPeriod?: string;
+    allowedUserIds?: string[];
+  },
 ) {
   const prefix = body?.prefix;
   if (typeof prefix !== "string" || !PREFIX_RE.test(prefix)) {
@@ -173,6 +215,7 @@ export async function createNumberingFormat(
     throw new LedgerError("Invalid reset period", 400);
   }
   const name = typeof body?.name === "string" ? body.name : "";
+  const allowedUserIds = await checkAllowedUserIds(db, ctx.companyId, body?.allowedUserIds);
 
   const dup = await db.query(
     `SELECT 1 FROM numbering_formats WHERE company_id = $1 AND prefix = $2`,
@@ -182,9 +225,9 @@ export async function createNumberingFormat(
 
   const id = randomUUID();
   await db.query(
-    `INSERT INTO numbering_formats (id, company_id, prefix, name, pattern, reset_period, is_active)
-     VALUES ($1,$2,$3,$4,$5,$6,true)`,
-    [id, ctx.companyId, prefix, name, pattern, resetPeriod],
+    `INSERT INTO numbering_formats (id, company_id, prefix, name, pattern, reset_period, is_active, allowed_user_ids)
+     VALUES ($1,$2,$3,$4,$5,$6,true,$7::jsonb)`,
+    [id, ctx.companyId, prefix, name, pattern, resetPeriod, JSON.stringify(allowedUserIds)],
   );
   await audit(db, {
     companyId: ctx.companyId,
@@ -192,7 +235,7 @@ export async function createNumberingFormat(
     action: "CREATE",
     entity: "numbering_format",
     entityId: id,
-    detail: { prefix, pattern, resetPeriod },
+    detail: { prefix, pattern, resetPeriod, allowedUserIds },
   });
   return formatJson(await getFormatRow(db, ctx.companyId, id));
 }
@@ -201,7 +244,13 @@ export async function updateNumberingFormat(
   db: Queryable,
   ctx: { companyId: string; userId: string },
   id: string,
-  body: { name?: string; pattern?: string; resetPeriod?: string; isActive?: boolean },
+  body: {
+    name?: string;
+    pattern?: string;
+    resetPeriod?: string;
+    isActive?: boolean;
+    allowedUserIds?: string[];
+  },
 ) {
   const cur = await getFormatRow(db, ctx.companyId, id);
   const name = body?.name !== undefined ? String(body.name) : cur.name;
@@ -218,12 +267,16 @@ export async function updateNumberingFormat(
     resetPeriod = body.resetPeriod;
   }
   const isActive = body?.isActive !== undefined ? Boolean(body.isActive) : cur.is_active;
+  const allowedUserIds =
+    body?.allowedUserIds !== undefined
+      ? await checkAllowedUserIds(db, ctx.companyId, body.allowedUserIds)
+      : allowedUsersOf(cur);
 
   await db.query(
     `UPDATE numbering_formats
-        SET name = $1, pattern = $2, reset_period = $3, is_active = $4
-      WHERE id = $5 AND company_id = $6`,
-    [name, pattern, resetPeriod, isActive, id, ctx.companyId],
+        SET name = $1, pattern = $2, reset_period = $3, is_active = $4, allowed_user_ids = $5::jsonb
+      WHERE id = $6 AND company_id = $7`,
+    [name, pattern, resetPeriod, isActive, JSON.stringify(allowedUserIds), id, ctx.companyId],
   );
   await audit(db, {
     companyId: ctx.companyId,
@@ -231,7 +284,7 @@ export async function updateNumberingFormat(
     action: "UPDATE",
     entity: "numbering_format",
     entityId: id,
-    detail: { prefix: cur.prefix, pattern, resetPeriod, isActive },
+    detail: { prefix: cur.prefix, pattern, resetPeriod, isActive, allowedUserIds },
   });
   return formatJson(await getFormatRow(db, ctx.companyId, id));
 }

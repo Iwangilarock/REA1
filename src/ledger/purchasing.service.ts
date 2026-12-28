@@ -186,7 +186,7 @@ export async function createPurchaseOrder(
   const lines = normalizeLines(body.lines);
   for (const l of lines) l.itemId = await resolveItemId(db, ctx.companyId, l.itemId);
   const total = lines.reduce((acc, l) => acc + l.amount, 0n);
-  const number = await nextNumber(db, ctx.companyId, "PO", "purchase_orders");
+  const number = await nextNumber(db, ctx.companyId, "PO", "purchase_orders", undefined, ctx.userId);
   const id = randomUUID();
   await db.query(
     `INSERT INTO purchase_orders (id, company_id, number, date, supplier_name, contact_id, status, memo, total)
@@ -448,7 +448,7 @@ export async function createGoodsReceipt(
     }
   }
 
-  const number = await nextNumber(db, ctx.companyId, "GR", "goods_receipts");
+  const number = await nextNumber(db, ctx.companyId, "GR", "goods_receipts", undefined, ctx.userId);
   const purchasePref = await purchasePrefs(db, ctx.companyId);
   const invAccount = await accountIdByCode(db, ctx.companyId, purchasePref.purchaseAccount);
   const accruedAccount = await accountIdByCode(db, ctx.companyId, purchasePref.accruedPurchaseAccount);
@@ -809,7 +809,7 @@ export async function createPurchaseInvoice(
     : total + tax;
   journalLines.push({ accountId: apAccount, credit: fmt(mainApCredit) });
 
-  const number = await nextNumber(db, ctx.companyId, "PI", "purchase_invoices");
+  const number = await nextNumber(db, ctx.companyId, "PI", "purchase_invoices", undefined, ctx.userId);
   const memo = body.memo === undefined ? purchasePref.purchaseMemo : body.memo;
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
@@ -1022,7 +1022,7 @@ export async function createPurchasePayment(
   if (!bankRow) throw new LedgerError("Bank account not found", 404);
 
   const apAccount = await accountIdByCode(db, ctx.companyId, "2100");
-  const number = await nextNumber(db, ctx.companyId, "PPY", "purchase_payments");
+  const number = await nextNumber(db, ctx.companyId, "PPY", "purchase_payments", undefined, ctx.userId);
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
     date: body.date,

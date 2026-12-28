@@ -699,7 +699,7 @@ export async function createPayroll(
   const pph21Due = body.pph21DueDate ?? pphDueDate(body.period);
   if (!isValidDateStr(pph21Due)) throw new LedgerError("Invalid pph21DueDate", 400);
 
-  const number = await nextNumber(db, ctx.companyId, "PRL", "payrolls");
+  const number = await nextNumber(db, ctx.companyId, "PRL", "payrolls", undefined, ctx.userId);
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
     date: body.date,

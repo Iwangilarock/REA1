@@ -196,7 +196,7 @@ export async function createFixedAsset(
   const creditAccountId = await resolveAccount(db, ctx.companyId, body.creditAccountId, String(pref.creditAccount || "1110"));
 
   const location = typeof body.location === "string" ? body.location.trim() : "";
-  const number = await nextNumber(db, ctx.companyId, "FA", "fixed_assets");
+  const number = await nextNumber(db, ctx.companyId, "FA", "fixed_assets", undefined, ctx.userId);
   const id = randomUUID();
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
@@ -575,7 +575,7 @@ export async function createDepreciationRun(
   const total = prepared.reduce((acc, p) => acc + p.amount, 0n);
   if (total <= 0n || prepared.length === 0) throw new LedgerError("No depreciable assets", 400);
 
-  const number = await nextNumber(db, ctx.companyId, "DEP", "depreciation_runs");
+  const number = await nextNumber(db, ctx.companyId, "DEP", "depreciation_runs", undefined, ctx.userId);
   const id = randomUUID();
 
   const groups = new Map<string, { depr: string; accum: string; amount: bigint }>();

@@ -150,7 +150,7 @@ export async function createQuotation(
   const tax = quoteTax(body.taxAmount);
   const subtotal = lines.reduce((acc, l) => acc + l.amount, 0n);
   const total = subtotal + tax;
-  const number = await nextNumber(db, ctx.companyId, "QT", "quotations");
+  const number = await nextNumber(db, ctx.companyId, "QT", "quotations", undefined, ctx.userId);
   const id = randomUUID();
   const customerId = typeof body.customerId === "string" && body.customerId ? body.customerId : null;
   const customerName = String(body.customerName ?? "");
@@ -442,7 +442,7 @@ export async function transferBudget(
     fmt(toAmount + amount), toBud.id, ctx.companyId,
   ]);
 
-  const number = await nextNumber(db, ctx.companyId, "BT", "budget_transfers");
+  const number = await nextNumber(db, ctx.companyId, "BT", "budget_transfers", undefined, ctx.userId);
   const id = randomUUID();
   await db.query(
     `INSERT INTO budget_transfers (id, company_id, number, period, from_account_id, to_account_id, amount, memo, created_by)

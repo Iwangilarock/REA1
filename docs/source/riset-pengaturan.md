@@ -263,7 +263,7 @@ Legenda status (dicek ke kode `src/ledger`, `src/auth`, `db/migrations`, `docs/F
 
 **Aturan penting.** Sertakan Tahun/Bulan di format bila reset bulanan/tahunan agar tidak bentrok; jumlah digit cukup untuk volume; bulan Romawi dipilih sebagai komponen Bulan (Romawi).
 
-**Status.** **ADA** — `nextNumber()` di `src/ledger.ts` dengan `numbering_formats` (pola `{PREFIX}`, `{YYYY}`, `{YY}`, `{MM}`, `{DD}`, `{ROMAN}`, `{SEQ}`, `{SEQ:n}`, reset `NONE`/`YEARLY`/`MONTHLY`) dan `numbering_counters`; CRUD `numbering-formats` + `preview` (F21). Sejak F107, `GET/PUT /numbering-formats/:id/counters` (`numbering.service.ts` `listNumberingCounters`/`setNumberingCounter`, UI bagian "Counter Per Periode", audit `numbering_counter`) memungkinkan melihat dan mengatur counter per periode untuk melanjutkan nomor transaksi. Belum: pembatasan penomoran ke pengguna tertentu (akses pengguna per format).
+**Status.** **ADA** — `nextNumber()` di `src/ledger.ts` dengan `numbering_formats` (pola `{PREFIX}`, `{YYYY}`, `{YY}`, `{MM}`, `{DD}`, `{ROMAN}`, `{SEQ}`, `{SEQ:n}`, reset `NONE`/`YEARLY`/`MONTHLY`) dan `numbering_counters`; CRUD `numbering-formats` + `preview` (F21). Sejak F107, `GET/PUT /numbering-formats/:id/counters` (`numbering.service.ts` `listNumberingCounters`/`setNumberingCounter`, UI bagian "Counter Per Periode", audit `numbering_counter`) memungkinkan melihat dan mengatur counter per periode untuk melanjutkan nomor transaksi. Sejak F110, akses pengguna per format tersedia lewat `numbering_formats.allowed_user_ids` (migrasi `0086_f110_numbering_access.sql`), ditegakkan di `nextNumber()` (403 bagi pengguna tak terdaftar selain OWNER/ADMIN), dengan UI pilihan multi pengguna dan tombol Edit; test `test/f110-numbering-access.test.ts`.
 
 ---
 

@@ -251,7 +251,7 @@ export async function createPphFinalWithholding(
     memo = `PPh Final dipotong pihak lain ${counterpartName} - ${taxObject}`;
   }
 
-  const number = await nextNumber(db, ctx.companyId, NUMBER_PREFIX[taxKind], "pph_final_withholdings");
+  const number = await nextNumber(db, ctx.companyId, NUMBER_PREFIX[taxKind], "pph_final_withholdings", undefined, ctx.userId);
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
     date,

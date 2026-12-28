@@ -185,7 +185,7 @@ export async function createEmployeeLoan(db: Queryable, ctx: { companyId: string
   const installmentAmount = (total + BigInt(installments) - 1n) / BigInt(installments);
   const bank = await resolveBank(db, ctx.companyId, body.bankAccountId);
   const receivable = await accountIdByCode(db, ctx.companyId, "1170");
-  const number = await nextNumber(db, ctx.companyId, "EL", "employee_loans", body.date);
+  const number = await nextNumber(db, ctx.companyId, "EL", "employee_loans", body.date, ctx.userId);
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
     date: body.date,
@@ -278,7 +278,7 @@ export async function addEmployeeLoanPayment(
   const bank = await resolveBank(db, ctx.companyId, body.bankAccountId);
   const receivable = await accountIdByCode(db, ctx.companyId, "1170");
   const interestIncome = await accountIdByCode(db, ctx.companyId, "4200");
-  const number = await nextNumber(db, ctx.companyId, "ELP", "employee_loan_payments", body.date);
+  const number = await nextNumber(db, ctx.companyId, "ELP", "employee_loan_payments", body.date, ctx.userId);
   const lines: { accountId: string; debit?: string; credit?: string }[] = [
     { accountId: bank.accountId, debit: fmt(amount) },
   ];

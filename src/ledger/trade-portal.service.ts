@@ -665,7 +665,7 @@ export async function createPortalOrder(
   }
   const total = created.reduce((acc, l) => acc + l.amount, 0n);
   const id = randomUUID();
-  const number = await nextNumber(db, ctx.companyId, "TPO", "trade_portal_orders");
+  const number = await nextNumber(db, ctx.companyId, "TPO", "trade_portal_orders", undefined, ctx.userId);
   const status = paymentType === "TEMPO" ? "PENDING_CONFIRM" : "PENDING_PAYMENT";
   await db.query(
     `INSERT INTO trade_portal_orders (id, company_id, portal_id, agent_id, number, date, payment_type, status,

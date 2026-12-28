@@ -200,7 +200,7 @@ export async function createSalesOrder(
   const linesTotal = lines.reduce((acc, l) => acc + l.amount, 0n);
   const discountAmount = normalizeHeaderDiscount(body.discountAmount, linesTotal);
   const total = linesTotal - discountAmount;
-  const number = await nextNumber(db, ctx.companyId, "SO", "sales_orders");
+  const number = await nextNumber(db, ctx.companyId, "SO", "sales_orders", undefined, ctx.userId);
   const id = randomUUID();
   await db.query(
     `INSERT INTO sales_orders (id, company_id, number, date, customer_name, contact_id, status, memo, total,
@@ -529,7 +529,7 @@ export async function createDelivery(
     }
   }
 
-  const number = await nextNumber(db, ctx.companyId, "DO", "deliveries");
+  const number = await nextNumber(db, ctx.companyId, "DO", "deliveries", undefined, ctx.userId);
   const accruedAccount = await accountIdByCode(db, ctx.companyId, "1190");
   const salesPref = await salesPrefs(db, ctx.companyId);
   const revenueAccount = await accountIdByCode(db, ctx.companyId, salesPref.salesAccount);
@@ -956,7 +956,7 @@ export async function createSalesInvoice(
   }
   const journalLines = projectId ? baseLines.map((l) => ({ ...l, projectId })) : baseLines;
 
-  const number = await nextNumber(db, ctx.companyId, "SI", "sales_invoices");
+  const number = await nextNumber(db, ctx.companyId, "SI", "sales_invoices", undefined, ctx.userId);
   const memo = body.memo === undefined ? salesPref.salesMemo : body.memo;
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
@@ -1338,7 +1338,7 @@ export async function createSalesReceipt(
   if (!bankRow) throw new LedgerError("Bank account not found", 404);
 
   const arAccount = await accountIdByCode(db, ctx.companyId, "1200");
-  const number = await nextNumber(db, ctx.companyId, "SPY", "sales_receipts");
+  const number = await nextNumber(db, ctx.companyId, "SPY", "sales_receipts", undefined, ctx.userId);
   const lines: { accountId: string; debit?: string; credit?: string }[] = [
     { accountId: bankRow.account_id, debit: fmt(baseAmount) },
   ];

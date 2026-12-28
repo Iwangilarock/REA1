@@ -227,7 +227,7 @@ export async function createPaymentOrder(
   }
 
   const id = randomUUID();
-  const number = await nextNumber(db, ctx.companyId, "PYO", "payment_orders");
+  const number = await nextNumber(db, ctx.companyId, "PYO", "payment_orders", undefined, ctx.userId);
   const memo = String(body?.memo ?? `Perintah pembayaran ${number}`);
   await db.query(
     `INSERT INTO payment_orders (id, company_id, number, date, supplier_name, bank_account_id, memo, status)
@@ -390,7 +390,7 @@ export async function createSupplierTransfer(
         memo: body?.memo ?? `Transfer pemasok ${po.rows[0].number}`,
       });
       const trId = randomUUID();
-      const number = await nextNumber(db, ctx.companyId, "SPT", "supplier_transfers");
+      const number = await nextNumber(db, ctx.companyId, "SPT", "supplier_transfers", undefined, ctx.userId);
       await db.query(
         `INSERT INTO supplier_transfers
            (id, company_id, number, date, payment_order_id, purchase_invoice_id, bank_account_id,
@@ -433,7 +433,7 @@ export async function createSupplierTransfer(
     memo: body?.memo ?? `Transfer pemasok ${inv.number}`,
   });
   const trId = randomUUID();
-  const number = await nextNumber(db, ctx.companyId, "SPT", "supplier_transfers");
+  const number = await nextNumber(db, ctx.companyId, "SPT", "supplier_transfers", undefined, ctx.userId);
   await db.query(
     `INSERT INTO supplier_transfers
        (id, company_id, number, date, payment_order_id, purchase_invoice_id, bank_account_id,
@@ -537,7 +537,7 @@ export async function createSupplierClaim(
   }
 
   const id = randomUUID();
-  const number = await nextNumber(db, ctx.companyId, "SCL", "supplier_claims");
+  const number = await nextNumber(db, ctx.companyId, "SCL", "supplier_claims", undefined, ctx.userId);
   const memo = String(body?.memo ?? `Klaim pemasok ${number}`);
   const apAccount = await accountIdByCode(db, ctx.companyId, "2100");
   const invAccount = await accountIdByCode(db, ctx.companyId, "1300");
@@ -656,7 +656,7 @@ export async function createThirdPartyPayment(
   const apAccount = await accountIdByCode(db, ctx.companyId, "2100");
   const payableAccount = await accountIdByCode(db, ctx.companyId, "2160");
   const id = randomUUID();
-  const number = await nextNumber(db, ctx.companyId, "TPP", "third_party_payments");
+  const number = await nextNumber(db, ctx.companyId, "TPP", "third_party_payments", undefined, ctx.userId);
   const memo = String(body?.memo ?? `Dilunasi pihak ketiga ${partyName} untuk ${inv.number}`);
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
@@ -778,7 +778,7 @@ export async function createImportVat(
     ? (await bankAccountInfo(db, ctx.companyId, body.bankAccountId)).account_id
     : await accountIdByCode(db, ctx.companyId, "2100");
   const id = randomUUID();
-  const number = await nextNumber(db, ctx.companyId, "PIV", "purchase_invoice_import_vats");
+  const number = await nextNumber(db, ctx.companyId, "PIV", "purchase_invoice_import_vats", undefined, ctx.userId);
   const memo = String(body?.memo ?? `PPN impor valas ${currencyCode} ${inv.number}`);
   const journal = await postJournal(db, {
     companyId: ctx.companyId,

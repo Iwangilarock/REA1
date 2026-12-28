@@ -1208,7 +1208,7 @@ export async function createContractorMaterial(
   }
 
   const totalCost = prepared.reduce((acc, l) => acc + l.totalCost, 0n);
-  const number = await nextNumber(db, ctx.companyId, "CPM", "contractor_materials");
+  const number = await nextNumber(db, ctx.companyId, "CPM", "contractor_materials", undefined, ctx.userId);
   const id = randomUUID();
   await db.query(
     `INSERT INTO contractor_materials
@@ -1422,7 +1422,7 @@ export async function createSurvey(
     });
   }
 
-  const number = await nextNumber(db, ctx.companyId, "CSV", "contractor_surveys");
+  const number = await nextNumber(db, ctx.companyId, "CSV", "contractor_surveys", undefined, ctx.userId);
   const id = randomUUID();
   await db.query(
     `INSERT INTO contractor_surveys (id, company_id, project_id, number, date, surveyor, memo, created_by)
@@ -1592,7 +1592,7 @@ export async function createClosing(
     });
   }
   const totalCost = prepared.reduce((acc, l) => acc + l.totalCost, 0n);
-  const number = await nextNumber(db, ctx.companyId, "CCL", "contractor_closings");
+  const number = await nextNumber(db, ctx.companyId, "CCL", "contractor_closings", undefined, ctx.userId);
   const id = randomUUID();
   await db.query(
     `INSERT INTO contractor_closings

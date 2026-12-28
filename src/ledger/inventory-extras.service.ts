@@ -199,7 +199,7 @@ export async function createOrderWork(
     soId = so.rows[0].id;
   }
 
-  const number = await nextNumber(db, ctx.companyId, "OWK", "order_works");
+  const number = await nextNumber(db, ctx.companyId, "OWK", "order_works", undefined, ctx.userId);
   const id = randomUUID();
   const description = typeof body.description === "string" && body.description.trim() !== ""
     ? body.description.trim()

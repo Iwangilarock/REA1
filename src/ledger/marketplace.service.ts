@@ -93,7 +93,7 @@ export async function createMarketplacePayout(
   if (fee > 0n) lines.push({ accountId: feeAccount, debit: fmt(fee) });
   lines.push({ accountId: arAccount, credit: fmt(gross) });
 
-  const number = await nextNumber(db, ctx.companyId, "MPY", "marketplace_payouts");
+  const number = await nextNumber(db, ctx.companyId, "MPY", "marketplace_payouts", undefined, ctx.userId);
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
     date,

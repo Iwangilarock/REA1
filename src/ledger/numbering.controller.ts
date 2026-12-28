@@ -31,7 +31,7 @@ export class NumberingController {
   @Post("numbering-formats")
   async create(
     @Req() req: Request,
-    @Body() body: { prefix?: string; name?: string; pattern?: string; resetPeriod?: string },
+    @Body() body: { prefix?: string; name?: string; pattern?: string; resetPeriod?: string; allowedUserIds?: string[] },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "numbering");
@@ -43,7 +43,7 @@ export class NumberingController {
   async update(
     @Req() req: Request,
     @Param("id") id: string,
-    @Body() body: { name?: string; pattern?: string; resetPeriod?: string; isActive?: boolean },
+    @Body() body: { name?: string; pattern?: string; resetPeriod?: string; isActive?: boolean; allowedUserIds?: string[] },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "numbering");

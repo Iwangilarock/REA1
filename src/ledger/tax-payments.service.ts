@@ -236,7 +236,7 @@ export async function createTaxPayment(
   const label = TAX_PAYMENT_LABEL[taxKind] ?? taxKind;
   const memo = memoInput || `Setoran ${label} masa ${period}${ntpn ? ` NTPN ${ntpn}` : ""}`;
 
-  const number = await nextNumber(db, ctx.companyId, "SSP", "tax_payments");
+  const number = await nextNumber(db, ctx.companyId, "SSP", "tax_payments", undefined, ctx.userId);
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
     date,

@@ -157,7 +157,7 @@ export async function createInvoiceExchange(
   }
 
   const id = randomUUID();
-  const number = await nextNumber(db, ctx.companyId, "IFX", "invoice_exchanges");
+  const number = await nextNumber(db, ctx.companyId, "IFX", "invoice_exchanges", undefined, ctx.userId);
   const memo = String(body.memo ?? `Tukar faktur ${number}`);
   const ar = await accountIdByCode(db, ctx.companyId, "1200");
   const ap = await accountIdByCode(db, ctx.companyId, "2100");
@@ -293,7 +293,7 @@ export async function createCustomerClaim(
   }
 
   const id = randomUUID();
-  const number = await nextNumber(db, ctx.companyId, "CCL", "customer_claims");
+  const number = await nextNumber(db, ctx.companyId, "CCL", "customer_claims", undefined, ctx.userId);
   const memo = String(body.memo ?? `Klaim pelanggan ${number}`);
   const claimAccount = await accountIdByCode(db, ctx.companyId, "4210");
   const creditAccount = await accountIdByCode(db, ctx.companyId, settlement === "CASH" ? "1100" : "1200");
@@ -446,7 +446,7 @@ export async function createPacking(
   }
   const items = Array.isArray(body?.items) ? body.items : [];
   const id = randomUUID();
-  const number = await nextNumber(db, ctx.companyId, "PCK", "packings");
+  const number = await nextNumber(db, ctx.companyId, "PCK", "packings", undefined, ctx.userId);
   await db.query(
     `INSERT INTO packings (id, company_id, number, date, customer_name, sales_invoice_id, address, courier, tracking_no, memo, status)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'DRAFT')`,

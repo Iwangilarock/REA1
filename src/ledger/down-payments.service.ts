@@ -288,7 +288,7 @@ async function createDownPayment(
   const table = kind === "SALES" ? "sales_down_payments" : "purchase_down_payments";
   const partyCol = kind === "SALES" ? "customer_name" : "supplier_name";
   const prefix = kind === "SALES" ? "SDP" : "PDP";
-  const number = await nextNumber(db, ctx.companyId, prefix, table);
+  const number = await nextNumber(db, ctx.companyId, prefix, table, undefined, ctx.userId);
   const memo = body.memo ?? `Uang muka ${number}`;
 
   let amount: bigint;
@@ -874,7 +874,7 @@ async function createReturn(
   const partyCol = kind === "SALES" ? "customer_name" : "supplier_name";
   const partyName = (kind === "SALES" ? invRow.customer_name : invRow.supplier_name) ?? "";
   const prefix = kind === "SALES" ? "SR" : "PR";
-  const number = await nextNumber(db, ctx.companyId, prefix, table);
+  const number = await nextNumber(db, ctx.companyId, prefix, table, undefined, ctx.userId);
 
   let settlementType: string;
   let settlementAmount: bigint;
@@ -1314,7 +1314,7 @@ async function refundDownPayment(
   const bank = await resolveBank(db, ctx.companyId, body?.bankAccountId ?? dpRow.bank_account_id ?? undefined, "1100");
   const dpAccount = await accountIdByCode(db, ctx.companyId, kind === "SALES" ? "2130" : "1250");
   const date = body?.date ?? dpRow.date;
-  const number = await nextNumber(db, ctx.companyId, kind === "SALES" ? "SDPR" : "PDPR", "down_payment_refunds");
+  const number = await nextNumber(db, ctx.companyId, kind === "SALES" ? "SDPR" : "PDPR", "down_payment_refunds", undefined, ctx.userId);
   const memo = body?.memo ?? `Refund uang muka ${dpRow.number}`;
   const journal = await postJournal(db, {
     companyId: ctx.companyId,

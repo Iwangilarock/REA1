@@ -288,7 +288,7 @@ export async function createFxTransaction(
     const current = await balanceOf(db, ctx.companyId, fx.id);
     if (qty > current) throw new LedgerError("Insufficient foreign currency balance", 400);
   }
-  const number = await nextNumber(db, ctx.companyId, "FX", "fx_transactions");
+  const number = await nextNumber(db, ctx.companyId, "FX", "fx_transactions", undefined, ctx.userId);
   const amt = fmt(amount);
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
@@ -459,7 +459,7 @@ export async function createFxRevaluation(
   if (gainTotal > 0n) lines.push({ accountId: gainAccount, credit: fmt(gainTotal) });
   if (lossTotal > 0n) lines.push({ accountId: lossAccount, debit: fmt(lossTotal) });
 
-  const number = await nextNumber(db, ctx.companyId, "FXR", "fx_revaluations");
+  const number = await nextNumber(db, ctx.companyId, "FXR", "fx_revaluations", undefined, ctx.userId);
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
     date,

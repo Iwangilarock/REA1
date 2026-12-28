@@ -175,7 +175,7 @@ export async function createBankLoan(db: Queryable, ctx: { companyId: string; us
   const installmentAmount = (total + BigInt(installments) - 1n) / BigInt(installments);
   const bank = await resolveBank(db, ctx.companyId, body.bankAccountId);
   const payable = await accountIdByCode(db, ctx.companyId, "2120");
-  const number = await nextNumber(db, ctx.companyId, "BL", "bank_loans", body.date);
+  const number = await nextNumber(db, ctx.companyId, "BL", "bank_loans", body.date, ctx.userId);
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
     date: body.date,
@@ -262,7 +262,7 @@ export async function addBankLoanPayment(
   const bank = await resolveBank(db, ctx.companyId, body.bankAccountId);
   const payable = await accountIdByCode(db, ctx.companyId, "2120");
   const interestExpense = await accountIdByCode(db, ctx.companyId, "6240");
-  const number = await nextNumber(db, ctx.companyId, "BLP", "bank_loan_payments", body.date);
+  const number = await nextNumber(db, ctx.companyId, "BLP", "bank_loan_payments", body.date, ctx.userId);
   const lines: { accountId: string; debit?: string; credit?: string }[] = [];
   if (principalPortion > 0n) lines.push({ accountId: payable, debit: fmt(principalPortion) });
   if (interestPortion > 0n) lines.push({ accountId: interestExpense, debit: fmt(interestPortion) });

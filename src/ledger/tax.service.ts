@@ -396,7 +396,7 @@ export async function createTaxInvoice(
   const taxInvoiceNo = `${prefix}-${year}-${String(ser.next_no).padStart(8, "0")}`;
   await db.query(`UPDATE tax_invoice_serials SET next_no = next_no + 1 WHERE id = $1`, [ser.id]);
 
-  const number = await nextNumber(db, ctx.companyId, "FP", "tax_invoices");
+  const number = await nextNumber(db, ctx.companyId, "FP", "tax_invoices", undefined, ctx.userId);
   const id = randomUUID();
   await db.query(
     `INSERT INTO tax_invoices

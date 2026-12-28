@@ -156,7 +156,7 @@ export async function createPriceAdjustment(
     lines.push({ itemId, newPrice, discountPercent });
   }
 
-  const number = await nextNumber(db, ctx.companyId, "PA", "price_adjustments");
+  const number = await nextNumber(db, ctx.companyId, "PA", "price_adjustments", undefined, ctx.userId);
   const id = randomUUID();
   await db.query(
     `INSERT INTO price_adjustments (id, company_id, number, date, sales_category_id, memo)

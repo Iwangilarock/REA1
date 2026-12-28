@@ -336,7 +336,7 @@ export async function createPrepaidExpense(
   if (!bank) throw new LedgerError("Bank account not found", 400);
 
   const memoInput = optionalStr(body?.memo, 300);
-  const number = await nextNumber(db, ctx.companyId, "PBD", "prepaid_expenses");
+  const number = await nextNumber(db, ctx.companyId, "PBD", "prepaid_expenses", undefined, ctx.userId);
   const memo = memoInput || `${label} ${name} ${months} bulan`;
   const journal = await postJournal(db, {
     companyId: ctx.companyId,

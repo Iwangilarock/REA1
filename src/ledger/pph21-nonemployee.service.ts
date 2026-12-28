@@ -322,7 +322,7 @@ export async function createPph21Withholding(
     memo = `${label} dipotong pihak lain ${counterpartName} - ${objLabel}`;
   }
 
-  const number = await nextNumber(db, ctx.companyId, NUMBER_PREFIX[taxKind], "pph21_withholdings");
+  const number = await nextNumber(db, ctx.companyId, NUMBER_PREFIX[taxKind], "pph21_withholdings", undefined, ctx.userId);
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
     date,

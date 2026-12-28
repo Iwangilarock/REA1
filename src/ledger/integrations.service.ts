@@ -532,7 +532,7 @@ export async function createProforma(
     };
   });
   const total = lines.reduce((acc, l) => acc + dec(l.amount), 0n);
-  const number = await nextNumber(db, ctx.companyId, "PF", "proforma_invoices");
+  const number = await nextNumber(db, ctx.companyId, "PF", "proforma_invoices", undefined, ctx.userId);
   const id = randomUUID();
   await db.query(
     `INSERT INTO proforma_invoices

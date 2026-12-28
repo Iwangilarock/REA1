@@ -949,7 +949,7 @@ export async function createItemTransfer(
     itemId: item.id, warehouseId: fromWh.id, qty, date: body.date, refType: "TRF", refId: "",
     serials: body.serials, batchNo: body.batchNo,
   });
-  const number = await nextNumber(db, ctx.companyId, "TRF", "item_transfers");
+  const number = await nextNumber(db, ctx.companyId, "TRF", "item_transfers", undefined, ctx.userId);
   const id = randomUUID();
   await db.query(
     `INSERT INTO item_transfers
@@ -1129,7 +1129,7 @@ export async function createStockOpname(
       itemIds = all.rows.map((x) => x.id);
     }
   }
-  const number = await nextNumber(db, ctx.companyId, "OPN", "stock_opnames");
+  const number = await nextNumber(db, ctx.companyId, "OPN", "stock_opnames", undefined, ctx.userId);
   const id = randomUUID();
   await db.query(
     `INSERT INTO stock_opnames (id, company_id, number, date, warehouse_id, status, memo, journal_refs)

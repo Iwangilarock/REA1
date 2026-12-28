@@ -141,7 +141,7 @@ export async function createPurchaseRequisition(
   if (body.neededDate && !isValidDate(body.neededDate)) throw new LedgerError("Invalid neededDate", 400);
   const lines = await normalizeLines(db, ctx.companyId, body.lines);
   const total = lines.reduce((acc, l) => acc + l.amount, 0n);
-  const number = await nextNumber(db, ctx.companyId, "PRQ", "purchase_requisitions", body.date);
+  const number = await nextNumber(db, ctx.companyId, "PRQ", "purchase_requisitions", body.date, ctx.userId);
   const id = randomUUID();
   await db.query(
     `INSERT INTO purchase_requisitions

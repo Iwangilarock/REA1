@@ -223,7 +223,7 @@ export async function createPph23Withholding(
     memo = `PPh 23 dipotong pihak lain ${counterpartName} - ${taxObject}`;
   }
 
-  const number = await nextNumber(db, ctx.companyId, "BP23", "pph23_withholdings");
+  const number = await nextNumber(db, ctx.companyId, "BP23", "pph23_withholdings", undefined, ctx.userId);
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
     date,

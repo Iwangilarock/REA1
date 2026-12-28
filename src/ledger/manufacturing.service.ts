@@ -89,7 +89,7 @@ export async function createBom(
     seen.add(comp.id);
     lines.push({ itemId: comp.id, qty: lqty });
   }
-  const number = await nextNumber(db, ctx.companyId, "BOM", "boms");
+  const number = await nextNumber(db, ctx.companyId, "BOM", "boms", undefined, ctx.userId);
   const id = randomUUID();
   await db.query(
     `INSERT INTO boms (id, company_id, number, item_id, qty, is_active) VALUES ($1,$2,$3,$4,$5,true)`,
@@ -168,7 +168,7 @@ export async function createManufacturingOrder(
     [body.bomId, ctx.companyId],
   );
   if (!bom.rows.length) throw new LedgerError("BOM not found", 404);
-  const number = await nextNumber(db, ctx.companyId, "MO", "manufacturing_orders");
+  const number = await nextNumber(db, ctx.companyId, "MO", "manufacturing_orders", undefined, ctx.userId);
   const id = randomUUID();
   await db.query(
     `INSERT INTO manufacturing_orders (id, company_id, number, bom_id, item_id, qty, date, status, memo)
@@ -296,7 +296,7 @@ export async function createWorkOrder(
   );
   const remaining = dec(mo.qty) - dec(used.rows[0]?.qty ?? "0");
   if (qty > remaining) throw new LedgerError("Work order qty exceeds remaining MO qty", 400);
-  const number = await nextNumber(db, ctx.companyId, "WO", "work_orders");
+  const number = await nextNumber(db, ctx.companyId, "WO", "work_orders", undefined, ctx.userId);
   const id = randomUUID();
   await db.query(
     `INSERT INTO work_orders (id, company_id, number, mo_id, item_id, qty, date, status, due_date, memo)
@@ -474,7 +474,7 @@ export async function createMaterialIssue(
     }
   }
   const totalCost = prepared.reduce((acc, l) => acc + l.amount, 0n);
-  const number = await nextNumber(db, ctx.companyId, "MS", "material_issues");
+  const number = await nextNumber(db, ctx.companyId, "MS", "material_issues", undefined, ctx.userId);
   const id = randomUUID();
   await db.query(
     `INSERT INTO material_issues (id, company_id, number, wo_id, warehouse_id, date, total_cost, status, memo)
@@ -586,7 +586,7 @@ export async function createCostAllocation(
   const wo = await getWoRow(db, ctx.companyId, body.woId);
   if (wo.status !== "OPEN") throw new LedgerError("Work order must be OPEN", 400);
   const creditAccountId = await resolveCostCreditAccount(db, ctx.companyId, body.creditAccountId);
-  const number = await nextNumber(db, ctx.companyId, "CDT", "cost_allocations");
+  const number = await nextNumber(db, ctx.companyId, "CDT", "cost_allocations", undefined, ctx.userId);
   const id = randomUUID();
   await db.query(
     `INSERT INTO cost_allocations (id, company_id, number, wo_id, date, amount, credit_account_id, status, memo)
@@ -702,7 +702,7 @@ export async function createFinishedGoodsReceipt(
   }
   const unitCost = await standardUnitCost(db, ctx.companyId, wo.id);
   const amount = mulAmount(qty, unitCost);
-  const number = await nextNumber(db, ctx.companyId, "FGS", "finished_goods_receipts");
+  const number = await nextNumber(db, ctx.companyId, "FGS", "finished_goods_receipts", undefined, ctx.userId);
   const id = randomUUID();
   await db.query(
     `INSERT INTO finished_goods_receipts
@@ -1071,7 +1071,7 @@ export async function createSubcontractCost(
   const wo = await getWoRow(db, ctx.companyId, body.woId);
   if (wo.status !== "OPEN") throw new LedgerError("Work order must be OPEN", 400);
   const creditAccountId = await resolveCostCreditAccount(db, ctx.companyId, body.creditAccountId);
-  const number = await nextNumber(db, ctx.companyId, "SUB", "cost_allocations");
+  const number = await nextNumber(db, ctx.companyId, "SUB", "cost_allocations", undefined, ctx.userId);
   const id = randomUUID();
   await db.query(
     `INSERT INTO cost_allocations (id, company_id, number, wo_id, date, amount, credit_account_id, status, kind, vendor_name, memo)

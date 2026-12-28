@@ -2468,12 +2468,14 @@
             <label>Nama<input id="numName" placeholder="Faktur Penjualan" /></label>
             <label>Pola<input id="numPattern" placeholder="INV/{YYYY}{MM}/{SEQ:4}" style="min-width:240px" /></label>
             <label>Reset<select id="numReset"><option value="YEARLY">Tahunan</option><option value="MONTHLY">Bulanan</option><option value="NONE">Tidak pernah</option></select></label>
+            <label>Akses Pengguna (kosong = semua)<select id="numAllowedUsers" multiple size="3" style="min-width:200px"></select></label>
             <button id="numSave">Simpan Format</button>
             <button id="numPreview" class="ghost">Preview</button>
+            <button id="numCancel" class="ghost hidden">Batal Edit</button>
           </div>
           <p class="msg">Token: <code>{PREFIX}</code> <code>{YYYY}</code> <code>{YY}</code> <code>{MM}</code> <code>{DD}</code> <code>{ROMAN}</code> <code>{SEQ}</code> <code>{SEQ:4}</code></p>
           <p id="numMsg" class="msg"></p>
-          <table><thead><tr><th>Prefix</th><th>Nama</th><th>Pola</th><th>Reset</th><th>Status</th><th></th></tr></thead><tbody id="numBody"></tbody></table>
+          <table><thead><tr><th>Prefix</th><th>Nama</th><th>Pola</th><th>Reset</th><th>Akses</th><th>Status</th><th></th></tr></thead><tbody id="numBody"></tbody></table>
 
           <h3 style="font-size:14px;color:var(--mut);margin-top:18px">Counter Per Periode</h3>
           <div class="row" style="margin-bottom:8px">
@@ -8249,6 +8251,26 @@
 
       // ---------------------------------------------- Berulang, Penomoran & Tutup Buku (F21)
       let numFormats = [];
+      let numUsers = [];
+      let numEditingId = null;
+      function renderNumberingUsers(selected = null) {
+        const sel = $("numAllowedUsers");
+        const prev = sel ? Array.from(sel.selectedOptions).map((o) => o.value) : [];
+        if (!sel) return;
+        sel.innerHTML = numUsers.map((u) => `<option value="${u.id}">${u.email} (${u.role})</option>`).join("");
+        const chosen = selected === null ? prev : selected;
+        Array.from(sel.options).forEach((o) => { o.selected = chosen.includes(o.value); });
+      }
+      function resetNumberingForm() {
+        numEditingId = null;
+        $("numPrefix").value = "";
+        $("numPrefix").disabled = false;
+        $("numName").value = "";
+        $("numPattern").value = "";
+        $("numReset").value = "YEARLY";
+        if ($("numAllowedUsers")) Array.from($("numAllowedUsers").options).forEach((o) => { o.selected = false; });
+        $("numCancel").classList.add("hidden");
+      }
       async function loadNumberingCounters() {
         const id = $("numCounterFormat").value;
         if (!id) { $("numCounterBody").innerHTML = ""; return; }
@@ -8268,10 +8290,33 @@
         try {
           const r = await api("/numbering-formats");
           numFormats = r.data || [];
-          $("numBody").innerHTML = numFormats.map((x) => `<tr><td><b>${x.prefix}</b></td><td>${x.name || ""}</td><td><code>${x.pattern}</code></td><td>${x.resetPeriod}</td>
+          try {
+            const ur = await api(`/companies/${state.companyId}/users`);
+            numUsers = ur.data || [];
+          } catch (e) { numUsers = []; }
+          renderNumberingUsers();
+          $("numBody").innerHTML = numFormats.map((x) => {
+            const nAllowed = (x.allowedUserIds || []).length;
+            return `<tr><td><b>${x.prefix}</b></td><td>${x.name || ""}</td><td><code>${x.pattern}</code></td><td>${x.resetPeriod}</td>
+            <td>${nAllowed ? `${nAllowed} pengguna` : "Semua"}</td>
             <td>${x.isActive ? "AKTIF" : "NONAKTIF"}</td>
-            <td><button class="ghost numToggle" data-id="${x.id}">${x.isActive ? "Nonaktifkan" : "Aktifkan"}</button>
-            <button class="ghost numDel" data-id="${x.id}">Hapus</button></td></tr>`).join("");
+            <td><button class="ghost numEdit" data-id="${x.id}">Edit</button>
+            <button class="ghost numToggle" data-id="${x.id}">${x.isActive ? "Nonaktifkan" : "Aktifkan"}</button>
+            <button class="ghost numDel" data-id="${x.id}">Hapus</button></td></tr>`;
+          }).join("");
+          $("numBody").querySelectorAll(".numEdit").forEach((b) => b.onclick = () => {
+            const x = numFormats.find((f) => f.id === b.dataset.id);
+            if (!x) return;
+            numEditingId = x.id;
+            $("numPrefix").value = x.prefix;
+            $("numPrefix").disabled = true;
+            $("numName").value = x.name || "";
+            $("numPattern").value = x.pattern;
+            $("numReset").value = x.resetPeriod;
+            renderNumberingUsers(x.allowedUserIds || []);
+            $("numCancel").classList.remove("hidden");
+            setMsg("numMsg", `Mengedit format ${x.prefix}`, "ok");
+          });
           $("numBody").querySelectorAll(".numToggle").forEach((b) => b.onclick = async () => {
             const x = numFormats.find((f) => f.id === b.dataset.id);
             try { await api(`/numbering-formats/${x.id}`, { method: "PUT", body: JSON.stringify({ isActive: !x.isActive }) }); setMsg("numMsg", "Status format diubah", "ok"); await loadRecurringTab(); }
@@ -8323,13 +8368,21 @@
       }
       $("numSave").onclick = async () => {
         try {
-          const body = { prefix: ($("numPrefix").value || "").trim().toUpperCase(), name: $("numName").value, pattern: $("numPattern").value, resetPeriod: $("numReset").value };
-          const r = await api("/numbering-formats", { method: "POST", body: JSON.stringify(body) });
-          setMsg("numMsg", `Format ${r.prefix} tersimpan: ${r.pattern}`, "ok");
-          $("numPrefix").value = ""; $("numName").value = ""; $("numPattern").value = "";
+          const allowedUserIds = Array.from($("numAllowedUsers").selectedOptions).map((o) => o.value);
+          if (numEditingId) {
+            const body = { name: $("numName").value, pattern: $("numPattern").value, resetPeriod: $("numReset").value, allowedUserIds };
+            const r = await api(`/numbering-formats/${numEditingId}`, { method: "PUT", body: JSON.stringify(body) });
+            setMsg("numMsg", `Format ${r.prefix} diperbarui`, "ok");
+          } else {
+            const body = { prefix: ($("numPrefix").value || "").trim().toUpperCase(), name: $("numName").value, pattern: $("numPattern").value, resetPeriod: $("numReset").value, allowedUserIds };
+            const r = await api("/numbering-formats", { method: "POST", body: JSON.stringify(body) });
+            setMsg("numMsg", `Format ${r.prefix} tersimpan: ${r.pattern}`, "ok");
+          }
+          resetNumberingForm();
           await loadRecurringTab();
         } catch (e) { setMsg("numMsg", e.message, "err"); }
       };
+      $("numCancel").onclick = () => { resetNumberingForm(); setMsg("numMsg", "Edit dibatalkan", "ok"); };
       $("numPreview").onclick = async () => {
         try {
           const f = numFormats.find((x) => x.prefix === ($("numPrefix").value || "").trim().toUpperCase());

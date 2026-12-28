@@ -162,7 +162,7 @@ export async function createAccrualSchedule(
   }
 
   const memo = typeof body?.memo === "string" ? body.memo : "";
-  const number = await nextNumber(db, ctx.companyId, "ACS", "accrual_schedules");
+  const number = await nextNumber(db, ctx.companyId, "ACS", "accrual_schedules", undefined, ctx.userId);
   const id = randomUUID();
   await db.query(
     `INSERT INTO accrual_schedules
