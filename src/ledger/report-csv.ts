@@ -23,6 +23,8 @@ import {
   purchasesBySupplier,
   unprocessedDeliveryQty,
   unprocessedSalesOrders,
+  unprocessedPurchaseOrders,
+  unprocessedPurchaseQty,
   incomeStatementMulti,
   optDate,
   productionCost,
@@ -448,6 +450,22 @@ export async function buildReportCsv(
         filename: `unprocessed-sales-orders${suffix([from, to])}.csv`,
         header: ["Nomor", "Tanggal", "Pelanggan", "Status", "Total", "Qty Pesan", "Qty Kirim", "Sisa"],
         rows: r.rows.map((x) => [x.number, x.dateDisplay, x.customer, x.status, x.total, x.orderedQty, x.deliveredQty, x.remainingQty]),
+      };
+    }
+    case "unprocessed-purchase-orders": {
+      const r = await unprocessedPurchaseOrders(db, companyId, q.from, q.to);
+      return {
+        filename: `unprocessed-purchase-orders${suffix([from, to])}.csv`,
+        header: ["Nomor", "Tanggal", "Pemasok", "Status", "Total", "Qty Pesan", "Qty Terima", "Sisa"],
+        rows: r.rows.map((x) => [x.number, x.dateDisplay, x.supplier, x.status, x.total, x.orderedQty, x.receivedQty, x.remainingQty]),
+      };
+    }
+    case "unprocessed-purchase-qty": {
+      const r = await unprocessedPurchaseQty(db, companyId, q.from, q.to);
+      return {
+        filename: `unprocessed-purchase-qty${suffix([from, to])}.csv`,
+        header: ["Nomor PO", "Tanggal", "Pemasok", "Kode Item", "Nama Item", "Qty Pesan", "Qty Terima", "Sisa"],
+        rows: r.rows.map((x) => [x.poNumber, x.dateDisplay, x.supplier, x.itemCode, x.itemName, x.orderedQty, x.receivedQty, x.remainingQty]),
       };
     }
     case "unprocessed-delivery-qty": {

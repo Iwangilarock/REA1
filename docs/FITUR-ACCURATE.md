@@ -774,3 +774,11 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - UI `public/index.html`: preview akhir bulan menampilkan status cegah stok minus, daftar selisih biaya produksi WO terbuka, dan ringkasan item pada langkah yang selesai.
   - Test `test/f125-month-end-manufacturing.test.ts` (5 test): preview default + langkah manufaktur SKIPPED; penutupan WO terima penuh + jurnal selisih 5320/1350 bertanggal akhir periode; WO belum terima penuh dilewati; opsi cegah stok minus tolak/off; akun selisih mengikuti preferensi `manufacturing.varianceAccount`.
   - Docs: `docs/source/riset-pengaturan.md` bagian 16 (Proses Akhir Bulan) status diperbarui.
+
+- **F126**: Laporan Pesanan Pembelian Belum Proses & Qty Penerimaan Barang:
+  - `reports.service.ts`: `unprocessedPurchaseOrders(db, companyId, from?, to?)` — daftar PO berstatus `DRAFT`/`CONFIRMED` yang belum memiliki faktur pembelian berstatus `POSTED`/`PAID`; per PO: nomor, tanggal, pemasok, status, total, `orderedQty` (jumlah `purchase_order_lines.qty`), `receivedQty` (jumlah `goods_receipt_lines.qty` dari `goods_receipts` status `POSTED`), `remainingQty`; `totals` berisi `orders`, `orderedQty`, `receivedQty`, `remainingQty`. `unprocessedPurchaseQty(db, companyId, from?, to?)` — rincian per baris PO (item kode/nama atau deskripsi, qty pesan/terima/sisa), baris dengan sisa ≤ 0 dilewati; `totals` berisi `lines`, `orderedQty`, `receivedQty`, `remainingQty`. Filter `from`/`to` atas tanggal PO.
+  - `reports.controller.ts`: route `GET /reports/unprocessed-purchase-orders?from=&to=` dan `GET /reports/unprocessed-purchase-qty?from=&to=`.
+  - `report-csv.ts`: laporan `unprocessed-purchase-orders` (header `Nomor,Tanggal,Pemasok,Status,Total,Qty Pesan,Qty Terima,Sisa`) dan `unprocessed-purchase-qty` (header `Nomor PO,Tanggal,Pemasok,Kode Item,Nama Item,Qty Pesan,Qty Terima,Sisa`).
+  - UI `public/index.html`: tombol laporan lanjutan "Pesanan Pembelian Belum Proses" dan "Qty Penerimaan Barang Belum Proses" serta tombol CSV masing-masing.
+  - Test `test/f126-unprocessed-purchase-orders.test.ts` (2 test): hitung qty pesan vs terima & sisa per PO dan per baris (dengan sebagian barang diterima); pengecualian PO yang sudah difakturkan, filter periode, dan ekspor CSV kedua laporan.
+  - Docs: `docs/source/riset-laporan.md` status laporan pesanan pembelian diperbarui menjadi ADA (F126).

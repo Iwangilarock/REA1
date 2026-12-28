@@ -622,4 +622,5 @@ Dump `vendor-kat.txt` adalah halaman "Page Not Found", jadi tidak ada uraian fit
 - **Status F104:** **ADA** — format tanggal preferensi diterapkan pada dashboard, agenda, quotation, log aktivitas, dan buku besar.
 - **Status F105:** **ADA** — toggle fitur bisnis ditegakkan (403) pada seluruh transaksi inti modul penjualan, pembelian, persediaan, gaji, dan pajak.
 
+- **Status F126:** **ADA** — laporan Pesanan Pembelian Belum Proses (`GET /reports/unprocessed-purchase-orders`) dan Qty Penerimaan Barang Belum Proses (`GET /reports/unprocessed-purchase-qty`), plus CSV lewat `GET /reports/export?report=...`; lihat `docs/FITUR-ACCURATE.md` F126 dan `docs/source/riset-laporan.md`.
 - **Prioritas tersisa:** editor layout cetakan dan kelengkapan data pajak perusahaan.

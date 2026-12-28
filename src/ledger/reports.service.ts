@@ -2128,6 +2128,141 @@ export async function unprocessedDeliveryQty(db: Queryable, companyId: string, f
   };
 }
 
+export async function unprocessedPurchaseOrders(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["po.company_id = $1", "po.status IN ('DRAFT','CONFIRMED')"];
+  if (from) { params.push(from); cond.push(`po.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`po.date <= $${params.length}`); }
+  const r = await db.query<{
+    id: string; number: string; date: string | Date; supplier_name: string; status: string; total: string;
+    ordered_qty: string; received_qty: string;
+  }>(
+    `SELECT po.id, po.number, po.date, po.supplier_name, po.status, po.total,
+            COALESCE((SELECT SUM(pol.qty) FROM purchase_order_lines pol WHERE pol.po_id = po.id),0) AS ordered_qty,
+            COALESCE((SELECT SUM(grl.qty) FROM goods_receipt_lines grl
+                         JOIN goods_receipts gr ON gr.id = grl.receipt_id AND gr.status = 'POSTED'
+                        WHERE gr.po_id = po.id),0) AS received_qty
+       FROM purchase_orders po
+      WHERE ${cond.join(" AND ")}
+        AND NOT EXISTS (
+          SELECT 1 FROM purchase_invoices pi
+           WHERE pi.po_id = po.id AND pi.status IN ('POSTED','PAID')
+        )
+      ORDER BY po.date, po.number`,
+    params,
+  );
+  let tOrdered = 0n, tReceived = 0n, tRemaining = 0n;
+  const rows = r.rows.map((x) => {
+    const ordered = dec(x.ordered_qty);
+    const received = dec(x.received_qty);
+    const remaining = ordered > received ? ordered - received : 0n;
+    tOrdered += ordered;
+    tReceived += received;
+    tRemaining += remaining;
+    const d = x.date instanceof Date ? x.date.toISOString().slice(0, 10) : String(x.date).slice(0, 10);
+    return {
+      id: x.id,
+      number: x.number,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      supplier: x.supplier_name,
+      status: x.status,
+      total: x.total,
+      orderedQty: fmt(ordered),
+      receivedQty: fmt(received),
+      remainingQty: fmt(remaining),
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    dateFormat,
+    rows,
+    totals: {
+      orders: rows.length,
+      orderedQty: fmt(tOrdered),
+      receivedQty: fmt(tReceived),
+      remainingQty: fmt(tRemaining),
+    },
+  };
+}
+
+export async function unprocessedPurchaseQty(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["po.company_id = $1", "po.status IN ('DRAFT','CONFIRMED')"];
+  if (from) { params.push(from); cond.push(`po.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`po.date <= $${params.length}`); }
+  const r = await db.query<{
+    po_id: string; po_number: string; po_date: string | Date; supplier_name: string; po_line_id: string;
+    item_id: string | null; item_code: string | null; item_name: string | null;
+    description: string; ordered_qty: string; received_qty: string;
+  }>(
+    `SELECT po.id AS po_id, po.number AS po_number, po.date AS po_date, po.supplier_name,
+            pol.id AS po_line_id, pol.item_id, i.code AS item_code, i.name AS item_name,
+            pol.description, pol.qty AS ordered_qty,
+            COALESCE((
+              SELECT SUM(grl.qty) FROM goods_receipt_lines grl
+                JOIN goods_receipts gr ON gr.id = grl.receipt_id AND gr.status = 'POSTED'
+               WHERE grl.po_line_id = pol.id
+            ),0) AS received_qty
+       FROM purchase_orders po
+       JOIN purchase_order_lines pol ON pol.po_id = po.id AND pol.company_id = po.company_id
+       LEFT JOIN items i ON i.id = pol.item_id AND i.company_id = po.company_id
+      WHERE ${cond.join(" AND ")}
+        AND NOT EXISTS (
+          SELECT 1 FROM purchase_invoices pi
+           WHERE pi.po_id = po.id AND pi.status IN ('POSTED','PAID')
+        )
+      ORDER BY po.date, po.number, pol.id`,
+    params,
+  );
+  let tOrdered = 0n, tReceived = 0n, tRemaining = 0n;
+  const rows = [];
+  for (const x of r.rows) {
+    const ordered = dec(x.ordered_qty);
+    const received = dec(x.received_qty);
+    const remaining = ordered > received ? ordered - received : 0n;
+    if (remaining <= 0n) continue;
+    tOrdered += ordered;
+    tReceived += received;
+    tRemaining += remaining;
+    const d = x.po_date instanceof Date ? x.po_date.toISOString().slice(0, 10) : String(x.po_date).slice(0, 10);
+    rows.push({
+      poId: x.po_id,
+      poNumber: x.po_number,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      supplier: x.supplier_name,
+      poLineId: x.po_line_id,
+      itemId: x.item_id,
+      itemCode: x.item_code ?? "",
+      itemName: x.item_name ?? x.description,
+      description: x.description,
+      orderedQty: fmt(ordered),
+      receivedQty: fmt(received),
+      remainingQty: fmt(remaining),
+    });
+  }
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    dateFormat,
+    rows,
+    totals: {
+      lines: rows.length,
+      orderedQty: fmt(tOrdered),
+      receivedQty: fmt(tReceived),
+      remainingQty: fmt(tRemaining),
+    },
+  };
+}
+
 export async function projectProfitLoss(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
   const from = optDate(fromRaw);
   const to = optDate(toRaw);
