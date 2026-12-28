@@ -738,3 +738,11 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - `sales.service.ts`: `getSalesInvoice` menggabungkan atribut barang ke baris faktur penjualan sehingga variabel `{{attr_...}}` desain cetakan (F85) ikut terisi.
   - UI `public/index.html`: form Barang & Jasa menampilkan input/select untuk tiap atribut tambahan aktif (`GET /custom-attributes`), nilai dikirim sebagai `attributes` saat `POST /items` lalu direset.
   - Test `test/f121-item-attributes.test.ts` (3 test): simpan/baca/kosongkan atribut barang via API; tolak nilai atribut nonaktif (400); baris faktur penjualan mewarisi atribut barang dan atribut baris menang.
+
+- **F122**: Laporan Penjualan per Merek:
+  - `reports.service.ts`: `salesByBrand(db, companyId, from?, to?)` — qty terjual & pendapatan dari `deliveries`/`delivery_lines` berstatus `POSTED` (join `sales_order_lines` → `items`, `LEFT JOIN brands`), HPP dari `item_movements` `type='OUT'` `ref_type='DO'`; merek = `brands.name`, fallback `items.brand`, fallback `"Tanpa Merek"`; baris: `brandId`, `brandName`, `qtySold`, `revenue`, `cogs`, `grossProfit`, `grossMarginPct`, `sharePct` (porsi pendapatan); urut pendapatan terbesar; `totals` berisi `qtySold`, `revenue`, `cogs`, `grossProfit`, `grossMarginPct`; format `dateFormat` mengikuti pengaturan laporan.
+  - `reports.controller.ts`: route `GET /reports/sales-by-brand?from=&to=` (validasi rentang via `requireRange`, default tahun berjalan).
+  - `report-csv.ts`: laporan `sales-by-brand` (header `Merek,Qty Terjual,Pendapatan,HPP,Laba Kotor,Margin (%),Porsi (%)`) sehingga dapat diunduh lewat `GET /reports/export?report=sales-by-brand&from=&to=`.
+  - `report-format.service.ts`: `"sales-by-brand"` ditambahkan ke `REPORT_TYPES` sehingga bisa disimpan sebagai format laporan.
+  - UI `public/index.html`: tombol unduh CSV "Penjualan per Merek", tombol laporan lanjutan, dan opsi pilih laporan.
+  - Test `test/f122-sales-by-brand.test.ts` (3 test): pengelompokan per merek (merek via `brands`, teks merek bebas, tanpa merek) + total + porsi + CSV; validasi rentang tanggal; format laporan tersimpan `sales-by-brand`.

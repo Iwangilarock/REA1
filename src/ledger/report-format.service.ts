@@ -13,6 +13,7 @@ export const REPORT_TYPES = [
   "cash-flow",
   "aging-receivable",
   "sales-by-customer",
+  "sales-by-brand",
   "purchases-by-supplier",
   "gross-profit-by-category",
   "general-ledger",

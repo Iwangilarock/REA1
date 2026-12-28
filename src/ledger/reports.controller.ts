@@ -14,6 +14,7 @@ import {
   cogsReport,
   grossProfitByItem,
   grossProfitByCategory,
+  salesByBrand,
   profitAfterTax,
   netWorthChart,
   salesVsProfit,
@@ -361,6 +362,16 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return grossProfitByCategory(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/sales-by-brand")
+  async salesByBrand(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return salesByBrand(db, ctx.companyId, from, to);
   }
 
   @Get("reports/profit-after-tax")

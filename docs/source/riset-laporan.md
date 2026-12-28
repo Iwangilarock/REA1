@@ -109,7 +109,7 @@ Status di `accurate-replica` dinilai dari endpoint runtime (`docs/audit/runtime-
 |---|---|---|---|
 | Penjualan | Penjualan per Pelanggan | Omzet per pelanggan dalam periode | ADA — `reports/sales-by-customer`, CSV |
 | Penjualan | Penjualan per Barang | `reports/gross-profit-by-item` memuat nilai & laba per barang | ADA (F77) — `reports/gross-profit-by-item`, `reports/returns-by-item`, `reports/sales-by-category` |
-| Penjualan | Penjualan per Merek; Penjualan per Cabang | Master merek/cabang belum ada | SEBAGIAN (F77) — `reports/sales-by-category`; dimensi cabang lewat `reports/profit-loss-by-dimension` |
+| Penjualan | Penjualan per Merek; Penjualan per Cabang | Master merek/cabang belum ada | ADA (F122) — `reports/sales-by-brand` (merek via `brands`/`items.brand`, HPP, laba, porsi, CSV); `reports/sales-by-category`; dimensi cabang lewat `reports/profit-loss-by-dimension` |
 | Penjualan | Matriks: Barang per Pelanggan, Pelanggan per Barang, Barang per Gudang, Barang per Cabang | Penjualan dua dimensi | BELUM |
 | Penjualan | Rincian Penjualan per Pelanggan dan per Barang | Faktur/retur per pelanggan atau per barang ditampilkan utuh | SEBAGIAN — transaksi ada, laporan rinci belum |
 | Penjualan | Porsi Penjualan per Pelanggan/Barang; Grafik Penjualan Bulanan; Grafik Penjualan | Kontribusi persen dan tren grafik | BELUM |

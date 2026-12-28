@@ -1582,6 +1582,88 @@ export async function grossProfitByCategory(db: Queryable, companyId: string, fr
   };
 }
 
+// F122: Penjualan per Merek — kuantitas/pendapatan dari surat jalan POSTED, HPP dari mutasi stok keluar DO.
+export async function salesByBrand(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const { from, to } = requireRange(fromRaw, toRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const revRows = await db.query<{
+    brand_key: string; brand_id: string | null; brand_name: string; qty: string; revenue: string;
+  }>(
+    `SELECT COALESCE(i.brand_id::text, NULLIF(btrim(i.brand),''), '') AS brand_key,
+            i.brand_id,
+            COALESCE(b.name, NULLIF(btrim(i.brand),''), 'Tanpa Merek') AS brand_name,
+            COALESCE(SUM(dl.qty),0) AS qty,
+            COALESCE(SUM(dl.amount),0) AS revenue
+       FROM deliveries d
+       JOIN delivery_lines dl ON dl.delivery_id = d.id AND dl.company_id = d.company_id
+       JOIN sales_order_lines sol ON sol.id = dl.so_line_id AND sol.company_id = d.company_id
+       JOIN items i ON i.id = sol.item_id AND i.company_id = d.company_id
+       LEFT JOIN brands b ON b.id = i.brand_id AND b.company_id = i.company_id
+      WHERE d.company_id = $1 AND d.status = 'POSTED'
+        AND d.date >= $2 AND d.date <= $3
+      GROUP BY COALESCE(i.brand_id::text, NULLIF(btrim(i.brand),''), ''), i.brand_id,
+               COALESCE(b.name, NULLIF(btrim(i.brand),''), 'Tanpa Merek')`,
+    [companyId, from, to],
+  );
+  const cogsRows = await db.query<{ brand_key: string; cogs: string }>(
+    `SELECT COALESCE(i.brand_id::text, NULLIF(btrim(i.brand),''), '') AS brand_key,
+            COALESCE(SUM(CASE WHEN m.amount < 0 THEN -m.amount ELSE m.amount END),0) AS cogs
+       FROM item_movements m
+       JOIN items i ON i.id = m.item_id AND i.company_id = m.company_id
+       JOIN deliveries d ON d.id = m.ref_id AND d.company_id = m.company_id
+      WHERE m.company_id = $1 AND m.type = 'OUT' AND m.ref_type = 'DO'
+        AND d.status = 'POSTED' AND d.date >= $2 AND d.date <= $3
+      GROUP BY COALESCE(i.brand_id::text, NULLIF(btrim(i.brand),''), '')`,
+    [companyId, from, to],
+  );
+  const cogsMap = new Map<string, bigint>();
+  for (const x of cogsRows.rows) cogsMap.set(x.brand_key, dec(x.cogs));
+  const map = new Map<string, { brandId: string | null; brandName: string; qty: bigint; revenue: bigint }>();
+  for (const x of revRows.rows) {
+    const cur = map.get(x.brand_key) ?? { brandId: x.brand_id, brandName: x.brand_name, qty: 0n, revenue: 0n };
+    cur.qty += dec(x.qty);
+    cur.revenue += dec(x.revenue);
+    cur.brandName = x.brand_name;
+    map.set(x.brand_key, cur);
+  }
+  for (const [key, cogs] of cogsMap) {
+    if (cogs === 0n || map.has(key)) continue;
+    map.set(key, { brandId: null, brandName: "Tanpa Merek", qty: 0n, revenue: 0n });
+  }
+  let tQty = 0n, tRev = 0n, tCogs = 0n;
+  const rows = [...map.entries()].map(([key, v]) => {
+    const cogs = cogsMap.get(key) ?? 0n;
+    tQty += v.qty;
+    tRev += v.revenue;
+    tCogs += cogs;
+    return { v, cogs };
+  }).map(({ v, cogs }) => ({
+    brandId: v.brandId,
+    brandName: v.brandName,
+    qtySold: fmt(v.qty),
+    revenue: fmt(v.revenue),
+    cogs: fmt(cogs),
+    grossProfit: fmt(v.revenue - cogs),
+    grossMarginPct: pct2(v.revenue - cogs, v.revenue),
+    sharePct: pct2(v.revenue, tRev),
+    _revenue: v.revenue,
+  }));
+  rows.sort((a, b) => (b._revenue > a._revenue ? 1 : b._revenue < a._revenue ? -1 : a.brandName.localeCompare(b.brandName)));
+  return {
+    from,
+    to,
+    dateFormat,
+    rows: rows.map(({ _revenue, ...rest }) => rest),
+    totals: {
+      qtySold: fmt(tQty),
+      revenue: fmt(tRev),
+      cogs: fmt(tCogs),
+      grossProfit: fmt(tRev - tCogs),
+      grossMarginPct: pct2(tRev - tCogs, tRev),
+    },
+  };
+}
+
 export async function profitAfterTax(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
   const { from, to } = requireRange(fromRaw, toRaw);
   const dateFormat = await getReportDateFormat(db, companyId);

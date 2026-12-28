@@ -12,6 +12,7 @@ import {
   cogsReport,
   grossProfitByItem,
   grossProfitByCategory,
+  salesByBrand,
   netWorthChart,
   salesVsProfit,
   incomeStatement,
@@ -363,6 +364,14 @@ export async function buildReportCsv(
         filename: `gross-profit-by-category${suffix([from, to])}.csv`,
         header: ["Kategori", "Qty Terjual", "Pendapatan", "HPP", "Laba Kotor", "Margin (%)"],
         rows: r.rows.map((x) => [x.categoryName, x.qtySold, x.revenue, x.cogs, x.grossProfit, x.grossMarginPct]),
+      };
+    }
+    case "sales-by-brand": {
+      const r = await salesByBrand(db, companyId, q.from, q.to);
+      return {
+        filename: `sales-by-brand${suffix([from, to])}.csv`,
+        header: ["Merek", "Qty Terjual", "Pendapatan", "HPP", "Laba Kotor", "Margin (%)", "Porsi (%)"],
+        rows: r.rows.map((x) => [x.brandName, x.qtySold, x.revenue, x.cogs, x.grossProfit, x.grossMarginPct, x.sharePct]),
       };
     }
     case "profit-after-tax": {
