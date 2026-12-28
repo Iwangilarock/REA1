@@ -9,6 +9,7 @@ import {
   agingReceivable,
   assetsByLocation,
   fixedAssetDetailReport,
+  installmentScheduleReport,
   cashFlow,
   cashFlowDetail,
   cashFlowIndirect,
@@ -269,6 +270,17 @@ export class ReportsController {
   async fixedAssetDetail(@Req() req: Request, @Query("asOf") asOf?: string) {
     const { db, ctx } = await ctxOf(req);
     return fixedAssetDetailReport(db, ctx.companyId, asOf);
+  }
+
+  @Get("reports/installment-schedule")
+  async installmentSchedule(
+    @Req() req: Request,
+    @Query("asOf") asOf?: string,
+    @Query("customer") customer?: string,
+    @Query("party") party?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return installmentScheduleReport(db, ctx.companyId, asOf, customer || party);
   }
 
   @Get("report-formats")

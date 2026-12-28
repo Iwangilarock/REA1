@@ -351,7 +351,7 @@ Legenda status (dicek ke kode `src/ledger`, `src/auth`, `db/migrations`, `docs/F
 
 **Aturan penting.** Bisa berfungsi untuk piutang pelanggan maupun utang pemasok; daftar tampil lewat ikon tabel di halaman syarat pembayaran.
 
-**Status.** **ADA** — `payment_terms` (migrasi `0014_misc.sql`) + cicilan bertahap `payment_term_installments` (F87, migrasi `0079_f87_payment_term_installments.sql`); endpoint `POST/GET/PATCH payment-terms` (F14), `POST` menerima `installments` dengan total persentase 100%; `resolveDueDate()` memakai hari cicilan terakhir sebagai jatuh tempo akhir. Belum: jadwal penagihan cicilan menjadi piutang terpisah per termin.
+**Status.** **ADA** — `payment_terms` (migrasi `0014_misc.sql`) + cicilan bertahap `payment_term_installments` (F87, migrasi `0079_f87_payment_term_installments.sql`); endpoint `POST/GET/PATCH payment-terms` (F14), `POST` menerima `installments` dengan total persentase 100%; `resolveDueDate()` memakai hari cicilan terakhir sebagai jatuh tempo akhir. Jadwal penagihan cicilan per termin: report `GET /api/v1/reports/installment-schedule?asOf=&customer=` (F140) membagi nilai faktur ke tiap termin (`percent`), menghitung jatuh tempo per termin (`date + days`), mengalokasikan pembayaran/retur/uang muka berurutan (FIFO), status BELUM/JATUH TEMPO/LUNAS, plus ekspor CSV.
 
 ---
 
@@ -591,7 +591,7 @@ Dump `vendor-kat.txt` adalah halaman "Page Not Found", jadi tidak ada uraian fit
 | 7 | Cabang | ADA | `branches` + `journal_lines.branch_id` + `user_branches` (`0020_dimensions_groups.sql`); 4 route | — |
 | 8 | Departemen & Proyek | ADA | `departments`, `projects`, `journal_lines.department_id`/`project_id` (`0020_dimensions_groups.sql`); 4 route masing-masing; laporan dimensi | — |
 | 9 | Pajak — master, tipe, PPh 23 | SEBAGIAN | `taxes` 9 jenis (`0051_f46_tax_master_1721.sql:17-18`), `tax_invoices`, `tax_invoice_serials`, `tax_payments`, `pph23-withholdings`, `pph-final-withholdings`, `reports/vat-return`, `reports/spt-ppn-1111`, `reports/pph-unifikasi`; pajak default barang & PPN otomatis faktur (F118) | akun penjualan/pembelian terpisah per master pajak sudah ada kolom (`sales_account_id`/`purchase_account_id`) tetapi belum ada UI pengisiannya |
-| 10 | Syarat Pembayaran | ADA | `0014_misc.sql` `payment_terms`; `POST/GET/PATCH payment-terms`; `resolveDueDate()` `terms.ts` | hanya `days` (tanpa cicilan); F14 |
+| 10 | Syarat Pembayaran | **ADA** — cicilan `payment_term_installments` (F87) + laporan jadwal pembayaran per termin `reports/installment-schedule` (F140) | '0014_misc.sql' `payment_terms`; `0079_f87_payment_term_installments.sql`; `POST/GET/PATCH payment-terms`; `resolveDueDate()` `terms.ts` | lengkap; F14, F87, F140 |
 | 11 | Pengiriman | ADA | `delivery_terms` (`0034_f28_print_delivery.sql`); `print.controller.ts:29-47`; `module_preferences.shipping` | — |
 | 12 | FOB | ADA | `fob_terms` (`0089_f115_fob_terms.sql`); `fob_term_id` di `sales_orders`/`sales_invoices`/`purchase_invoices`; route `fob-terms` di `print.controller.ts`; `resolveFobTerm`/`seedDefaultFobTerms` di `shipping.service.ts`; F115 | — |
 | 13 | Karyawan | ADA | `employees` 24 kolom (npwp, position, ptkp_status, base_salary, allowance, taxable, pph_start_date, prior_gross, prior_pph21, pension_contribution, bpjs_health, address, id_number, employment_status, is_salesperson, login_enabled, bank_*) | — |

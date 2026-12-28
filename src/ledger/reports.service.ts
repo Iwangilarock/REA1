@@ -2,6 +2,7 @@ import type { Queryable } from "../db.js";
 import { dec, fmt, LedgerError, type AccountType } from "../ledger.js";
 import { divAmount } from "./inventory.service.js";
 import { getModulePreferenceValues } from "./module-preferences.service.js";
+import { addDaysUtc } from "./terms.js";
 
 function isValidDate(s: string | undefined): s is string {
   if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
@@ -3592,5 +3593,127 @@ export async function purchaseReturnsByItem(db: Queryable, companyId: string, fr
     to: to ?? null,
     rows,
     totals: { items: rows.length, lines: tLines, qty: fmt(tQty), amount: fmt(tAmount) },
+  };
+}
+
+export async function installmentScheduleReport(
+  db: Queryable,
+  companyId: string,
+  asOfRaw?: string,
+  customer?: string,
+) {
+  const asOf = asOfRaw ?? new Date().toISOString().slice(0, 10);
+  if (!isValidDate(asOf)) throw new LedgerError("Invalid date", 400);
+  const cust = customer?.trim() || null;
+  const r = await db.query<{
+    id: string; number: string; customer_name: string; date: string | Date; due_date: string | Date | null;
+    total: string; tax_amount: string; withholding_amount: string; term_name: string;
+    paid: string; returned: string; applied: string;
+    installment_no: number | null; percent: string | null; inst_days: number | null;
+  }>(
+    `SELECT si.id, si.number, si.customer_name, si.date, si.due_date, si.total, si.tax_amount, si.withholding_amount,
+            pt.name AS term_name,
+            COALESCE((SELECT SUM(CASE WHEN sr.currency_code = 'IDR' AND sr.base_amount = 0 AND sr.base_withholding = 0
+                                       THEN sr.amount ELSE sr.base_amount + sr.base_withholding END)
+                        FROM sales_receipts sr
+                       WHERE sr.company_id = si.company_id AND sr.invoice_id = si.id
+                         AND sr.status = 'POSTED'), 0) AS paid,
+            COALESCE((SELECT SUM(srt.total + srt.tax_amount) FROM sales_returns srt
+                       WHERE srt.company_id = si.company_id AND srt.invoice_id = si.id
+                         AND srt.status = 'POSTED'), 0) AS returned,
+            COALESCE((SELECT SUM(a.amount) FROM down_payment_applications a
+                       WHERE a.company_id = si.company_id AND a.invoice_id = si.id
+                         AND a.kind = 'SALES' AND a.status = 'POSTED'), 0) AS applied,
+            pti.installment_no, pti.percent, pti.days AS inst_days
+       FROM sales_invoices si
+       JOIN payment_terms pt ON pt.id = si.payment_term_id AND pt.company_id = si.company_id
+       LEFT JOIN payment_term_installments pti ON pti.payment_term_id = pt.id
+      WHERE si.company_id = $1 AND si.status IN ('POSTED','PAID') AND si.date <= $2
+        AND ($3::text IS NULL OR si.customer_name ILIKE $3)
+      ORDER BY si.date, si.number, pti.installment_no`,
+    [companyId, asOf, cust],
+  );
+
+  const invs = new Map<string, typeof r.rows>();
+  for (const x of r.rows) {
+    const list = invs.get(x.id) ?? [];
+    list.push(x);
+    invs.set(x.id, list);
+  }
+
+  let tAmount = 0n, tPaid = 0n, tOut = 0n, tOverdue = 0n, overdueCount = 0, instCount = 0;
+  const rows: {
+    number: string; invoiceDate: string; customer: string; term: string;
+    installmentNo: number; percent: string; days: number; dueDate: string;
+    amount: string; paid: string; outstanding: string; status: string;
+  }[] = [];
+
+  for (const list of invs.values()) {
+    const inv = list[0];
+    const date = inv.date instanceof Date ? inv.date.toISOString().slice(0, 10) : String(inv.date).slice(0, 10);
+    const receivable = dec(inv.total) + dec(inv.tax_amount) - dec(inv.withholding_amount);
+    if (receivable <= 0n) continue;
+    let credit = dec(inv.paid) + dec(inv.returned) + dec(inv.applied);
+
+    const parts = list.filter((x) => x.installment_no !== null);
+    const normalized = parts.length
+      ? parts.map((x) => ({
+          no: Number(x.installment_no),
+          pct: dec(x.percent ?? "0"),
+          days: Number(x.inst_days ?? 0),
+        }))
+      : [{
+          no: 1,
+          pct: dec("100"),
+          days: inv.due_date
+            ? daysBetween(date, inv.due_date instanceof Date ? inv.due_date.toISOString().slice(0, 10) : String(inv.due_date).slice(0, 10))
+            : 0,
+        }];
+
+    let allocated = 0n;
+    for (let i = 0; i < normalized.length; i += 1) {
+      const p = normalized[i];
+      const gross = i === normalized.length - 1
+        ? receivable - allocated
+        : (receivable * p.pct) / (100n * 10000n);
+      allocated += gross;
+      const pay = credit >= gross ? gross : credit;
+      credit -= pay;
+      const outstanding = gross - pay;
+      const dueDate = addDaysUtc(date, p.days);
+      const status = outstanding <= 0n ? "LUNAS" : dueDate < asOf ? "JATUH TEMPO" : "BELUM";
+      if (status === "JATUH TEMPO") { overdueCount += 1; tOverdue += outstanding; }
+      tAmount += gross; tPaid += pay; tOut += outstanding;
+      instCount += 1;
+      rows.push({
+        number: inv.number,
+        invoiceDate: date,
+        customer: inv.customer_name,
+        term: inv.term_name,
+        installmentNo: p.no,
+        percent: fmt(p.pct),
+        days: p.days,
+        dueDate,
+        amount: fmt(gross),
+        paid: fmt(pay),
+        outstanding: fmt(outstanding),
+        status,
+      });
+    }
+  }
+
+  return {
+    asOf,
+    customer: cust,
+    rows,
+    totals: {
+      invoiceCount: invs.size,
+      installmentCount: instCount,
+      overdueCount,
+      amount: fmt(tAmount),
+      paid: fmt(tPaid),
+      outstanding: fmt(tOut),
+      overdueAmount: fmt(tOverdue),
+    },
   };
 }

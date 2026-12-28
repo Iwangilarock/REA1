@@ -887,3 +887,11 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - UI `public/index.html`: sub-bagian "Detail Aset Tetap" di tab Aset Tetap — input Per Tanggal, tombol Tampilkan Detail / CSV Detail, tabel komponen + total.
   - Test `test/f139-fixed-asset-detail.test.ts` (1 test): komponen biaya + penyesuaian + akumulasi/penyusutan berjalan, total agregat, filter `asOf`, `asOf` invalid 400, ekspor CSV.
   - Docs: `docs/source/riset-laporan.md` baris "Detail Aset Tetap" menjadi ADA (F139); `docs/audit/runtime-routes.txt` ditambah 1 route.
+
+- **F140**: Jadwal Pembayaran per Termin (Syarat Pembayaran Cicilan):
+  - `src/ledger/reports.service.ts`: `installmentScheduleReport(db, companyId, asOf?, customer?)` — ambil faktur penjualan ber-status `POSTED`/`PAID` dengan `payment_term_id` (tanggal ≤ `asOf`), pecah nilai piutang (`total + tax − withholding`) ke tiap `payment_term_installments` (`percent`, termin terakhir menyerap sisa pembulatan; syarat tanpa cicilan jadi 1 termin 100%), jatuh tempo `date + days`, alokasi kredit (`sales_receipts` POSTED + `sales_returns` POSTED + `down_payment_applications` SALES POSTED) berurutan per termin (FIFO), status `LUNAS` / `JATUH TEMPO` / `BELUM`; `totals` (`invoiceCount`, `installmentCount`, `overdueCount`, `amount`, `paid`, `outstanding`, `overdueAmount`); `asOf` tidak valid → 400.
+  - `src/ledger/reports.controller.ts`: `GET /api/v1/reports/installment-schedule` (`asOf`, `customer`, alias `party`).
+  - `src/ledger/report-csv.ts`: kasus `installment-schedule` (12 kolom) lewat `GET /api/v1/reports/export?report=installment-schedule`.
+  - UI `public/index.html`: tombol "Jadwal Pembayaran per Termin" + CSV di panel laporan lanjutan.
+  - Test `test/f140-installment-schedule.test.ts` (1 test): termin 50%/50% → nilai & jatuh tempo per termin, status BELUM lalu JATUH TEMPO, filter pelanggan, ekspor CSV.
+  - Docs: `docs/source/riset-pengaturan.md` bagian 10 + tabel ringkasan baris 10 diperbarui; `docs/audit/runtime-routes.txt` ditambah 1 route.
