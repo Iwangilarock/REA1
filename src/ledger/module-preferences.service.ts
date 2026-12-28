@@ -51,6 +51,9 @@ export const MODULE_SPECS: Record<string, ModuleSpec> = {
       deliveryMemo: { label: "Catatan Default Pengiriman", kind: "string", default: "" },
       defaultPaymentTermDays: { label: "Termin Bayar Default (hari)", kind: "int", default: 30, min: 0, max: 3650, column: "default_payment_term_days" },
       salesReturnTaxMode: { label: "Pajak Retur Penjualan", kind: "enum", default: "EXCLUDE", options: ["INCLUDE", "EXCLUDE"] },
+      salesDiscountAccount: { label: "Akun Potongan Penjualan / Voucher", kind: "account", default: "4210" },
+      salesDownPaymentAccount: { label: "Akun Uang Muka Penjualan", kind: "account", default: "2130" },
+      customerClaimAccount: { label: "Akun Klaim Pelanggan", kind: "account", default: "4210" },
     },
   },
   purchase: {
@@ -67,6 +70,7 @@ export const MODULE_SPECS: Record<string, ModuleSpec> = {
       purchaseRoundingAccount: { label: "Akun Pembulatan Pembelian", kind: "account", default: "6900" },
       accruedPurchaseAccount: { label: "Akun Hutang Barang Diterima", kind: "account", default: "2150" },
       paymentClearingAccount: { label: "Akun Kas Penampungan Pembayaran Sementara", kind: "account", default: "1100" },
+      purchaseDownPaymentAccount: { label: "Akun Uang Muka Pembelian", kind: "account", default: "1250" },
     },
   },
   inventory: {
@@ -137,6 +141,7 @@ export const MODULE_SPECS: Record<string, ModuleSpec> = {
       cogsAccount: { label: "Akun Harga Pokok Penjualan", kind: "account", default: "5100" },
       depreciationExpenseAccount: { label: "Akun Beban Penyusutan", kind: "account", default: "6300" },
       roundingDifferenceAccount: { label: "Akun Selisih Pembulatan", kind: "account", default: "5990" },
+      openingBalanceEquityAccount: { label: "Akun Ekuitas Saldo Awal", kind: "account", default: "3200" },
     },
   },
   manufacturing: {

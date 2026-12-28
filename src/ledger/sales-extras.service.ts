@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal } from "../ledger.js";
+import { getModulePreferenceValues } from "./module-preferences.service.js";
 
 function requiredDate(v: unknown, label = "date"): string {
   const s = String(v ?? "").trim();
@@ -295,7 +296,8 @@ export async function createCustomerClaim(
   const id = randomUUID();
   const number = await nextNumber(db, ctx.companyId, "CCL", "customer_claims", undefined, ctx.userId);
   const memo = String(body.memo ?? `Klaim pelanggan ${number}`);
-  const claimAccount = await accountIdByCode(db, ctx.companyId, "4210");
+  const claimPrefs = await getModulePreferenceValues(db, ctx.companyId, "sales");
+  const claimAccount = await accountIdByCode(db, ctx.companyId, String(claimPrefs.customerClaimAccount || "4210"));
   const creditAccount = await accountIdByCode(db, ctx.companyId, settlement === "CASH" ? "1100" : "1200");
   const journal = await postJournal(db, {
     companyId: ctx.companyId,

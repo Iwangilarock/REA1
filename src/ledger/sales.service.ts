@@ -37,18 +37,31 @@ function positive(v: unknown, label: string): bigint {
   return n;
 }
 
-async function salesPrefs(db: Queryable, companyId: string): Promise<{ salesAccount: string; salesMemo: string; accruedDeliveryAccount: string }> {
+async function salesPrefs(db: Queryable, companyId: string): Promise<{
+  salesAccount: string;
+  salesMemo: string;
+  accruedDeliveryAccount: string;
+  discountAccount: string;
+  downPaymentAccount: string;
+}> {
   const p = await getModulePreferenceValues(db, companyId, "sales");
   return {
     salesAccount: String(p.defaultSalesAccount || "4100"),
     salesMemo: String(p.salesInvoiceMemo ?? ""),
     accruedDeliveryAccount: String(p.accruedDeliveryAccount || "1190"),
+    discountAccount: String(p.salesDiscountAccount || "4210"),
+    downPaymentAccount: String(p.salesDownPaymentAccount || "2130"),
   };
 }
 
 async function receivableAccountId(db: Queryable, companyId: string): Promise<string> {
   const p = await getModulePreferenceValues(db, companyId, "accounting");
   return accountIdByCode(db, companyId, String(p.receivableAccount || "1200"));
+}
+
+async function pphPrepaidAccountId(db: Queryable, companyId: string): Promise<string> {
+  const p = await getModulePreferenceValues(db, companyId, "tax");
+  return accountIdByCode(db, companyId, String(p.pphPrepaidAccount || "1160"));
 }
 
 async function accountIdByCode(db: Queryable, companyId: string, code: string): Promise<string> {
@@ -975,12 +988,12 @@ export async function createSalesInvoice(
     { accountId: creditAccount, credit: fmt(baseGross) },
   ];
   if (baseVoucher > 0n) {
-    const voucherAccount = await accountIdByCode(db, ctx.companyId, "4210");
+    const voucherAccount = await accountIdByCode(db, ctx.companyId, salesPref.discountAccount);
     baseLines.push({ accountId: voucherAccount, debit: fmt(baseVoucher) });
   }
   if (baseTax > 0n) baseLines.push({ accountId: vatAccount, credit: fmt(baseTax) });
   if (baseWithholding > 0n) {
-    const whtAccount = await accountIdByCode(db, ctx.companyId, "1160");
+    const whtAccount = await pphPrepaidAccountId(db, ctx.companyId);
     baseLines.push({ accountId: whtAccount, debit: fmt(baseWithholding) });
   }
   const journalLines = projectId ? baseLines.map((l) => ({ ...l, projectId })) : baseLines;
@@ -1376,12 +1389,12 @@ export async function createSalesReceipt(
     { accountId: bankRow.account_id, debit: fmt(baseAmount) },
   ];
   if (baseWithholding > 0n) {
-    const whtAccount = await accountIdByCode(db, ctx.companyId, "1160");
+    const whtAccount = await pphPrepaidAccountId(db, ctx.companyId);
     lines.push({ accountId: whtAccount, debit: fmt(baseWithholding) });
   }
   if (arSettled > 0n) lines.push({ accountId: arAccount, credit: fmt(arSettled) });
   if (excess > 0n) {
-    const dpAccount = await accountIdByCode(db, ctx.companyId, "2130");
+    const dpAccount = await accountIdByCode(db, ctx.companyId, (await salesPrefs(db, ctx.companyId)).downPaymentAccount);
     lines.push({ accountId: dpAccount, credit: fmt(excess) });
   }
   const journal = await postJournal(db, {

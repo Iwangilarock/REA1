@@ -33,6 +33,12 @@ async function accountIdByCode(db: Queryable, companyId: string, code: string): 
   return r.rows[0].id;
 }
 
+async function downPaymentAccountId(db: Queryable, companyId: string, kind: "SALES" | "PURCHASE"): Promise<string> {
+  const pref = await getModulePreferenceValues(db, companyId, kind === "SALES" ? "sales" : "purchase");
+  const code = kind === "SALES" ? String(pref.salesDownPaymentAccount || "2130") : String(pref.purchaseDownPaymentAccount || "1250");
+  return accountIdByCode(db, companyId, code);
+}
+
 async function resolveBank(
   db: Queryable,
   companyId: string,
@@ -284,7 +290,7 @@ async function createDownPayment(
     }
   }
 
-  const dpAccount = await accountIdByCode(db, ctx.companyId, kind === "SALES" ? "2130" : "1250");
+  const dpAccount = await downPaymentAccountId(db, ctx.companyId, kind);
   const table = kind === "SALES" ? "sales_down_payments" : "purchase_down_payments";
   const partyCol = kind === "SALES" ? "customer_name" : "supplier_name";
   const prefix = kind === "SALES" ? "SDP" : "PDP";
@@ -300,7 +306,8 @@ async function createDownPayment(
   if (body.opening) {
     dpKind = "OPENING";
     amount = positiveAmount(body.amount);
-    const equity = await accountIdByCode(db, ctx.companyId, "3200");
+    const equityPref = await getModulePreferenceValues(db, ctx.companyId, "accounting");
+    const equity = await accountIdByCode(db, ctx.companyId, String(equityPref.openingBalanceEquityAccount || "3200"));
     lines =
       kind === "SALES"
         ? [
@@ -593,7 +600,7 @@ async function applyDownPayment(
   }
 
   const date = body.date ?? dpRow.date;
-  const dpAccount = await accountIdByCode(db, ctx.companyId, kind === "SALES" ? "2130" : "1250");
+  const dpAccount = await downPaymentAccountId(db, ctx.companyId, kind);
   const controlAccount = await accountIdByCode(db, ctx.companyId, kind === "SALES" ? "1200" : "2100");
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
@@ -1312,7 +1319,7 @@ async function refundDownPayment(
   if (amount > remaining) throw new LedgerError("Amount exceeds down payment remaining", 400);
 
   const bank = await resolveBank(db, ctx.companyId, body?.bankAccountId ?? dpRow.bank_account_id ?? undefined, "1100");
-  const dpAccount = await accountIdByCode(db, ctx.companyId, kind === "SALES" ? "2130" : "1250");
+  const dpAccount = await downPaymentAccountId(db, ctx.companyId, kind);
   const date = body?.date ?? dpRow.date;
   const number = await nextNumber(db, ctx.companyId, kind === "SALES" ? "SDPR" : "PDPR", "down_payment_refunds", undefined, ctx.userId);
   const memo = body?.memo ?? `Refund uang muka ${dpRow.number}`;

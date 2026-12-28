@@ -710,3 +710,12 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - `purchasing.service.ts` (`createPurchaseInvoice`): perilaku sama untuk pembelian; akun pajak memakai `purchase_account_id`/`account_id` master pajak (fallback `1150`), sehingga PPh 23 default masuk akun `2200`.
   - UI `public/index.html`: form Barang menambah Ref. Kode Pajak, Pajak Penjualan (PPN_OUT), Pajak Pembelian (PPN_IN/PPH23); tabel barang menampilkan ketiganya; edit barang bisa mengubah/mengosongkan.
   - Test `test/f118-item-tax-reference.test.ts` (3 test): simpan/ubah/kosongkan referensi + validasi jenis/pajak tak dikenal/panjang; faktur penjualan PPN otomatis 11% + taxAmount manual menang + campuran ditolak + `taxId` eksplisit; faktur pembelian PPN Masukan 11% + PPh 23 2% ke akun 2200.
+
+- **F119**: Akun Uang Muka, Potongan Penjualan, Klaim Pelanggan, PPh Dibayar Dimuka & Ekuitas Saldo Awal dari Preferensi Akun:
+  - `module-preferences.service.ts` `MODULE_SPECS`: modul `sales` menambah `salesDiscountAccount` (default `4210`), `salesDownPaymentAccount` (default `2130`), `customerClaimAccount` (default `4210`); modul `purchase` menambah `purchaseDownPaymentAccount` (default `1250`); modul `accounting` menambah `openingBalanceEquityAccount` (default `3200`).
+  - `down-payments.service.ts`: helper `downPaymentAccountId` membaca `sales.salesDownPaymentAccount` / `purchase.purchaseDownPaymentAccount` untuk semua jurnal uang muka (buat, aplikasi ke faktur, refund); saldo awal uang muka memakai `accounting.openingBalanceEquityAccount`.
+  - `sales.service.ts`: `salesPrefs` mengembalikan `discountAccount` dan `downPaymentAccount`; jurnal voucher/potongan penjualan memakai `sales.salesDiscountAccount`; kelebihan pembayaran faktur masuk `sales.salesDownPaymentAccount`; PPh 23 dipotong pada faktur & penerimaan memakai `tax.pphPrepaidAccount` (default `1160`).
+  - `sales-extras.service.ts`: jurnal klaim pelanggan memakai `sales.customerClaimAccount`.
+  - Tidak perlu migrasi DB: nilai tersimpan di JSON `module_preferences.values`.
+  - UI: form preferensi modul di `public/index.html` digenerate otomatis dari `GET /module-preferences`, field baru langsung muncul.
+  - Test `test/f119-module-account-preferences.test.ts` (3 test): ubah akun uang muka penjualan/pembelian + ekuitas saldo awal lalu buat uang muka saldo awal (saldo akun kustom benar, akun lama 0) + validasi kode akun tak ada (400); voucher penjualan + PPh 23 memakai akun kustom 4200/1170; kelebihan pembayaran faktur masuk akun uang muka penjualan kustom 2200.
