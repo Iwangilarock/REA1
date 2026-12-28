@@ -955,3 +955,11 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - UI `public/index.html`: tombol "Porsi Penjualan per Pelanggan", "Porsi Penjualan per Barang", "Grafik Penjualan Bulanan" + 3 tombol CSV di panel laporan lanjutan (`data-groupby` dikirim sebagai `groupBy`).
   - Test `test/f147-sales-share-monthly-chart.test.ts` (1 test): porsi pelanggan 750/300 dari 1050 (71.42/28.57, kumulatif 71.42→100.00), porsi barang B1 550 (52.38) vs A1 500 (47.61), `groupBy=supplier` 400, grafik 2026 12 bulan (Sep 550, Okt 500, lainnya 0), tahun 2025 kosong, `year=26` 400, 2 CSV.
   - Docs: `docs/source/riset-laporan.md` baris "Porsi Penjualan per Pelanggan/Barang; Grafik Penjualan Bulanan; Grafik Penjualan" → ADA (F147); `docs/audit/runtime-routes.txt` +2 route.
+
+- **F148**: Rincian Alokasi Overhead Manufaktur:
+  - `src/ledger/manufacturing.service.ts`: `overheadAllocationReport(db, companyId, from?, to?, woId?, kind?)` — daftar alokasi biaya `POSTED` (`cost_allocations` kind `OVERHEAD`/`SUBCON`) dengan No Alokasi, tanggal, No Perintah Kerja, barang jadi, jenis, pemasok subkon, akun kredit (`kode nama`), nilai, memo; ringkasan per WO (`byWorkOrder`: jumlah alokasi, `overheadAmount`, `subcontractAmount`, `amount`); `totals` (`workOrders`, `allocations`, `overheadAmount`, `subcontractAmount`, `amount`); `kind` asing → 400 `Invalid kind`.
+  - `src/ledger/manufacturing.controller.ts`: `GET /api/v1/reports/manufacturing-overhead?from=&to=&woId=&kind=` (izin modul `manufacturing`).
+  - `src/ledger/report-csv.ts`: kasus `manufacturing-overhead` (10 kolom `No Alokasi,Tanggal,No Perintah Kerja,Kode Barang,Nama Barang,Jenis,Pemasok,Akun Kredit,Nilai,Memo`).
+  - UI `public/index.html`: tombol "Alokasi Overhead Manufaktur" + "CSV Alokasi Overhead Manufaktur" di panel laporan lanjutan.
+  - Test `test/f148-manufacturing-overhead.test.ts` (1 test): alokasi overhead 150 + subkon 50 (satu alokasi 25 di-void) → 2 baris, total 200, ringkasan per WO 150/50/200, filter `kind=OVERHEAD` 150, `kind=XX` 400, rentang tanggal 1 baris (50), `woId` acak → 0, CSV 10 kolom berisi `Subkon A`.
+  - Docs: `docs/source/riset-laporan.md` baris "Rincian Alokasi Overhead Manufaktur" menjadi ADA (F148); `docs/source/riset-pengaturan.md` status F148; `docs/audit/runtime-routes.txt` +1 route.

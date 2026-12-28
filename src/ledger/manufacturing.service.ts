@@ -1391,3 +1391,98 @@ export async function workOrderMonitorReport(
     },
   };
 }
+
+// ----------------------------------- F148 rincian alokasi overhead manufaktur
+
+export async function overheadAllocationReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  woId?: string,
+  kindRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const kind = (kindRaw ?? "").trim().toUpperCase();
+  if (kind && kind !== "OVERHEAD" && kind !== "SUBCON") throw new LedgerError("Invalid kind", 400);
+  const params: unknown[] = [companyId];
+  const where = ["ca.company_id = $1", "ca.status = 'POSTED'"];
+  if (from) { params.push(from); where.push(`ca.date >= $${params.length}`); }
+  if (to) { params.push(to); where.push(`ca.date <= $${params.length}`); }
+  if (woId) { params.push(woId); where.push(`ca.wo_id = $${params.length}`); }
+  if (kind) { params.push(kind); where.push(`ca.kind = $${params.length}`); }
+  const r = await db.query<{
+    id: string; number: string; date: string; wo_id: string; wo_number: string;
+    item_code: string | null; item_name: string | null; kind: string; vendor_name: string;
+    account_code: string; account_name: string; amount: string; memo: string;
+  }>(
+    `SELECT ca.id, ca.number, ca.date::text AS date, ca.wo_id, wo.number AS wo_number,
+            i.code AS item_code, i.name AS item_name, ca.kind, ca.vendor_name,
+            a.code AS account_code, a.name AS account_name, ca.amount, ca.memo
+       FROM cost_allocations ca
+       JOIN work_orders wo ON wo.id = ca.wo_id AND wo.company_id = ca.company_id
+       JOIN items i ON i.id = wo.item_id AND i.company_id = wo.company_id
+       JOIN accounts a ON a.id = ca.credit_account_id AND a.company_id = ca.company_id
+      WHERE ${where.join(" AND ")}
+      ORDER BY ca.date, ca.number`,
+    params,
+  );
+  type WoAgg = { woNumber: string; itemCode: string; itemName: string; allocations: number; overhead: bigint; subcontract: bigint; amount: bigint };
+  const perWo = new Map<string, WoAgg>();
+  let tOverhead = 0n, tSub = 0n, tAmount = 0n;
+  const rows = r.rows.map((x) => {
+    const amt = dec(x.amount);
+    const isSub = x.kind === "SUBCON";
+    tAmount += amt;
+    if (isSub) tSub += amt; else tOverhead += amt;
+    const cur = perWo.get(x.wo_id) ?? {
+      woNumber: x.wo_number, itemCode: x.item_code ?? "", itemName: x.item_name ?? "",
+      allocations: 0, overhead: 0n, subcontract: 0n, amount: 0n,
+    };
+    cur.allocations++;
+    cur.amount += amt;
+    if (isSub) cur.subcontract += amt; else cur.overhead += amt;
+    perWo.set(x.wo_id, cur);
+    return {
+      id: x.id,
+      number: x.number,
+      date: x.date,
+      woId: x.wo_id,
+      woNumber: x.wo_number,
+      itemCode: x.item_code ?? "",
+      itemName: x.item_name ?? "",
+      kind: x.kind,
+      vendorName: x.vendor_name,
+      accountCode: x.account_code,
+      accountName: x.account_name,
+      amount: fmt(amt),
+      memo: x.memo,
+    };
+  });
+  const byWorkOrder = [...perWo.entries()].map(([id, v]) => ({
+    woId: id,
+    woNumber: v.woNumber,
+    itemCode: v.itemCode,
+    itemName: v.itemName,
+    allocations: v.allocations,
+    overheadAmount: fmt(v.overhead),
+    subcontractAmount: fmt(v.subcontract),
+    amount: fmt(v.amount),
+  }));
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    woId: woId ?? null,
+    kind: kind || null,
+    rows,
+    byWorkOrder,
+    totals: {
+      workOrders: byWorkOrder.length,
+      allocations: rows.length,
+      overheadAmount: fmt(tOverhead),
+      subcontractAmount: fmt(tSub),
+      amount: fmt(tAmount),
+    },
+  };
+}

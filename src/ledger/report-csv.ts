@@ -65,6 +65,7 @@ import {
   salesMonthlyChart,
   trialBalance,
 } from "./reports.service.js";
+import { overheadAllocationReport } from "./manufacturing.service.js";
 import {
   accountLedger,
   apLedger,
@@ -121,6 +122,7 @@ export async function buildReportCsv(
     salesCategoryId?: string;
     year?: string;
     groupBy?: string;
+    woId?: string;
   },
 ): Promise<Table> {
   const asOf = optDate(q.asOf);
@@ -464,6 +466,14 @@ export async function buildReportCsv(
         filename: `pph23-${r.type === "SALES" ? "penjualan" : "pembelian"}-${r.month}.csv`,
         header: ["Masa Pajak", "Nomor", "Tanggal", "Lawan", "NPWP", "Objek Pajak", "Dasar Pemotongan", "Tarif %", "PPh 23"],
         rows,
+      };
+    }
+    case "manufacturing-overhead": {
+      const r = await overheadAllocationReport(db, companyId, q.from, q.to, q.woId, q.kind);
+      return {
+        filename: `alokasi-overhead-manufaktur${suffix([from, to])}.csv`,
+        header: ["No Alokasi", "Tanggal", "No Perintah Kerja", "Kode Barang", "Nama Barang", "Jenis", "Pemasok", "Akun Kredit", "Nilai", "Memo"],
+        rows: r.rows.map((x) => [x.number, x.date, x.woNumber, x.itemCode, x.itemName, x.kind, x.vendorName, `${x.accountCode} ${x.accountName}`.trim(), x.amount, x.memo]),
       };
     }
     case "production-cost": {

@@ -184,7 +184,7 @@ Status di `accurate-replica` dinilai dari endpoint runtime (`docs/audit/runtime-
 | Manufaktur | Daftar Penyelesaian Barang Jadi; Rincian Penyelesaian per Bulan | Output barang jadi dan yield | SEBAGIAN — penyelesaian barang jadi ada, rekap per bulan belum |
 | Manufaktur | Harga Pokok Produksi | ADA | ADA — `reports/production-cost` (filter `from`,`to`,`itemId`, CSV) |
 | Manufaktur | Pembelian (HPP); Penyesuaian Bahan (HPP) | Rincian pembelian bahan dan koreksi nilai bahan | SEBAGIAN — laporan HPP & `reports/cogs` tersedia |
-| Manufaktur | Rincian Alokasi Overhead Manufaktur | Pembebanan overhead pabrik ke tiap WO | BELUM |
+| Manufaktur | Rincian Alokasi Overhead Manufaktur | Pembebanan overhead pabrik ke tiap WO | ADA (F148) — `reports/manufacturing-overhead` (+ CSV, filter `from`/`to`/`woId`/`kind`) |
 | Manufaktur | Jurnal Perintah Kerja | Ayat jurnal siklus produksi | SEBAGIAN — jurnal produksi ada di buku besar |
 | Manufaktur | Ringkasan Produksi | ADA | ADA — `reports/production-summary` (CSV) |
 

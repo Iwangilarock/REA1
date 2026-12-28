@@ -24,6 +24,7 @@ import {
   listManufacturingOrders,
   listWorkOrders,
   materialFulfillment,
+  overheadAllocationReport,
   productionScheduleReport,
   productionVarianceReport,
   setBomStandardCost,
@@ -330,5 +331,18 @@ export class ManufacturingController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "manufacturing");
     return workOrderMonitorReport(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/manufacturing-overhead")
+  async manufacturingOverhead(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("woId") woId?: string,
+    @Query("kind") kind?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
+    return overheadAllocationReport(db, ctx.companyId, from, to, woId, kind);
   }
 }
