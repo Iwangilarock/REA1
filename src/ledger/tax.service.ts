@@ -3,6 +3,7 @@ import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal } from "../ledger.js";
 import { isValidEmail, MailerError, sendMail } from "../mailer.js";
 import { assertModuleEnabled, getModulePreferenceValue, getModulePreferenceValues } from "./module-preferences.service.js";
+import { getSettings } from "./settings.service.js";
 
 const KINDS = ["PPN_OUT", "PPN_IN", "PPH21", "PPH23", "PPH_FINAL", "PPH_15", "PPH_22", "PPH_24", "PPH_4_2"] as const;
 type TaxKind = (typeof KINDS)[number];
@@ -514,6 +515,18 @@ export interface EfakturRow {
   ppnbm: string;
   description: string;
   sales_invoice_id: string | null;
+  so_number?: string | null;
+}
+
+// F156: referensi nomor faktur pajak / nomor pesanan pada output e-Faktur mengikuti preferensi profil pajak.
+function efakturRefText(
+  row: { tax_invoice_no: string; so_number?: string | null },
+  prefs: { includeTaxInvoiceNumber?: boolean; includePurchaseOrderNumber?: boolean },
+): string {
+  const parts: string[] = [];
+  if (prefs.includeTaxInvoiceNumber && row.tax_invoice_no) parts.push(row.tax_invoice_no);
+  if (prefs.includePurchaseOrderNumber && row.so_number) parts.push(row.so_number);
+  return parts.join(" / ");
 }
 
 const EFAKTUR_LEGACY_HEADER = [
@@ -585,15 +598,19 @@ export async function efakturCsv(
   if (!["summary", "legacy", "ctas"].includes(format)) {
     throw new LedgerError("format must be summary, legacy or ctas", 400);
   }
-  const where = ["company_id = $1", "status = 'POSTED'"];
+  const where = ["t.company_id = $1", "t.status = 'POSTED'"];
   const params: unknown[] = [companyId];
-  if (direction) { params.push(direction); where.push(`direction = $${params.length}`); }
-  if (month) { params.push(month); where.push(`to_char(date,'YYYY-MM') = $${params.length}`); }
+  if (direction) { params.push(direction); where.push(`t.direction = $${params.length}`); }
+  if (month) { params.push(month); where.push(`to_char(t.date,'YYYY-MM') = $${params.length}`); }
+  const prefs = await getSettings(db, companyId);
   const r = await db.query<EfakturRow>(
-    `SELECT number, date, tax_invoice_no, direction, partner_name, partner_npwp, transaction_code,
-            dpp, ppn, ppnbm, description, sales_invoice_id
-       FROM tax_invoices WHERE ${where.join(" AND ")}
-      ORDER BY date, number`,
+    `SELECT t.number, t.date, t.tax_invoice_no, t.direction, t.partner_name, t.partner_npwp, t.transaction_code,
+            t.dpp, t.ppn, t.ppnbm, t.description, t.sales_invoice_id, so.number AS so_number
+       FROM tax_invoices t
+       LEFT JOIN sales_invoices si ON si.id = t.sales_invoice_id AND si.company_id = t.company_id
+       LEFT JOIN sales_orders so ON so.id = si.so_id AND so.company_id = t.company_id
+      WHERE ${where.join(" AND ")}
+      ORDER BY t.date, t.number`,
     params,
   );
   const suffix = [direction ?? "ALL", month ?? "ALL"].join("-");
@@ -604,6 +621,8 @@ export async function efakturCsv(
       const ppn = dec(row.ppn);
       const date = dateIso(row.date);
       const [yyyy, mm, dd] = date.split("-");
+      const ref = efakturRefText(row, prefs);
+      const desc = row.description ?? "";
       return [
         "FK",
         row.transaction_code || "04",
@@ -618,7 +637,7 @@ export async function efakturCsv(
         fmt(dpp),
         fmt(ppn),
         fmt(dpp + ppn),
-        row.description ?? "",
+        ref ? (desc ? `${desc} | ${ref}` : ref) : desc,
       ];
     });
     return {
@@ -652,9 +671,10 @@ export async function efakturCsv(
       inv.partner_npwp,
       inv.partner_name,
     ];
+    const ref = efakturRefText(inv, prefs);
     const fkTail = [
       fmt(dpp), fmt(ppn), fmt(ppnbm),
-      "", "0", "0", "0", "0", "",
+      "", "0", "0", "0", "0", ref,
     ];
     if (format === "legacy") {
       rows.push([...fkBase, "", ...fkTail]);
@@ -942,20 +962,25 @@ function xmlEscape(value: unknown): string {
 export async function efakturXml(db: Queryable, companyId: string, direction?: string, month?: string) {
   if (direction && direction !== "OUT" && direction !== "IN") throw new LedgerError("Invalid direction", 400);
   if (month && !/^\d{4}-\d{2}$/.test(month)) throw new LedgerError("month must be YYYY-MM", 400);
-  const where = ["company_id = $1", "status = 'POSTED'"];
+  const where = ["t.company_id = $1", "t.status = 'POSTED'"];
   const params: unknown[] = [companyId];
-  if (direction) { params.push(direction); where.push(`direction = $${params.length}`); }
-  if (month) { params.push(month); where.push(`to_char(date,'YYYY-MM') = $${params.length}`); }
+  if (direction) { params.push(direction); where.push(`t.direction = $${params.length}`); }
+  if (month) { params.push(month); where.push(`to_char(t.date,'YYYY-MM') = $${params.length}`); }
   const r = await db.query<{
     number: string; date: string; tax_invoice_no: string; direction: string; partner_name: string;
     partner_npwp: string; transaction_code: string; dpp: string; ppn: string; ppnbm: string; description: string;
+    so_number: string | null;
   }>(
-    `SELECT number, date, tax_invoice_no, direction, partner_name, partner_npwp, transaction_code,
-            dpp, ppn, ppnbm, description
-       FROM tax_invoices WHERE ${where.join(" AND ")}
-      ORDER BY date, number`,
+    `SELECT t.number, t.date, t.tax_invoice_no, t.direction, t.partner_name, t.partner_npwp, t.transaction_code,
+            t.dpp, t.ppn, t.ppnbm, t.description, so.number AS so_number
+       FROM tax_invoices t
+       LEFT JOIN sales_invoices si ON si.id = t.sales_invoice_id AND si.company_id = t.company_id
+       LEFT JOIN sales_orders so ON so.id = si.so_id AND so.company_id = t.company_id
+      WHERE ${where.join(" AND ")}
+      ORDER BY t.date, t.number`,
     params,
   );
+  const prefs = await getSettings(db, companyId);
   const lines: string[] = ['<?xml version="1.0" encoding="UTF-8"?>', "<eFaktur>"];
   for (const row of r.rows) {
     lines.push("  <Faktur>");
@@ -970,6 +995,8 @@ export async function efakturXml(db: Queryable, companyId: string, direction?: s
     lines.push(`    <PPN>${xmlEscape(fmt(dec(row.ppn)))}</PPN>`);
     lines.push(`    <PPNBM>${xmlEscape(fmt(dec(row.ppnbm)))}</PPNBM>`);
     lines.push(`    <Keterangan>${xmlEscape(row.description)}</Keterangan>`);
+    const ref = efakturRefText(row, prefs);
+    if (ref) lines.push(`    <Referensi>${xmlEscape(ref)}</Referensi>`);
     lines.push("  </Faktur>");
   }
   lines.push("</eFaktur>");

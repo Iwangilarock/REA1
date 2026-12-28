@@ -1014,3 +1014,8 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - `public/index.html`: tombol "Check In per Karyawan" + CSV di Laporan Lanjutan (filter `sales` lewat input pihak).
   - `test/f155-sales-checkins.test.ts`: 2 test (rekap per sales 3 check-in/2 karyawan/nilai 225000; filter nama, rentang kosong, validasi 400, CSV).
   - Docs: `docs/source/riset-laporan.md` baris "Check In per Karyawan" → ADA (F155); `docs/source/riset-pengaturan.md` status F155; `docs/audit/runtime-routes.txt` +1 route.
+- **F156**: Referensi Nomor Faktur Pajak & Nomor Pesanan pada Output e-Faktur:
+  - `src/ledger/tax.service.ts`: `efakturCsv` (summary/legacy/ctas) dan `efakturXml` kini membaca preferensi profil pajak (`includeTaxInvoiceNumber`, `includePurchaseOrderNumber` lewat `getSettings`); query `tax_invoices` di-`LEFT JOIN sales_invoices` + `sales_orders` → `so_number`; helper `efakturRefText` menyusun referensi `No Faktur Pajak / No Pesanan` (hanya yang aktif dan tersedia).
+  - Format `summary`: referensi ditempel di kolom `KETERANGAN` setelah deskripsi (`deskripsi | referensi`); format `legacy`/`ctas`: kolom `REFERENSI` pada baris `FK`; XML: elemen `<Referensi>` (hanya muncul bila ada referensi).
+  - Test `test/f156-efaktur-references.test.ts`: default tanpa referensi; kedua preferensi aktif → summary `Penjualan barang | <no faktur pajak> / <no pesanan>`, baris `FK` legacy/ctas berakhir dengan referensi, XML `<Referensi>`; hanya pesanan; hanya faktur pajak.
+  - Docs: `docs/source/riset-pengaturan.md` status F156 (Preferensi Pajak & Pajak).
