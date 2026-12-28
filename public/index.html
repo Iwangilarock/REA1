@@ -1506,6 +1506,10 @@
             <button class="ghost" data-adv="unprocessed-purchase-qty">Qty Penerimaan Barang Belum Proses</button>
             <button class="ghost" data-advcsv="unprocessed-purchase-orders">CSV Pesanan Pembelian</button>
             <button class="ghost" data-advcsv="unprocessed-purchase-qty">CSV Qty Penerimaan</button>
+            <button class="ghost" data-adv="goods-receipts">Daftar Penerimaan Barang</button>
+            <button class="ghost" data-adv="goods-receipts-detail">Rincian Penerimaan Barang</button>
+            <button class="ghost" data-advcsv="goods-receipts">CSV Penerimaan Barang</button>
+            <button class="ghost" data-advcsv="goods-receipts-detail">CSV Rincian Penerimaan</button>
             <button class="ghost" data-adv="project-profit-loss">Laporan Proyek</button>
             <button class="ghost" data-adv="ar-ledger">Buku Besar Piutang</button>
             <button class="ghost" data-adv="ap-ledger">Buku Besar Utang</button>
@@ -6469,7 +6473,18 @@
             const headers = {};
             if (state.token) headers.Authorization = "Bearer " + state.token;
             if (state.companyId) headers["X-Company-Id"] = state.companyId;
-            const res = await fetch(`/api/v1/reports/${name}.csv?${advQuery(name).toString()}`, { headers });
+            const isAdv = F74_ADV.includes(name) || F75_ADV.includes(name) || F76_ADV.includes(name);
+            let csvUrl;
+            if (isAdv) {
+              csvUrl = `/api/v1/reports/${name}.csv?${advQuery(name).toString()}`;
+            } else {
+              const q = new URLSearchParams();
+              q.set("report", name);
+              if ($("advFrom").value) q.set("from", $("advFrom").value);
+              if ($("advTo").value) q.set("to", $("advTo").value);
+              csvUrl = `/api/v1/reports/export?${q.toString()}`;
+            }
+            const res = await fetch(csvUrl, { headers });
             if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.message || d.error || res.statusText); }
             const cd = res.headers.get("Content-Disposition") || "";
             const fname = (cd.match(/filename="([^"]+)"/) || [])[1] || name + ".csv";

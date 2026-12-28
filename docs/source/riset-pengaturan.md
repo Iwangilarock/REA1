@@ -623,4 +623,5 @@ Dump `vendor-kat.txt` adalah halaman "Page Not Found", jadi tidak ada uraian fit
 - **Status F105:** **ADA** — toggle fitur bisnis ditegakkan (403) pada seluruh transaksi inti modul penjualan, pembelian, persediaan, gaji, dan pajak.
 
 - **Status F126:** **ADA** — laporan Pesanan Pembelian Belum Proses (`GET /reports/unprocessed-purchase-orders`) dan Qty Penerimaan Barang Belum Proses (`GET /reports/unprocessed-purchase-qty`), plus CSV lewat `GET /reports/export?report=...`; lihat `docs/FITUR-ACCURATE.md` F126 dan `docs/source/riset-laporan.md`.
+- **Status F127:** **ADA** — laporan Daftar dan Rincian Penerimaan Barang (`GET /reports/goods-receipts?from=&to=` dan `GET /reports/goods-receipts-detail?from=&to=`), plus CSV lewat `GET /reports/export?report=goods-receipts` / `report=goods-receipts-detail`; lihat `docs/FITUR-ACCURATE.md` F127 dan `docs/source/riset-laporan.md`.
 - **Prioritas tersisa:** editor layout cetakan dan kelengkapan data pajak perusahaan.

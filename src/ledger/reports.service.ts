@@ -2263,6 +2263,127 @@ export async function unprocessedPurchaseQty(db: Queryable, companyId: string, f
   };
 }
 
+// -------------------------------------------------- F127 Daftar & Rincian Penerimaan Barang
+export async function goodsReceiptsReport(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["gr.company_id = $1"];
+  if (from) { params.push(from); cond.push(`gr.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`gr.date <= $${params.length}`); }
+  const r = await db.query<{
+    id: string; number: string; date: string | Date; po_id: string; po_number: string | null;
+    supplier_name: string | null; status: string; memo: string; total: string;
+    received_qty: string; line_count: string;
+  }>(
+    `SELECT gr.id, gr.number, gr.date, gr.po_id, po.number AS po_number, po.supplier_name,
+            gr.status, gr.memo, gr.total,
+            COALESCE((SELECT SUM(grl.qty) FROM goods_receipt_lines grl WHERE grl.receipt_id = gr.id),0) AS received_qty,
+            COALESCE((SELECT COUNT(*) FROM goods_receipt_lines grl WHERE grl.receipt_id = gr.id),0) AS line_count
+       FROM goods_receipts gr
+       LEFT JOIN purchase_orders po ON po.id = gr.po_id AND po.company_id = gr.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY gr.date, gr.number`,
+    params,
+  );
+  let tQty = 0n, tTotal = 0n, tLines = 0;
+  const rows = r.rows.map((x) => {
+    const qty = dec(x.received_qty);
+    const total = dec(x.total);
+    tQty += qty;
+    tTotal += total;
+    tLines += Number(x.line_count);
+    const d = x.date instanceof Date ? x.date.toISOString().slice(0, 10) : String(x.date).slice(0, 10);
+    return {
+      id: x.id,
+      number: x.number,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      poId: x.po_id,
+      poNumber: x.po_number ?? "",
+      supplier: x.supplier_name ?? "",
+      status: x.status,
+      memo: x.memo,
+      lineCount: Number(x.line_count),
+      receivedQty: fmt(qty),
+      total: fmt(total),
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    dateFormat,
+    rows,
+    totals: { receipts: rows.length, lines: tLines, receivedQty: fmt(tQty), total: fmt(tTotal) },
+  };
+}
+
+export async function goodsReceiptsDetail(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["gr.company_id = $1"];
+  if (from) { params.push(from); cond.push(`gr.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`gr.date <= $${params.length}`); }
+  const r = await db.query<{
+    receipt_id: string; receipt_number: string; date: string | Date; status: string;
+    po_number: string | null; supplier_name: string | null; line_id: string; po_line_id: string;
+    item_id: string | null; item_code: string | null; item_name: string | null; description: string;
+    qty: string; unit_price: string; amount: string;
+  }>(
+    `SELECT gr.id AS receipt_id, gr.number AS receipt_number, gr.date, gr.status,
+            po.number AS po_number, po.supplier_name,
+            grl.id AS line_id, grl.po_line_id, pol.item_id,
+            i.code AS item_code, i.name AS item_name,
+            grl.description, grl.qty, grl.unit_price, grl.amount
+       FROM goods_receipts gr
+       JOIN goods_receipt_lines grl ON grl.receipt_id = gr.id AND grl.company_id = gr.company_id
+       LEFT JOIN purchase_orders po ON po.id = gr.po_id AND po.company_id = gr.company_id
+       LEFT JOIN purchase_order_lines pol ON pol.id = grl.po_line_id AND pol.company_id = gr.company_id
+       LEFT JOIN items i ON i.id = pol.item_id AND i.company_id = gr.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY gr.date, gr.number, grl.id`,
+    params,
+  );
+  let tQty = 0n, tAmount = 0n;
+  const receiptIds = new Set<string>();
+  const rows = r.rows.map((x) => {
+    const qty = dec(x.qty);
+    const amount = dec(x.amount);
+    tQty += qty;
+    tAmount += amount;
+    receiptIds.add(x.receipt_id);
+    const d = x.date instanceof Date ? x.date.toISOString().slice(0, 10) : String(x.date).slice(0, 10);
+    return {
+      receiptId: x.receipt_id,
+      receiptNumber: x.receipt_number,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      poNumber: x.po_number ?? "",
+      supplier: x.supplier_name ?? "",
+      status: x.status,
+      lineId: x.line_id,
+      poLineId: x.po_line_id,
+      itemId: x.item_id,
+      itemCode: x.item_code ?? "",
+      itemName: x.item_name ?? x.description,
+      description: x.description,
+      qty: fmt(qty),
+      unitPrice: fmt(dec(x.unit_price)),
+      amount: fmt(amount),
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    dateFormat,
+    rows,
+    totals: { receipts: receiptIds.size, lines: rows.length, qty: fmt(tQty), amount: fmt(tAmount) },
+  };
+}
+
 export async function projectProfitLoss(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
   const from = optDate(fromRaw);
   const to = optDate(toRaw);

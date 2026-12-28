@@ -26,6 +26,8 @@ import {
   unprocessedSalesOrders,
   unprocessedPurchaseOrders,
   unprocessedPurchaseQty,
+  goodsReceiptsReport,
+  goodsReceiptsDetail,
   balanceSheetMulti,
   chartReport,
   incomeStatementMulti,
@@ -474,6 +476,26 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return unprocessedPurchaseQty(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/goods-receipts")
+  async goodsReceipts(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return goodsReceiptsReport(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/goods-receipts-detail")
+  async goodsReceiptsDetail(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return goodsReceiptsDetail(db, ctx.companyId, from, to);
   }
 
   @Get("reports/project-profit-loss")

@@ -349,6 +349,8 @@ GET /api/v1/reports/unprocessed-sales-orders
 GET /api/v1/reports/unprocessed-delivery-qty
 GET /api/v1/reports/unprocessed-purchase-orders
 GET /api/v1/reports/unprocessed-purchase-qty
+GET /api/v1/reports/goods-receipts
+GET /api/v1/reports/goods-receipts-detail
 GET /api/v1/reports/project-profit-loss
 GET /api/v1/reports/ar-ledger
 GET /api/v1/reports/ap-ledger
