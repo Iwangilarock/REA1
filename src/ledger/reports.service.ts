@@ -3978,3 +3978,384 @@ export async function purchaseRequisitionsUnprocessed(
     totals: { items: rows.length, qty: fmt(tQty), amount: fmt(tAmount) },
   };
 }
+// -------------------------------------------------- F143 Laporan Penawaran & Pesanan Penjualan Belum Proses
+function ymdStr(v: string | Date): string {
+  return v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10);
+}
+
+export async function salesUnprocessedDocuments(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  customerRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const customer = customerRaw && customerRaw.trim() ? customerRaw.trim() : undefined;
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  let fromIdx = 0, toIdx = 0, custIdx = 0;
+  if (from) { params.push(from); fromIdx = params.length; }
+  if (to) { params.push(to); toIdx = params.length; }
+  if (customer) { params.push(customer); custIdx = params.length; }
+  const condFor = (alias: string) => {
+    const c = [`${alias}.company_id = $1`];
+    if (fromIdx) c.push(`${alias}.date >= $${fromIdx}`);
+    if (toIdx) c.push(`${alias}.date <= $${toIdx}`);
+    if (custIdx) c.push(`${alias}.customer_name = $${custIdx}`);
+    return c.join(" AND ");
+  };
+  const r = await db.query<{
+    doc_type: string; id: string; number: string; date: string | Date; customer: string;
+    status: string; total: string; memo: string; date2: string | Date | null; line_count: string;
+  }>(
+    `SELECT 'QUOTATION' AS doc_type, q.id, q.number, q.date, q.customer_name AS customer, q.status, q.total, q.memo,
+            q.valid_until AS date2,
+            COALESCE((SELECT COUNT(*) FROM quotation_lines l WHERE l.quotation_id = q.id), 0) AS line_count
+       FROM quotations q
+      WHERE ${condFor("q")} AND q.status IN ('DRAFT','ACCEPTED')
+     UNION ALL
+     SELECT 'SALES_ORDER' AS doc_type, so.id, so.number, so.date, so.customer_name AS customer, so.status, so.total, so.memo,
+            NULL::date AS date2,
+            COALESCE((SELECT COUNT(*) FROM sales_order_lines l WHERE l.so_id = so.id), 0) AS line_count
+       FROM sales_orders so
+      WHERE ${condFor("so")} AND so.status IN ('DRAFT','CONFIRMED')
+        AND NOT EXISTS (SELECT 1 FROM sales_invoices si
+                         WHERE si.so_id = so.id AND si.company_id = so.company_id AND si.status <> 'VOID')
+      ORDER BY date, number`,
+    params,
+  );
+  let tQuote = 0n, tOrder = 0n;
+  let qCount = 0, oCount = 0;
+  const rows = r.rows.map((x) => {
+    const total = dec(x.total);
+    if (x.doc_type === "QUOTATION") { tQuote += total; qCount++; } else { tOrder += total; oCount++; }
+    const d = ymdStr(x.date);
+    return {
+      docType: x.doc_type,
+      id: x.id,
+      number: x.number,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      customer: x.customer,
+      status: x.status,
+      lineCount: Number(x.line_count),
+      total: fmt(total),
+      memo: x.memo,
+      validUntil: x.date2 ? ymdStr(x.date2) : "",
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    customer: customer ?? null,
+    dateFormat,
+    rows,
+    totals: {
+      documents: rows.length,
+      quotations: qCount,
+      quotationTotal: fmt(tQuote),
+      orders: oCount,
+      orderTotal: fmt(tOrder),
+      total: fmt(tQuote + tOrder),
+    },
+  };
+}
+
+export async function salesUnprocessedByCustomer(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  let fromIdx = 0, toIdx = 0;
+  if (from) { params.push(from); fromIdx = params.length; }
+  if (to) { params.push(to); toIdx = params.length; }
+  const condFor = (alias: string) => {
+    const c = [`${alias}.company_id = $1`];
+    if (fromIdx) c.push(`${alias}.date >= $${fromIdx}`);
+    if (toIdx) c.push(`${alias}.date <= $${toIdx}`);
+    return c.join(" AND ");
+  };
+  const q = await db.query<{ customer: string; cnt: string; total: string }>(
+    `SELECT q.customer_name AS customer, COUNT(*) AS cnt, COALESCE(SUM(q.total), 0) AS total
+       FROM quotations q
+      WHERE ${condFor("q")} AND q.status IN ('DRAFT','ACCEPTED')
+      GROUP BY q.customer_name`,
+    params,
+  );
+  const o = await db.query<{ customer: string; cnt: string; total: string }>(
+    `SELECT so.customer_name AS customer, COUNT(*) AS cnt, COALESCE(SUM(so.total), 0) AS total
+       FROM sales_orders so
+      WHERE ${condFor("so")} AND so.status IN ('DRAFT','CONFIRMED')
+        AND NOT EXISTS (SELECT 1 FROM sales_invoices si
+                         WHERE si.so_id = so.id AND si.company_id = so.company_id AND si.status <> 'VOID')
+      GROUP BY so.customer_name`,
+    params,
+  );
+  const map = new Map<string, { quotationCount: number; quotationTotal: bigint; orderCount: number; orderTotal: bigint }>();
+  const slot = (name: string) => {
+    let m = map.get(name);
+    if (!m) { m = { quotationCount: 0, quotationTotal: 0n, orderCount: 0, orderTotal: 0n }; map.set(name, m); }
+    return m;
+  };
+  for (const x of q.rows) {
+    const m = slot(x.customer);
+    m.quotationCount = Number(x.cnt);
+    m.quotationTotal = dec(x.total);
+  }
+  for (const x of o.rows) {
+    const m = slot(x.customer);
+    m.orderCount = Number(x.cnt);
+    m.orderTotal = dec(x.total);
+  }
+  let tQ = 0n, tO = 0n;
+  const rows = [...map.entries()]
+    .map(([customer, m]) => {
+      tQ += m.quotationTotal;
+      tO += m.orderTotal;
+      return {
+        customer,
+        quotationCount: m.quotationCount,
+        quotationTotal: fmt(m.quotationTotal),
+        orderCount: m.orderCount,
+        orderTotal: fmt(m.orderTotal),
+        total: fmt(m.quotationTotal + m.orderTotal),
+      };
+    })
+    .sort((a, b) => a.customer.localeCompare(b.customer));
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    dateFormat,
+    rows,
+    totals: {
+      customers: rows.length,
+      quotationTotal: fmt(tQ),
+      orderTotal: fmt(tO),
+      total: fmt(tQ + tO),
+    },
+  };
+}
+
+export async function salesUnprocessedByItem(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const params: unknown[] = [companyId];
+  let fromIdx = 0, toIdx = 0;
+  if (from) { params.push(from); fromIdx = params.length; }
+  if (to) { params.push(to); toIdx = params.length; }
+  const condFor = (alias: string) => {
+    const c = [`${alias}.company_id = $1`];
+    if (fromIdx) c.push(`${alias}.date >= $${fromIdx}`);
+    if (toIdx) c.push(`${alias}.date <= $${toIdx}`);
+    return c.join(" AND ");
+  };
+  const r = await db.query<{
+    doc_type: string; item_id: string | null; item_code: string | null; item_name: string | null;
+    description: string; qty: string; amount: string;
+  }>(
+    `SELECT 'QUOTATION' AS doc_type, l.item_id, i.code AS item_code, i.name AS item_name,
+            l.description, l.qty, l.amount
+       FROM quotations q
+       JOIN quotation_lines l ON l.quotation_id = q.id AND l.company_id = q.company_id
+       LEFT JOIN items i ON i.id = l.item_id AND i.company_id = q.company_id
+      WHERE ${condFor("q")} AND q.status IN ('DRAFT','ACCEPTED')
+     UNION ALL
+     SELECT 'SALES_ORDER' AS doc_type, l.item_id, i.code AS item_code, i.name AS item_name,
+            l.description, l.qty, l.amount
+       FROM sales_orders so
+       JOIN sales_order_lines l ON l.so_id = so.id AND l.company_id = so.company_id
+       LEFT JOIN items i ON i.id = l.item_id AND i.company_id = so.company_id
+      WHERE ${condFor("so")} AND so.status IN ('DRAFT','CONFIRMED')
+        AND NOT EXISTS (SELECT 1 FROM sales_invoices si
+                         WHERE si.so_id = so.id AND si.company_id = so.company_id AND si.status <> 'VOID')
+      ORDER BY item_code NULLS LAST, description`,
+    params,
+  );
+  type Bucket = {
+    itemId: string | null; itemCode: string; itemName: string; description: string;
+    qQty: bigint; qAmt: bigint; oQty: bigint; oAmt: bigint;
+  };
+  const map = new Map<string, Bucket>();
+  for (const x of r.rows) {
+    const key = `${x.item_id ?? ""}|${x.item_code ?? ""}|${x.description}`;
+    let b = map.get(key);
+    if (!b) {
+      b = {
+        itemId: x.item_id,
+        itemCode: x.item_code ?? "",
+        itemName: x.item_name ?? x.description,
+        description: x.description,
+        qQty: 0n, qAmt: 0n, oQty: 0n, oAmt: 0n,
+      };
+      map.set(key, b);
+    }
+    if (x.doc_type === "QUOTATION") { b.qQty += dec(x.qty); b.qAmt += dec(x.amount); }
+    else { b.oQty += dec(x.qty); b.oAmt += dec(x.amount); }
+  }
+  let tQty = 0n, tAmt = 0n;
+  const rows = [...map.values()]
+    .sort((a, b) => (a.itemCode || "\uffff").localeCompare(b.itemCode || "\uffff") || a.description.localeCompare(b.description))
+    .map((b) => {
+      const totalQty = b.qQty + b.oQty;
+      const totalAmt = b.qAmt + b.oAmt;
+      tQty += totalQty;
+      tAmt += totalAmt;
+      return {
+        itemId: b.itemId,
+        itemCode: b.itemCode,
+        itemName: b.itemName,
+        description: b.description,
+        quotationQty: fmt(b.qQty),
+        quotationAmount: fmt(b.qAmt),
+        orderQty: fmt(b.oQty),
+        orderAmount: fmt(b.oAmt),
+        totalQty: fmt(totalQty),
+        totalAmount: fmt(totalAmt),
+      };
+    });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    rows,
+    totals: { items: rows.length, qty: fmt(tQty), amount: fmt(tAmt) },
+  };
+}
+
+export async function salesProcessHistory(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  customerRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const customer = customerRaw && customerRaw.trim() ? customerRaw.trim() : undefined;
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  let fromIdx = 0, toIdx = 0, custIdx = 0;
+  if (from) { params.push(from); fromIdx = params.length; }
+  if (to) { params.push(to); toIdx = params.length; }
+  if (customer) { params.push(customer); custIdx = params.length; }
+  const condFor = (alias: string) => {
+    const c = [`${alias}.company_id = $1`];
+    if (fromIdx) c.push(`${alias}.date >= $${fromIdx}`);
+    if (toIdx) c.push(`${alias}.date <= $${toIdx}`);
+    if (custIdx) c.push(`${alias}.customer_name = $${custIdx}`);
+    return c.join(" AND ");
+  };
+  const so = await db.query<{
+    id: string; number: string; date: string | Date; customer_name: string; status: string; total: string;
+    quotation_number: string | null; quotation_date: string | Date | null; quotation_status: string | null;
+    delivery_count: string; last_delivery: string | Date | null;
+    invoice_count: string; invoice_number: string | null; invoice_date: string | Date | null;
+  }>(
+    `SELECT so.id, so.number, so.date, so.customer_name, so.status, so.total,
+            q.number AS quotation_number, q.date AS quotation_date, q.status AS quotation_status,
+            (SELECT COUNT(*) FROM deliveries d
+              WHERE d.so_id = so.id AND d.company_id = so.company_id AND d.status = 'POSTED') AS delivery_count,
+            (SELECT MAX(d.date) FROM deliveries d
+              WHERE d.so_id = so.id AND d.company_id = so.company_id AND d.status = 'POSTED') AS last_delivery,
+            (SELECT COUNT(*) FROM sales_invoices si
+              WHERE si.so_id = so.id AND si.company_id = so.company_id AND si.status <> 'VOID') AS invoice_count,
+            (SELECT si.number FROM sales_invoices si
+              WHERE si.so_id = so.id AND si.company_id = so.company_id AND si.status <> 'VOID'
+              ORDER BY si.date, si.number LIMIT 1) AS invoice_number,
+            (SELECT MAX(si.date) FROM sales_invoices si
+              WHERE si.so_id = so.id AND si.company_id = so.company_id AND si.status <> 'VOID') AS invoice_date
+       FROM sales_orders so
+       LEFT JOIN LATERAL (
+         SELECT q2.number, q2.date, q2.status FROM quotations q2
+          WHERE q2.so_id = so.id AND q2.company_id = so.company_id
+          ORDER BY q2.date DESC, q2.number DESC LIMIT 1
+       ) q ON TRUE
+      WHERE ${condFor("so")}
+      ORDER BY so.date, so.number`,
+    params,
+  );
+  const quotes = await db.query<{
+    id: string; number: string; date: string | Date; customer_name: string; status: string; total: string;
+    valid_until: string | Date | null;
+  }>(
+    `SELECT q.id, q.number, q.date, q.customer_name, q.status, q.total, q.valid_until
+       FROM quotations q
+      WHERE ${condFor("q")} AND q.status IN ('DRAFT','ACCEPTED') AND q.so_id IS NULL
+      ORDER BY q.date, q.number`,
+    params,
+  );
+  const rows = [
+    ...so.rows.map((x) => {
+      const dCount = Number(x.delivery_count);
+      const iCount = Number(x.invoice_count);
+      const stage = iCount > 0 ? "DIFAKTURKAN" : dCount > 0 ? "DIKIRIM" : "PESANAN";
+      const d = ymdStr(x.date);
+      return {
+        docType: "SALES_ORDER",
+        id: x.id,
+        number: x.number,
+        date: d,
+        dateDisplay: formatReportDate(d, dateFormat),
+        customer: x.customer_name,
+        status: x.status,
+        stage,
+        total: fmt(dec(x.total)),
+        quotationNumber: x.quotation_number ?? "",
+        quotationDate: x.quotation_date ? ymdStr(x.quotation_date) : "",
+        quotationStatus: x.quotation_status ?? "",
+        deliveryCount: dCount,
+        lastDeliveryDate: x.last_delivery ? ymdStr(x.last_delivery) : "",
+        invoiceCount: iCount,
+        invoiceNumber: x.invoice_number ?? "",
+        invoiceDate: x.invoice_date ? ymdStr(x.invoice_date) : "",
+      };
+    }),
+    ...quotes.rows.map((x) => {
+      const d = ymdStr(x.date);
+      return {
+        docType: "QUOTATION",
+        id: x.id,
+        number: x.number,
+        date: d,
+        dateDisplay: formatReportDate(d, dateFormat),
+        customer: x.customer_name,
+        status: x.status,
+        stage: "PENAWARAN",
+        total: fmt(dec(x.total)),
+        quotationNumber: x.number,
+        quotationDate: d,
+        quotationStatus: x.status,
+        deliveryCount: 0,
+        lastDeliveryDate: "",
+        invoiceCount: 0,
+        invoiceNumber: "",
+        invoiceDate: "",
+      };
+    }),
+  ].sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number));
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    customer: customer ?? null,
+    dateFormat,
+    rows,
+    totals: {
+      documents: rows.length,
+      quotations: quotes.rows.length,
+      orders: so.rows.length,
+      invoiced: rows.filter((x) => x.invoiceCount > 0).length,
+      delivered: rows.filter((x) => x.deliveryCount > 0 && x.invoiceCount === 0).length,
+    },
+  };
+}

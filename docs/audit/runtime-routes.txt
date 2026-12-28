@@ -738,3 +738,7 @@ GET /api/v1/reports/installment-schedule
 GET /api/v1/reports/purchase-requisitions
 GET /api/v1/reports/purchase-requisitions-detail
 GET /api/v1/reports/purchase-requisition-unprocessed
+GET /api/v1/reports/sales-unprocessed-documents
+GET /api/v1/reports/sales-unprocessed-by-customer
+GET /api/v1/reports/sales-unprocessed-by-item
+GET /api/v1/reports/sales-process-history

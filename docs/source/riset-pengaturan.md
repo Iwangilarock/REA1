@@ -519,7 +519,7 @@ Pemakaian di transaksi (`src/ledger/shipping.service.ts` `resolveFobTerm`): `fob
 
 **Aturan penting.** Akun utang harus liabilitas jangka pendek; beban yang sudah tercatat sebagai utang jangan dicatat lagi sebagai beban langsung saat pembayaran.
 
-**Status.** **BELUM** — tidak ada tabel `expense_accruals` (menu-tree: `accurate__general-ledger__expense-accrual`).
+**Status.** **ADA (F77)** — tabel `expense_accruals` (`0017_master_accruals.sql:27`) + endpoint `expense-accruals` (`src/ledger/master-data.service.ts:630,736`) dan menu-tree `accurate__general-ledger__expense-accrual`. Jurnal pencatatan: debit Beban, kredit Utang Beban; pelunasan lewat pembayaran (utang beban).
 
 ---
 

@@ -49,6 +49,10 @@ import {
   purchaseRequisitionsReport,
   purchaseRequisitionsDetail,
   purchaseRequisitionsUnprocessed,
+  salesUnprocessedDocuments,
+  salesUnprocessedByCustomer,
+  salesUnprocessedByItem,
+  salesProcessHistory,
   balanceSheetMulti,
   chartReport,
   incomeStatementMulti,
@@ -621,6 +625,48 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return purchaseRequisitionsUnprocessed(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/sales-unprocessed-documents")
+  async salesUnprocessedDocumentsReport(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("customer") customer?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return salesUnprocessedDocuments(db, ctx.companyId, from, to, customer);
+  }
+
+  @Get("reports/sales-unprocessed-by-customer")
+  async salesUnprocessedByCustomerReport(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return salesUnprocessedByCustomer(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/sales-unprocessed-by-item")
+  async salesUnprocessedByItemReport(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return salesUnprocessedByItem(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/sales-process-history")
+  async salesProcessHistoryReport(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("customer") customer?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return salesProcessHistory(db, ctx.companyId, from, to, customer);
   }
 
   @Get("reports/purchases-by-supplier-detail")

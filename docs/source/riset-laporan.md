@@ -113,7 +113,7 @@ Status di `accurate-replica` dinilai dari endpoint runtime (`docs/audit/runtime-
 | Penjualan | Matriks: Barang per Pelanggan, Pelanggan per Barang, Barang per Gudang, Barang per Cabang | Penjualan dua dimensi | SEBAGIAN (F123) — `reports/sales-matrix?rows=item|customer` (Barang×Pelanggan dua arah, qty, nilai, porsi, CSV); dimensi gudang/cabang belum |
 | Penjualan | Rincian Penjualan per Pelanggan dan per Barang | Faktur/retur per pelanggan atau per barang ditampilkan utuh | SEBAGIAN — transaksi ada, laporan rinci belum |
 | Penjualan | Porsi Penjualan per Pelanggan/Barang; Grafik Penjualan Bulanan; Grafik Penjualan | Kontribusi persen dan tren grafik | BELUM |
-| Penjualan | Penawaran dan Pesanan Belum Proses (per Pelanggan, per Barang); Histori Proses Penjualan | Dokumen pipeline yang belum jadi faktur; rantai dokumen | BELUM |
+| Penjualan | Penawaran dan Pesanan Belum Proses (per Pelanggan, per Barang); Histori Proses Penjualan | Dokumen pipeline yang belum jadi faktur; rantai dokumen | ADA (F143) — `reports/sales-unprocessed-documents?from=&to=&customer=`, `reports/sales-unprocessed-by-customer`, `reports/sales-unprocessed-by-item`, `reports/sales-process-history` (+ CSV via `/reports/export?report=`); UI tombol di Laporan Lanjutan |
 | Penjualan | Daftar dan Rincian Penawaran Penjualan | Daftar quotation beserta item | ADA (F77) — `quotations` 7 route (`POST`, `GET`, `GET :id`, `PATCH`, `accept`, `void`, `convert`) |
 | Penjualan | Daftar dan Rincian Pesanan Penjualan | Sales order dan itemnya | ADA (F132) |
 | Penjualan | Daftar/Rincian Pengiriman Pesanan; Status Pengiriman Pesanan | Surat jalan, item, dan hubungan DO ke faktur | SEBAGIAN — DO ada, laporan status belum |
