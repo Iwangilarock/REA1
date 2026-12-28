@@ -5,6 +5,7 @@ import { authenticate, requireModulePermission, requireWrite } from "../auth/aut
 import { header } from "../auth/auth.controller.js";
 import { LedgerError } from "../ledger.js";
 import { createApprovalRequest, needsApproval } from "./approval.service.js";
+import { assertModuleEnabled } from "./module-preferences.service.js";
 import {
   confirmSalesOrder,
   createDelivery,
@@ -103,7 +104,14 @@ export class SalesController {
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "sales");
-    requireWrite(ctx);
+    await requireWrite(ctx);
+    await assertModuleEnabled(db, ctx.companyId, "sales");
+    if (!body?.soId || !body.date || !body.lines?.length) {
+      throw new LedgerError("soId, date and lines required", 400);
+    }
+    if (await needsApproval(db, ctx, "sales_delivery")) {
+      return createApprovalRequest(db, ctx, body, "sales_delivery");
+    }
     return createDelivery(db, ctx, body);
   }
 
@@ -213,7 +221,14 @@ export class SalesController {
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "sales");
-    requireWrite(ctx);
+    await requireWrite(ctx);
+    await assertModuleEnabled(db, ctx.companyId, "sales");
+    if (!body?.invoiceId || !body.bankAccountId || !body.date || body.amount === undefined) {
+      throw new LedgerError("invoiceId, bankAccountId, date and amount required", 400);
+    }
+    if (await needsApproval(db, ctx, "sales_receipt")) {
+      return createApprovalRequest(db, ctx, body, "sales_receipt");
+    }
     return createSalesReceipt(db, ctx, body);
   }
 

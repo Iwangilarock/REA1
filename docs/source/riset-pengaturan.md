@@ -139,7 +139,7 @@ Legenda status (dicek ke kode `src/ledger`, `src/auth`, `db/migrations`, `docs/F
 
 **Aturan penting.** Tidak perlu mencentang semua; fokus pada transaksi berisiko (pembayaran, diskon, kas keluar).
 
-**Status.** **BELUM** — tidak ada tabel preferensi persetujuan dan tidak ada mekanisme approval.
+**Status.** **ADA** — F116: `approval_settings` + `approval_requests` (`approval.service.ts`, 7 route `/api/v1/approval-setting` & `/api/v1/approvals`); 16 jenis transaksi: `journal`, `sales_order`, `sales_delivery`, `sales_invoice`, `sales_receipt`, `sales_return`, `purchase_order`, `purchase_receipt`, `purchase_invoice`, `purchase_payment`, `purchase_return`, `stock_adjustment`, `stock_transfer`, `stock_opname`, `cash_bank`, `fixed_asset`. Transaksi tertahan tidak membuat dokumen/jurnal sampai disetujui. Test `test/approval-template.test.ts` dan `test/f116-approval-more-types.test.ts`.
 
 ---
 
@@ -218,7 +218,7 @@ Legenda status (dicek ke kode `src/ledger`, `src/auth`, `db/migrations`, `docs/F
 
 **Aturan penting.** Transaksi tertahan tidak boleh memengaruhi laporan; semua keputusan tercatat untuk audit; approval massal hanya memproses pengajuan yang dipilih.
 
-**Status.** **BELUM** — tidak ada tabel `approvals`/kolom status approval pada dokumen; tidak ada endpoint.
+**Status.** **ADA** — F116: `approval_settings` (toggle `enabled` + `entity_types`) dan `approval_requests` (status `PENDING`/`APPROVED`/`REJECTED`, `entity_type`, `payload`, `entity_id`, `journal_id`). Jenis transaksi tertahan: `journal`, `sales_order`, `sales_delivery`, `sales_invoice`, `sales_receipt`, `sales_return`, `purchase_order`, `purchase_receipt`, `purchase_invoice`, `purchase_payment`, `purchase_return`, `stock_adjustment`, `stock_transfer`, `stock_opname`, `cash_bank`, `fixed_asset`. Endpoint: `GET/PUT /api/v1/approval-setting`, `GET /api/v1/approvals`, `POST /api/v1/approvals/:id/approve`, `POST /api/v1/approvals/:id/reject`, dst.
 
 ---
 
@@ -578,11 +578,11 @@ Dump `vendor-kat.txt` adalah halaman "Page Not Found", jadi tidak ada uraian fit
 | 1.3 | Preferensi Pembelian (akun selisih, update stok) | SEBAGIAN | `module_preferences.purchase`: `defaultPurchaseAccount`, `purchaseInvoiceMemo`, `purchaseOrderMemo`, `receiptMemo`, `defaultPaymentTermDays` | toggle update harga/qty penerimaan & akun selisih belum |
 | 1.4 | Preferensi Akun (akun default) | ADA | `MODULE_SPECS` 17 modul: `bank`, `accounting`, `manufacturing`, `projects`, `fixed-assets`, `shipping`, `expense`, `inventory`, dll.; `inventory.inventoryAccount` (1300), `accounting.cogsAccount` (5100), `accounting.roundingDifferenceAccount` (5990) dipakai di penyesuaian persediaan, stok opname, dan HPP pengiriman (F113); `accounting.receivableAccount` (1200), `accounting.payableAccount` (2100), `sales.accruedDeliveryAccount` (1190) dipakai di pengiriman, faktur penjualan/pembelian, penerimaan & pembayaran (F114); `defaultSalesAccount` (4100) dipakai jurnal penjualan | sisa akun hardcoded `accountByCode` di payroll/tax dan kode `2130`/`4210` di penjualan |
 | 1.5 | Preferensi Pajak (NPWP, PKP, DPP 11/12) | SEBAGIAN | `company_settings.npwp`, `tax_enabled`, `tax_rate`, `default_pph21_rate`, `default_pph26_rate`; `module_preferences.tax` | PKP, pengukuhan, KLU, NITKU, alamat pajak, DPP 11/12 belum |
-| 1.6 | Preferensi Persetujuan (toggle) | SEBAGIAN | `module_preferences.approval` (`requireApproval`, `allowOverBudget`, `emailNotification`); `approval_settings` | toggle per jenis transaksi via `entity_types` (lihat baris 3) |
+| 1.6 | Preferensi Persetujuan (toggle) | ADA | `module_preferences.approval` (`requireApproval`, `allowOverBudget`, `emailNotification`); `approval_settings` (`enabled`, `entity_types`) | 16 jenis transaksi via `entity_types` (F116, lihat baris 3); jurnal baru terbentuk setelah disetujui |
 | 1.7 | Preferensi Lain-lain (format, umur, komisi, email) | SEBAGIAN | `company_settings.date_format`; `module_preferences.general`/`reports`/`email`; F103-F104 menerapkan format angka/tanggal pada UI utama | umur piutang/persediaan default & dasar komisi belum |
 | 1.8 | Atribut Tambahan | BELUM | — | tidak ada tabel custom field (170 tabel skema runtime) |
 | 2 | Akses Grup + batas anggaran operator | ADA | `access_groups`, `group_permissions`, `user_groups`, `user_branches` (`0020_dimensions_groups.sql`); 18 permission `PERMISSIONS` di `src/ledger/access.service.ts`; 6 route `access-groups` | kolom `allow_over_budget` ada; penegakan & batas jam akses perlu dicek |
-| 3 | Approval / Penyetuju transaksi | ADA | `approval_settings`/`approval_requests`; entity types `journal`, `sales_order`, `sales_invoice`, `purchase_order`, `purchase_invoice` (`approval.service.ts:11-18`); 7 route; test `test/approval-template.test.ts` | — |
+| 3 | Approval / Penyetuju transaksi | ADA | `approval_settings`/`approval_requests`; 16 entity types `journal`, `sales_order`, `sales_delivery`, `sales_invoice`, `sales_receipt`, `sales_return`, `purchase_order`, `purchase_receipt`, `purchase_invoice`, `purchase_payment`, `purchase_return`, `stock_adjustment`, `stock_transfer`, `stock_opname`, `cash_bank`, `fixed_asset` (`approval.service.ts`); 7 route; test `test/approval-template.test.ts`, `test/f116-approval-more-types.test.ts` | — |
 | 4 | Pengguna | ADA | `users`, `memberships`, `companies`, `/auth/*` (termasuk `2fa/setup|enable|disable`), `user_2fa`, `src/auth/totp.ts` | undangan email/HP belum |
 | 5 | Penomoran otomatis/fleksibel | ADA | `numbering_formats` + `numbering_counters` (`0019_recurring_numbering.sql`); `src/ledger/numbering.service.ts`; 5 route `numbering-formats` | — |
 | 6 | Desain Cetakan | ADA | `print_templates` (`0034_f28_print_delivery.sql`); `print-template.service.ts`; 5 route `print-templates`; `GET print/:docType/:id` | editor layout visual belum |
@@ -607,9 +607,10 @@ Dump `vendor-kat.txt` adalah halaman "Page Not Found", jadi tidak ada uraian fit
 
 ### Hitungan
 
-- **ADA**: 24 — Preferensi — umum (`company_settings`), Preferensi Akun (akun default), Akses Grup + batas anggaran operator, Approval / Penyetuju transaksi, Pengguna, Penomoran otomatis/fleksibel, Desain Cetakan, Cabang, Departemen & Proyek, Syarat Pembayaran, Pengiriman, FOB, Karyawan, Gaji/Tunjangan (master), Pencatatan Gaji + PPh 21, Transaksi Berulang (per periode + massal), Proses Akhir Bulan, Pencatatan Beban (akrual), Kategori Pelanggan, Kategori Penjualan, Kategori Barang, Merek Barang, Kategori Pemasok.
-- **SEBAGIAN**: 5 — Preferensi Pembelian (akun selisih, update stok), Preferensi Pajak (NPWP, PKP, DPP 11/12), Preferensi Persetujuan (toggle), Preferensi Lain-lain (format, umur, komisi, email), Pajak — master, tipe, PPh 23.
+- **ADA**: 25 — Preferensi — umum (`company_settings`), Preferensi Akun (akun default), Preferensi Persetujuan (toggle), Akses Grup + batas anggaran operator, Approval / Penyetuju transaksi, Pengguna, Penomoran otomatis/fleksibel, Desain Cetakan, Cabang, Departemen & Proyek, Syarat Pembayaran, Pengiriman, FOB, Karyawan, Gaji/Tunjangan (master), Pencatatan Gaji + PPh 21, Transaksi Berulang (per periode + massal), Proses Akhir Bulan, Pencatatan Beban (akrual), Kategori Pelanggan, Kategori Penjualan, Kategori Barang, Merek Barang, Kategori Pemasok, Metode pengiriman pada faktur.
+- **SEBAGIAN**: 4 — Preferensi Pembelian (akun selisih, update stok), Preferensi Pajak (NPWP, PKP, DPP 11/12), Preferensi Lain-lain (format, umur, komisi, email), Pajak — master, tipe, PPh 23.
 - **BELUM**: 1 — Atribut Tambahan.
+- **Status F116:** **ADA** — persetujuan berlaku untuk 16 jenis transaksi (penjualan, pembelian, persediaan, kas/bank, aset tetap); transaksi tertahan tidak membuat dokumen/jurnal sebelum disetujui.
 - **Status F104:** **ADA** — format tanggal preferensi diterapkan pada dashboard, agenda, quotation, log aktivitas, dan buku besar.
 - **Status F105:** **ADA** — toggle fitur bisnis ditegakkan (403) pada seluruh transaksi inti modul penjualan, pembelian, persediaan, gaji, dan pajak.
 

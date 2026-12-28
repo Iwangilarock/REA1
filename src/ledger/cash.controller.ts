@@ -3,6 +3,8 @@ import type { Request } from "express";
 import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
+import { LedgerError } from "../ledger.js";
+import { createApprovalRequest, needsApproval } from "./approval.service.js";
 import {
   createBankAccount,
   createPayment,
@@ -71,6 +73,12 @@ export class CashController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "cash");
     requireWrite(ctx);
+    if (!body?.bankAccountId || !body.date || body.amount === undefined) {
+      throw new LedgerError("bankAccountId, date and amount required", 400);
+    }
+    if (await needsApproval(db, ctx, "cash_bank")) {
+      return createApprovalRequest(db, ctx, { action: "receipt", ...body }, "cash_bank");
+    }
     return createReceipt(db, ctx, body);
   }
 
@@ -91,6 +99,12 @@ export class CashController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "cash");
     requireWrite(ctx);
+    if (!body?.bankAccountId || !body.date || body.amount === undefined) {
+      throw new LedgerError("bankAccountId, date and amount required", 400);
+    }
+    if (await needsApproval(db, ctx, "cash_bank")) {
+      return createApprovalRequest(db, ctx, { action: "payment", ...body }, "cash_bank");
+    }
     return createPayment(db, ctx, body);
   }
 
@@ -103,6 +117,12 @@ export class CashController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "cash");
     requireWrite(ctx);
+    if (!body?.fromBankAccountId || !body.toBankAccountId || !body.date || body.amount === undefined) {
+      throw new LedgerError("fromBankAccountId, toBankAccountId, date and amount required", 400);
+    }
+    if (await needsApproval(db, ctx, "cash_bank")) {
+      return createApprovalRequest(db, ctx, { action: "transfer", ...body }, "cash_bank");
+    }
     return createTransfer(db, ctx, body);
   }
 

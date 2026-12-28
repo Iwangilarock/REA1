@@ -3,6 +3,7 @@ import type { Request, Response } from "express";
 import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
+import { createApprovalRequest, needsApproval } from "./approval.service.js";
 import { toCsv } from "./report-csv.js";
 import {
   fiscalDepreciationReport,
@@ -61,7 +62,10 @@ export class FixedAssetsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "fixed-assets");
-    requireWrite(ctx);
+    await requireWrite(ctx);
+    if (await needsApproval(db, ctx, "fixed_asset")) {
+      return createApprovalRequest(db, ctx, body, "fixed_asset");
+    }
     return createFixedAsset(db, ctx, body);
   }
 

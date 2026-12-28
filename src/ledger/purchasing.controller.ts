@@ -5,6 +5,7 @@ import { authenticate, requireModulePermission, requireWrite } from "../auth/aut
 import { header } from "../auth/auth.controller.js";
 import { LedgerError } from "../ledger.js";
 import { createApprovalRequest, needsApproval } from "./approval.service.js";
+import { assertModuleEnabled } from "./module-preferences.service.js";
 import {
   confirmPurchaseOrder,
   createGoodsReceipt,
@@ -102,7 +103,14 @@ export class PurchasingController {
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "purchasing");
-    requireWrite(ctx);
+    await requireWrite(ctx);
+    await assertModuleEnabled(db, ctx.companyId, "purchase");
+    if (!body?.poId || !body.date || !body.lines?.length) {
+      throw new LedgerError("poId, date and lines required", 400);
+    }
+    if (await needsApproval(db, ctx, "purchase_receipt")) {
+      return createApprovalRequest(db, ctx, body, "purchase_receipt");
+    }
     return createGoodsReceipt(db, ctx, body);
   }
 
@@ -185,7 +193,14 @@ export class PurchasingController {
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "purchasing");
-    requireWrite(ctx);
+    await requireWrite(ctx);
+    await assertModuleEnabled(db, ctx.companyId, "purchase");
+    if (!body?.invoiceId || !body.bankAccountId || !body.date || body.amount === undefined) {
+      throw new LedgerError("invoiceId, bankAccountId, date and amount required", 400);
+    }
+    if (await needsApproval(db, ctx, "purchase_payment")) {
+      return createApprovalRequest(db, ctx, body, "purchase_payment");
+    }
     return createPurchasePayment(db, ctx, body);
   }
 

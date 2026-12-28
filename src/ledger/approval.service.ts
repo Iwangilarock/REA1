@@ -3,17 +3,32 @@ import type { Queryable } from "../db.js";
 import type { AuthContext } from "../auth/auth.service.js";
 import { audit, LedgerError, postJournal, type JournalLineInput } from "../ledger.js";
 import { assertWithinBudget, requireAdmin } from "./access.service.js";
-import { createSalesInvoice, createSalesOrder } from "./sales.service.js";
-import { createPurchaseInvoice, createPurchaseOrder } from "./purchasing.service.js";
+import { createSalesInvoice, createSalesOrder, createDelivery, createSalesReceipt } from "./sales.service.js";
+import { createPurchaseInvoice, createPurchaseOrder, createGoodsReceipt, createPurchasePayment } from "./purchasing.service.js";
+import { createSalesReturn, createPurchaseReturn } from "./down-payments.service.js";
+import { createItemAdjustment, createItemTransfer, postStockOpname } from "./inventory.service.js";
+import { createReceipt, createPayment, createTransfer } from "./cash.service.js";
+import { createFixedAsset } from "./fixed-assets.service.js";
 
 export const APPROVAL_STATUSES = ["PENDING", "APPROVED", "REJECTED"];
 
 export const APPROVAL_ENTITY_TYPES = [
   "journal",
   "sales_order",
+  "sales_delivery",
   "sales_invoice",
+  "sales_receipt",
+  "sales_return",
   "purchase_order",
+  "purchase_receipt",
   "purchase_invoice",
+  "purchase_payment",
+  "purchase_return",
+  "stock_adjustment",
+  "stock_transfer",
+  "stock_opname",
+  "cash_bank",
+  "fixed_asset",
 ] as const;
 export type ApprovalEntityType = (typeof APPROVAL_ENTITY_TYPES)[number];
 
@@ -271,6 +286,83 @@ async function approveRow(
       const doc = await createPurchaseInvoice(db, actor, payload as never);
       entityId = doc.id;
       journalId = doc.journalId;
+      break;
+    }
+    case "sales_delivery": {
+      const doc = await createDelivery(db, actor, payload as never);
+      entityId = doc.id;
+      journalId = doc.journalId;
+      break;
+    }
+    case "sales_receipt": {
+      const doc = await createSalesReceipt(db, actor, payload as never);
+      entityId = doc.id;
+      journalId = doc.journalId;
+      break;
+    }
+    case "sales_return": {
+      const doc = await createSalesReturn(db, actor, payload as never);
+      entityId = doc.id;
+      journalId = doc.journalId;
+      break;
+    }
+    case "purchase_receipt": {
+      const doc = await createGoodsReceipt(db, actor, payload as never);
+      entityId = doc.id;
+      journalId = doc.journalId;
+      break;
+    }
+    case "purchase_payment": {
+      const doc = await createPurchasePayment(db, actor, payload as never);
+      entityId = doc.id;
+      journalId = doc.journalId;
+      break;
+    }
+    case "purchase_return": {
+      const doc = await createPurchaseReturn(db, actor, payload as never);
+      entityId = doc.id;
+      journalId = doc.journalId;
+      break;
+    }
+    case "stock_adjustment": {
+      const doc = await createItemAdjustment(db, actor, payload as never);
+      entityId = doc.id;
+      journalId = doc.journalId;
+      break;
+    }
+    case "stock_transfer": {
+      const doc = await createItemTransfer(db, actor, payload as never);
+      entityId = doc.id;
+      break;
+    }
+    case "stock_opname": {
+      const opnameId = String(payload.stockOpnameId ?? "");
+      if (!opnameId) throw new LedgerError("Invalid approval payload", 400);
+      const doc = await postStockOpname(db, actor, opnameId);
+      entityId = doc.id;
+      journalId = doc.journals[0]?.id ?? null;
+      break;
+    }
+    case "cash_bank": {
+      const action = String(payload.action ?? "");
+      const body = Object.fromEntries(Object.entries(payload).filter(([k]) => k !== "action"));
+      const doc =
+        action === "receipt"
+          ? await createReceipt(db, actor, body as never)
+          : action === "payment"
+            ? await createPayment(db, actor, body as never)
+            : action === "transfer"
+              ? await createTransfer(db, actor, body as never)
+              : null;
+      if (!doc) throw new LedgerError("Invalid approval payload", 400);
+      entityId = doc.id;
+      journalId = doc.journalId;
+      break;
+    }
+    case "fixed_asset": {
+      const doc = await createFixedAsset(db, actor, payload as never);
+      entityId = doc.id;
+      journalId = doc.journal_id;
       break;
     }
     default:

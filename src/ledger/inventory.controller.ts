@@ -3,6 +3,9 @@ import type { Request } from "express";
 import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
+import { LedgerError } from "../ledger.js";
+import { createApprovalRequest, needsApproval } from "./approval.service.js";
+import { assertModuleEnabled } from "./module-preferences.service.js";
 import {
   countStockOpname,
   createItem,
@@ -143,7 +146,14 @@ export class InventoryController {
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "inventory");
-    requireWrite(ctx);
+    await requireWrite(ctx);
+    await assertModuleEnabled(db, ctx.companyId, "inventory");
+    if (!body?.itemId || !body.warehouseId || !body.date || body.qty === undefined) {
+      throw new LedgerError("itemId, warehouseId, date and qty required", 400);
+    }
+    if (await needsApproval(db, ctx, "stock_adjustment")) {
+      return createApprovalRequest(db, ctx, body, "stock_adjustment");
+    }
     return createItemAdjustment(db, ctx, body);
   }
 
@@ -181,7 +191,14 @@ export class InventoryController {
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "inventory");
-    requireWrite(ctx);
+    await requireWrite(ctx);
+    await assertModuleEnabled(db, ctx.companyId, "inventory");
+    if (!body?.date || !body.itemId || !body.fromWarehouseId || !body.toWarehouseId || body.qty === undefined) {
+      throw new LedgerError("date, itemId, fromWarehouseId, toWarehouseId and qty required", 400);
+    }
+    if (await needsApproval(db, ctx, "stock_transfer")) {
+      return createApprovalRequest(db, ctx, body, "stock_transfer");
+    }
     return createItemTransfer(db, ctx, body);
   }
 
@@ -297,6 +314,9 @@ export class InventoryController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "inventory");
     requireWrite(ctx);
+    if (await needsApproval(db, ctx, "stock_opname")) {
+      return createApprovalRequest(db, ctx, { stockOpnameId: id }, "stock_opname");
+    }
     return postStockOpname(db, ctx, id);
   }
 

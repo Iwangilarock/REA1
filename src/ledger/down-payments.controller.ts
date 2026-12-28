@@ -3,6 +3,8 @@ import type { Request } from "express";
 import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
+import { LedgerError } from "../ledger.js";
+import { createApprovalRequest, needsApproval } from "./approval.service.js";
 import {
   applyPurchaseDownPayment,
   applySalesDownPayment,
@@ -198,6 +200,12 @@ export class DownPaymentsController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "sales");
     requireWrite(ctx);
+    if (!body?.invoiceId || !body.date || !body.lines?.length) {
+      throw new LedgerError("invoiceId, date and lines required", 400);
+    }
+    if (await needsApproval(db, ctx, "sales_return")) {
+      return createApprovalRequest(db, ctx, body, "sales_return");
+    }
     return createSalesReturn(db, ctx, body);
   }
 
@@ -228,6 +236,12 @@ export class DownPaymentsController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "purchasing");
     requireWrite(ctx);
+    if (!body?.invoiceId || !body.date || !body.lines?.length) {
+      throw new LedgerError("invoiceId, date and lines required", 400);
+    }
+    if (await needsApproval(db, ctx, "purchase_return")) {
+      return createApprovalRequest(db, ctx, body, "purchase_return");
+    }
     return createPurchaseReturn(db, ctx, body);
   }
 

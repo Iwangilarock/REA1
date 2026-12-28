@@ -115,9 +115,20 @@ describe("approval template per transaction type", () => {
     expect(initial.body.availableEntityTypes).toEqual([
       "journal",
       "sales_order",
+      "sales_delivery",
       "sales_invoice",
+      "sales_receipt",
+      "sales_return",
       "purchase_order",
+      "purchase_receipt",
       "purchase_invoice",
+      "purchase_payment",
+      "purchase_return",
+      "stock_adjustment",
+      "stock_transfer",
+      "stock_opname",
+      "cash_bank",
+      "fixed_asset",
     ]);
 
     const bad = await s.api("/approval-setting", {
