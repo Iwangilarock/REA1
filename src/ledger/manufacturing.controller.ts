@@ -33,6 +33,7 @@ import {
   voidManufacturingOrder,
   voidMaterialIssue,
   workOrderMonitorReport,
+  wipMaterialReport,
 } from "./manufacturing.service.js";
 
 async function ctxOf(req: Request) {
@@ -344,5 +345,17 @@ export class ManufacturingController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "manufacturing");
     return overheadAllocationReport(db, ctx.companyId, from, to, woId, kind);
+  }
+
+  @Get("reports/wip-materials")
+  async wipMaterials(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("woId") woId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
+    return wipMaterialReport(db, ctx.companyId, from, to, woId);
   }
 }

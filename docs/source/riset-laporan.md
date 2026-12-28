@@ -179,7 +179,7 @@ Status di `accurate-replica` dinilai dari endpoint runtime (`docs/audit/runtime-
 | Manufaktur | Rincian Rencana Produksi per Tanggal / per Barang | Rencana produksi ada, laporan rekap belum | ADA (F77) — `reports/production-schedule` |
 | Manufaktur | Daftar Perintah Kerja; Rincian Perintah Kerja; Rincian Perintah Kerja | WO dan histori WO ada; laporan variance per komponen/tahap belum | ADA (F77) — `/work-orders` 7 route, `reports/work-order-monitor`, `reports/production-variance` |
 | Manufaktur | Daftar/Rincian Pengambilan Bahan Baku (per Bulan) | Bahan yang keluar gudang untuk produksi | SEBAGIAN — dokumen pengambilan bahan ada, laporan per bulan belum |
-| Manufaktur | Daftar Bahan Dalam Proses per Perintah Kerja; Nilai Akun Dalam Proses | Nilai WIP per WO dan saldo akun WIP | BELUM |
+| Manufaktur | Daftar Bahan Dalam Proses per Perintah Kerja; Nilai Akun Dalam Proses | Nilai WIP per WO dan saldo akun WIP | ADA (F151) — `reports/wip-materials` (+`.csv`), `wipMaterialReport` |
 | Manufaktur | Tahapan per Perintah Kerja; Rincian Tahap; Tahapan Dalam Proses; Tahapan Subkon Dalam Proses | Progres tahapan produksi dan subkon | BELUM |
 | Manufaktur | Daftar Penyelesaian Barang Jadi; Rincian Penyelesaian per Bulan | Output barang jadi dan yield | SEBAGIAN — penyelesaian barang jadi ada, rekap per bulan belum |
 | Manufaktur | Harga Pokok Produksi | ADA | ADA — `reports/production-cost` (filter `from`,`to`,`itemId`, CSV) |

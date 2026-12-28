@@ -1486,3 +1486,141 @@ export async function overheadAllocationReport(
     },
   };
 }
+
+// ----------------------------------- F151 bahan dalam proses per WO & nilai akun WIP
+
+export async function wipMaterialReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  woId?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  if (from && to && from > to) throw new LedgerError("from must be <= to", 400);
+  const params: unknown[] = [companyId];
+  const where = ["wo.company_id = $1", "wo.status <> 'VOID'"];
+  if (from) { params.push(from); where.push(`wo.date >= $${params.length}`); }
+  if (to) { params.push(to); where.push(`wo.date <= $${params.length}`); }
+  if (woId) { params.push(woId); where.push(`wo.id = $${params.length}`); }
+  const wos = await db.query<{
+    id: string; number: string; date: string; status: string;
+    item_code: string; item_name: string; material_cost: string;
+    allocated_cost: string; fg_amount: string;
+  }>(
+    `SELECT wo.id, wo.number, wo.date::text AS date, wo.status,
+            i.code AS item_code, i.name AS item_name,
+            COALESCE((SELECT SUM(mi.total_cost) FROM material_issues mi
+                       WHERE mi.company_id = wo.company_id AND mi.wo_id = wo.id AND mi.status = 'POSTED'), 0) AS material_cost,
+            COALESCE((SELECT SUM(ca.amount) FROM cost_allocations ca
+                       WHERE ca.company_id = wo.company_id AND ca.wo_id = wo.id AND ca.status = 'POSTED'), 0) AS allocated_cost,
+            COALESCE((SELECT SUM(fg.amount) FROM finished_goods_receipts fg
+                       WHERE fg.company_id = wo.company_id AND fg.wo_id = wo.id AND fg.status = 'POSTED'), 0) AS fg_amount
+       FROM work_orders wo
+       JOIN items i ON i.id = wo.item_id
+      WHERE ${where.join(" AND ")}
+      ORDER BY wo.date, wo.number`,
+    params,
+  );
+  const lines = await db.query<{
+    wo_id: string; wo_number: string; wo_date: string; item_code: string; item_name: string;
+    issue_number: string; issue_date: string; material_code: string; material_name: string;
+    qty: string; amount: string;
+  }>(
+    `SELECT wo.id AS wo_id, wo.number AS wo_number, wo.date::text AS wo_date,
+            i.code AS item_code, i.name AS item_name,
+            mi.number AS issue_number, mi.date::text AS issue_date,
+            m.code AS material_code, m.name AS material_name,
+            ml.qty, ml.amount
+       FROM material_issue_lines ml
+       JOIN material_issues mi ON mi.id = ml.issue_id AND mi.company_id = ml.company_id
+       JOIN work_orders wo ON wo.id = mi.wo_id AND wo.company_id = mi.company_id
+       JOIN items i ON i.id = wo.item_id AND i.company_id = wo.company_id
+       JOIN items m ON m.id = ml.item_id AND m.company_id = ml.company_id
+      WHERE ml.company_id = $1 AND mi.status = 'POSTED' AND ${where.join(" AND ")}
+      ORDER BY wo.date, wo.number, mi.date, mi.number, m.code`,
+    params,
+  );
+  const rows = lines.rows.map((x) => ({
+    woId: x.wo_id,
+    woNumber: x.wo_number,
+    woDate: x.wo_date,
+    itemCode: x.item_code,
+    itemName: x.item_name,
+    issueNumber: x.issue_number,
+    issueDate: x.issue_date,
+    materialCode: x.material_code,
+    materialName: x.material_name,
+    qty: fmt(dec(x.qty)),
+    amount: fmt(dec(x.amount)),
+  }));
+  const lineCount = new Map<string, number>();
+  for (const x of lines.rows) lineCount.set(x.wo_id, (lineCount.get(x.wo_id) ?? 0) + 1);
+  let tMat = 0n, tAlloc = 0n, tFg = 0n, tWip = 0n;
+  const byWorkOrder = wos.rows.map((w) => {
+    const mat = dec(w.material_cost);
+    const alloc = dec(w.allocated_cost);
+    const fg = dec(w.fg_amount);
+    const wip = mat + alloc - fg;
+    tMat += mat; tAlloc += alloc; tFg += fg; tWip += wip;
+    return {
+      woId: w.id,
+      woNumber: w.number,
+      woDate: w.date,
+      status: w.status,
+      itemCode: w.item_code,
+      itemName: w.item_name,
+      lines: lineCount.get(w.id) ?? 0,
+      materialCost: fmt(mat),
+      allocatedCost: fmt(alloc),
+      finishedGoodsAmount: fmt(fg),
+      wipValue: fmt(wip),
+    };
+  });
+  const wipId = await wipAccountId(db, companyId);
+  const accRow = await db.query<{ code: string; name: string }>(
+    `SELECT code, name FROM accounts WHERE id = $1 AND company_id = $2`,
+    [wipId, companyId],
+  );
+  const jparams: unknown[] = [companyId, wipId];
+  let jdate = "";
+  if (to) { jparams.push(to); jdate = ` AND j.date <= $3`; }
+  const jr = await db.query<{ debit: string; credit: string }>(
+    `SELECT COALESCE(SUM(jl.debit), 0) AS debit, COALESCE(SUM(jl.credit), 0) AS credit
+       FROM journal_lines jl
+       JOIN journals j ON j.id = jl.journal_id AND j.company_id = jl.company_id
+      WHERE jl.company_id = $1 AND jl.account_id = $2 AND j.status = 'POSTED'${jdate}`,
+    jparams,
+  );
+  const jdebit = dec(jr.rows[0]?.debit ?? "0");
+  const jcredit = dec(jr.rows[0]?.credit ?? "0");
+  const jbalance = jdebit - jcredit;
+  const accounts = accRow.rows[0]
+    ? [{
+        accountId: wipId,
+        accountCode: accRow.rows[0].code,
+        accountName: accRow.rows[0].name,
+        debit: fmt(jdebit),
+        credit: fmt(jcredit),
+        balance: fmt(jbalance),
+      }]
+    : [];
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    woId: woId ?? null,
+    rows,
+    byWorkOrder,
+    accounts,
+    totals: {
+      workOrders: byWorkOrder.length,
+      lines: rows.length,
+      materialCost: fmt(tMat),
+      allocatedCost: fmt(tAlloc),
+      finishedGoodsAmount: fmt(tFg),
+      wipValue: fmt(tWip),
+      accountBalance: fmt(jbalance),
+    },
+  };
+}

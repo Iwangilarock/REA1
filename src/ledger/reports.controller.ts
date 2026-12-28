@@ -439,10 +439,12 @@ export class ReportsController {
     @Query("year") year?: string,
     @Query("groupBy") groupBy?: string,
     @Query("assetId") assetId?: string,
+    @Query("woId") woId?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     const table = await buildReportCsv(db, ctx.companyId, report, {
       assetId,
+      woId,
       asOf,
       from,
       to,

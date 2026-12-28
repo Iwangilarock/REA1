@@ -67,7 +67,7 @@ import {
   salesMonthlyChart,
   trialBalance,
 } from "./reports.service.js";
-import { overheadAllocationReport } from "./manufacturing.service.js";
+import { overheadAllocationReport, wipMaterialReport } from "./manufacturing.service.js";
 import {
   accountLedger,
   apLedger,
@@ -506,6 +506,14 @@ export async function buildReportCsv(
         filename: `alokasi-overhead-manufaktur${suffix([from, to])}.csv`,
         header: ["No Alokasi", "Tanggal", "No Perintah Kerja", "Kode Barang", "Nama Barang", "Jenis", "Pemasok", "Akun Kredit", "Nilai", "Memo"],
         rows: r.rows.map((x) => [x.number, x.date, x.woNumber, x.itemCode, x.itemName, x.kind, x.vendorName, `${x.accountCode} ${x.accountName}`.trim(), x.amount, x.memo]),
+      };
+    }
+    case "wip-materials": {
+      const r = await wipMaterialReport(db, companyId, q.from, q.to, q.woId);
+      return {
+        filename: `bahan-dalam-proses${suffix([from, to])}.csv`,
+        header: ["No Perintah Kerja", "Tanggal WO", "Kode Barang Jadi", "Nama Barang Jadi", "No Pengambilan", "Tanggal Ambil", "Kode Bahan", "Nama Bahan", "Qty", "Nilai"],
+        rows: r.rows.map((x) => [x.woNumber, x.woDate, x.itemCode, x.itemName, x.issueNumber, x.issueDate, x.materialCode, x.materialName, x.qty, x.amount]),
       };
     }
     case "production-cost": {
