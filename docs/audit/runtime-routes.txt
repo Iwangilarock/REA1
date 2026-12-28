@@ -322,6 +322,8 @@ GET /api/v1/reports/balance-sheet-multi
 GET /api/v1/reports/chart
 GET /api/v1/reports/aging-receivable
 GET /api/v1/reports/aging-payable
+GET /api/v1/reports/aging-receivable-chart
+GET /api/v1/reports/aging-payable-chart
 GET /api/v1/reports/cash-flow
 GET /api/v1/reports/cash-flow-detail
 GET /api/v1/reports/cash-flow-indirect

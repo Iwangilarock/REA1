@@ -79,7 +79,7 @@ Status di `accurate-replica` dinilai dari endpoint runtime (`docs/audit/runtime-
 |---|---|---|---|
 | Piutang | Faktur Belum Lunas | Faktur penjualan bersaldo, umur tunggakan, jatuh tempo | ADA — `reports/aging-receivable` (wajib `asOf`), CSV |
 | Piutang | Faktur Belum Lunas per Pelanggan | SEBAGIAN | ADA (F77) — `reports/unpaid-invoices` (+`.csv`), `reports/customer-statement` (+`.csv`), `reports/receivable-credit-limits` (+`.csv`) |
-| Piutang | Umur Piutang; Rincian Umur Piutang; Grafik Umur Piutang | Aging per pelanggan (bucket umur) dan per faktur, plus grafik | ADA untuk aging per faktur/pelanggan dasar; grafik BELUM |
+| Piutang | Umur Piutang; Rincian Umur Piutang; Grafik Umur Piutang | Aging per pelanggan (bucket umur) dan per faktur, plus grafik | ADA (F145) — `reports/aging-receivable-chart?asOf=` (bucket berlabel + persen, per pelanggan), CSV `export?report=aging-receivable-chart`; aging dasar `reports/aging-receivable` |
 | Piutang | Rincian Tukar Faktur | BELUM | ADA (F77) — `reports/invoice-payments` (+`.csv`) |
 | Piutang | Buku Besar Pembantu Piutang; Rincian Buku Besar Pembantu Piutang; Histori | Bisa ditelusuri manual lewat `reports/ledger` per akun | ADA (F77) — `reports/ar-ledger`; `reports/customer-dso` (+`.csv`) |
 | Piutang | Pernyataan Piutang | BELUM | ADA (F77) — `reports/customer-statement` (+`.csv`) |
@@ -95,7 +95,7 @@ Status di `accurate-replica` dinilai dari endpoint runtime (`docs/audit/runtime-
 |---|---|---|---|
 | Utang | Faktur Belum Lunas | Faktur pembelian belum dibayar dengan umur dan jatuh tempo | ADA — `reports/aging-payable` |
 | Utang | Faktur Belum Lunas per Pemasok | Agregasi belum pisah dari daftar faktur | ADA (F77) — `reports/unpaid-invoices` (+`.csv`), `reports/supplier-statement` (+`.csv`) |
-| Utang | Umur Utang; Rincian Umur Utang; Grafik Umur Utang | Aging per pemasok, per faktur, dan grafik | ADA untuk aging dasar per faktur (`reports/aging-payable`); grafik BELUM |
+| Utang | Umur Utang; Rincian Umur Utang; Grafik Umur Utang | Aging per pemasok, per faktur, dan grafik | ADA (F145) — `reports/aging-payable-chart?asOf=` (bucket berlabel + persen, per pemasok), CSV `export?report=aging-payable-chart`; aging dasar `reports/aging-payable` |
 | Utang | Buku Besar Pembantu Utang; Rinciannya; Histori Utang | BELUM | ADA (F77) — `reports/ap-ledger` |
 | Utang | Pernyataan Utang | BELUM | ADA (F77) — `reports/supplier-statement` (+`.csv`) |
 | Utang | Utang per Bulan | BELUM | ADA (F77) — `reports/payables-by-month` (+`.csv`) |

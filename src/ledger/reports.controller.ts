@@ -7,6 +7,7 @@ import { header } from "../auth/auth.controller.js";
 import {
   agingPayable,
   agingReceivable,
+  agingChart,
   assetsByLocation,
   fixedAssetDetailReport,
   installmentScheduleReport,
@@ -214,6 +215,18 @@ export class ReportsController {
   async agingPayable(@Req() req: Request, @Query("asOf") asOf?: string) {
     const { db, ctx } = await ctxOf(req);
     return agingPayable(db, ctx.companyId, asOf);
+  }
+
+  @Get("reports/aging-receivable-chart")
+  async agingReceivableChart(@Req() req: Request, @Query("asOf") asOf?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return agingChart(db, ctx.companyId, "RECEIVABLE", asOf);
+  }
+
+  @Get("reports/aging-payable-chart")
+  async agingPayableChart(@Req() req: Request, @Query("asOf") asOf?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return agingChart(db, ctx.companyId, "PAYABLE", asOf);
   }
 
   @Get("reports/cash-flow")

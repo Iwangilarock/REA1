@@ -197,6 +197,74 @@ export async function agingPayable(db: Queryable, companyId: string, asOfRaw: st
   };
 }
 
+export async function agingChart(db: Queryable, companyId: string, kindRaw: string | undefined, asOfRaw: string | undefined) {
+  const kind = String(kindRaw).toUpperCase() === "PAYABLE" ? "PAYABLE" : "RECEIVABLE";
+  const base = kind === "PAYABLE"
+    ? await agingPayable(db, companyId, asOfRaw)
+    : await agingReceivable(db, companyId, asOfRaw);
+  const d = Number(base.bucket_days) || 30;
+  const bucketKeys = ["CURRENT", `1_${d}`, `${d + 1}_${d * 2}`, `${d * 2 + 1}_${d * 3}`, `OVER_${d * 3}`];
+  const labels: Record<string, string> = {
+    CURRENT: "Belum Jatuh Tempo",
+    [`1_${d}`]: `1-${d}`,
+    [`${d + 1}_${d * 2}`]: `${d + 1}-${d * 2}`,
+    [`${d * 2 + 1}_${d * 3}`]: `${d * 2 + 1}-${d * 3}`,
+    [`OVER_${d * 3}`]: `>${d * 3}`,
+  };
+
+  const total = dec(base.totals.total);
+  const rows = base.rows as (typeof base.rows[number] & { [k: string]: unknown })[];
+  const partyNames = new Map<string, bigint>();
+  const bucketsOut = bucketKeys.map((k) => {
+    const amount = dec(base.totals[agingTotalKey(k)]);
+    const invoices = rows.filter((r) => r.bucket === k).length;
+    return {
+      key: agingTotalKey(k),
+      bucket: k,
+      label: labels[k],
+      amount: fmt(amount),
+      invoices,
+      percent: fmt(divAmount(amount * 100n, total)),
+    };
+  });
+
+  for (const r of rows) {
+    const name = String(kind === "PAYABLE" ? (r as any).supplier_name : (r as any).customer_name);
+    const cur = partyNames.get(name) ?? 0n;
+    partyNames.set(name, cur + dec(String((r as any).outstanding)));
+  }
+  const parties = [...partyNames.entries()].map(([name, amt]) => {
+    const bucketMap: Record<string, bigint> = {};
+    for (const k of bucketKeys) bucketMap[k] = 0n;
+    for (const r of rows) {
+      const rn = String(kind === "PAYABLE" ? (r as any).supplier_name : (r as any).customer_name);
+      if (rn !== name) continue;
+      const k = String((r as any).bucket);
+      if (bucketMap[k] !== undefined) bucketMap[k] += dec(String((r as any).outstanding));
+    }
+    const bOut: Record<string, string> = {};
+    for (const k of bucketKeys) bOut[agingTotalKey(k)] = fmt(bucketMap[k]);
+    return {
+      name,
+      total: fmt(amt),
+      percent: fmt(divAmount(amt * 100n, total)),
+      buckets: bOut,
+      invoices: rows.filter((r) => String(kind === "PAYABLE" ? (r as any).supplier_name : (r as any).customer_name) === name).length,
+    };
+  });
+  parties.sort((x, y) => dec(y.total) > dec(x.total) ? 1 : dec(y.total) < dec(x.total) ? -1 : x.name.localeCompare(y.name));
+
+  return {
+    kind,
+    as_of: base.as_of,
+    aging_base: base.aging_base,
+    bucket_days: base.bucket_days,
+    buckets: bucketsOut,
+    parties,
+    totals: base.totals,
+  };
+}
+
 export async function cashFlow(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
   const from = requireDate(fromRaw, "from");
   const to = requireDate(toRaw, "to");

@@ -931,3 +931,11 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - UI `public/index.html`: tombol "Barang Grup" + "CSV Barang Grup" di panel laporan lanjutan (filter Barang mengirim `itemId`).
   - Test `test/f144-item-bundles.test.ts` (1 test): 2 komponen paket → laporan 2 baris totals bundleValue 200/componentValue 250, validasi semua kasus, filter `itemId`, CSV, hapus komponen lalu 404.
   - Docs: `docs/source/riset-laporan.md` baris "Barang Grup" → ADA (F144); `docs/audit/runtime-routes.txt` +4 route.
+
+- **F145**: Grafik Umur Piutang & Grafik Umur Utang:
+  - `src/ledger/reports.service.ts`: `agingChart(db, companyId, kind, asOf)` — memakai `agingReceivable`/`agingPayable`, menghasilkan `buckets[]` (key, bucket, label `Belum Jatuh Tempo`/`1-30`/`31-60`/`61-90`/`>90`, amount, invoices, percent) dan `parties[]` (nama pelanggan/pemasok, total, percent, rincian per bucket, jumlah faktur), urut total terbesar; `totals`, `aging_base`, `as_of`.
+  - `src/ledger/reports.controller.ts`: `GET /api/v1/reports/aging-receivable-chart?asOf=` dan `GET /api/v1/reports/aging-payable-chart?asOf=` (400 `asOf required` / `Invalid date`).
+  - `src/ledger/report-csv.ts`: `export?report=aging-receivable-chart` / `aging-payable-chart` (baris BUCKET + PARTY).
+  - UI `public/index.html`: tombol "Grafik Umur Piutang", "Grafik Umur Utang", "CSV Grafik Umur Piutang", "CSV Grafik Umur Utang" di panel laporan lanjutan (asOf dari filter Sampai + tanggal hari ini fallback; tanggal awal dipakai untuk CSV).
+  - Test `test/f145-aging-chart.test.ts` (1 test): 3 faktur → 5 bucket berlabel, current 500000, 1-30 2000000 (57.1428%), 31-60 1000000, total 3500000; per pelanggan urut; sisi utang kosong; 400 tanpa asOf; CSV; 400 CSV tanpa asOf.
+  - Docs: `docs/source/riset-laporan.md` baris "Umur Piutang ... Grafik Umur Piutang" dan "Umur Utang ... Grafik Umur Utang" → ADA (F145); `docs/audit/runtime-routes.txt` +2 route.

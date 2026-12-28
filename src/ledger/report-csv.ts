@@ -2,6 +2,7 @@ import type { Queryable } from "../db.js";
 import { LedgerError } from "../ledger.js";
 import {
   agingReceivable,
+  agingChart,
   assetsByLocation,
   fixedAssetDetailReport,
   installmentScheduleReport,
@@ -257,6 +258,20 @@ export async function buildReportCsv(
       return {
         filename: `sales-vs-profit-${rangeTag}.csv`,
         header: ["Komponen", "Jumlah"],
+        rows,
+      };
+    }
+    case "aging-receivable-chart":
+    case "aging-payable-chart": {
+      if (!q.asOf) throw new LedgerError("asOf required", 400);
+      const kind = report === "aging-payable-chart" ? "PAYABLE" : "RECEIVABLE";
+      const r = await agingChart(db, companyId, kind, q.asOf);
+      const rows: Cell[][] = [];
+      for (const b of r.buckets) rows.push(["BUCKET", r.kind, b.label, b.amount, b.percent, b.invoices, ""]);
+      for (const p of r.parties) rows.push(["PARTY", r.kind, p.name, p.total, p.percent, p.invoices, ""]);
+      return {
+        filename: `aging-${kind.toLowerCase()}${suffix([asOf])}.csv`,
+        header: ["Jenis", "Arah", "Label", "Nilai", "Persen", "Jumlah Faktur", ""],
         rows,
       };
     }
