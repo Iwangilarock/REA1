@@ -55,6 +55,108 @@ export async function listNumberingFormats(db: Queryable, companyId: string) {
   return { data: r.rows.map(formatJson) };
 }
 
+// F107: Counter Per Periode — lihat/atur last_number per periode agar penomoran dapat dilanjutkan.
+interface NumberingCounterRow {
+  prefix: string;
+  period_key: string;
+  last_number: number;
+  updated_at: string | Date;
+}
+
+function counterRefDate(resetPeriod: string, periodKey: string): string {
+  if (resetPeriod === "MONTHLY") return `${periodKey}-01`;
+  if (resetPeriod === "YEARLY") return `${periodKey}-01-01`;
+  return new Date().toISOString().slice(0, 10);
+}
+
+function validatePeriodKey(resetPeriod: string, periodKey: string): void {
+  if (resetPeriod === "NONE") {
+    if (periodKey !== "ALL") throw new LedgerError("Invalid period key", 400);
+    return;
+  }
+  if (resetPeriod === "YEARLY") {
+    if (!/^\d{4}$/.test(periodKey)) throw new LedgerError("Invalid period key", 400);
+    return;
+  }
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodKey)) throw new LedgerError("Invalid period key", 400);
+}
+
+function counterJson(row: NumberingFormatRow, c: NumberingCounterRow) {
+  const resetPeriod = row.reset_period;
+  const date = counterRefDate(resetPeriod, c.period_key);
+  return {
+    prefix: row.prefix,
+    periodKey: c.period_key,
+    lastNumber: Number(c.last_number),
+    nextNumber: resolveNumberingPattern(row.prefix, row.pattern, date, Number(c.last_number) + 1),
+    updatedAt: c.updated_at,
+  };
+}
+
+export async function listNumberingCounters(db: Queryable, companyId: string, id: string) {
+  const row = await getFormatRow(db, companyId, id);
+  const r = await db.query<NumberingCounterRow>(
+    `SELECT prefix, period_key, last_number, updated_at FROM numbering_counters
+      WHERE company_id = $1 AND prefix = $2 ORDER BY period_key`,
+    [companyId, row.prefix],
+  );
+  return { format: formatJson(row), data: r.rows.map((c) => counterJson(row, c)) };
+}
+
+export async function setNumberingCounter(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+  body: { periodKey?: string; date?: string; lastNumber?: number | string },
+) {
+  const row = await getFormatRow(db, ctx.companyId, id);
+  validateNumberingPattern(row.pattern);
+
+  let periodKey = typeof body?.periodKey === "string" ? body.periodKey.trim() : "";
+  if (!periodKey) {
+    if (typeof body?.date !== "string" || !isValidDateStr(body.date)) {
+      throw new LedgerError("periodKey or valid date required", 400);
+    }
+    periodKey = numberingPeriodKey(row.reset_period, body.date);
+  }
+  validatePeriodKey(row.reset_period, periodKey);
+
+  const raw = body?.lastNumber;
+  if (raw === undefined || raw === null || raw === "" || typeof raw === "boolean") {
+    throw new LedgerError("lastNumber required", 400);
+  }
+  const lastNumber = Number(raw);
+  if (!Number.isInteger(lastNumber) || lastNumber < 0 || lastNumber > 2147483647) {
+    throw new LedgerError("Invalid lastNumber", 400);
+  }
+
+  const prev = await db.query<{ last_number: number }>(
+    `SELECT last_number FROM numbering_counters WHERE company_id = $1 AND prefix = $2 AND period_key = $3`,
+    [ctx.companyId, row.prefix, periodKey],
+  );
+  await db.query(
+    `INSERT INTO numbering_counters (company_id, prefix, period_key, last_number, updated_at)
+     VALUES ($1,$2,$3,$4, now())
+     ON CONFLICT (company_id, prefix, period_key)
+     DO UPDATE SET last_number = $4, updated_at = now()`,
+    [ctx.companyId, row.prefix, periodKey, lastNumber],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "UPDATE",
+    entity: "numbering_counter",
+    entityId: id,
+    detail: { prefix: row.prefix, periodKey, previous: prev.rows[0]?.last_number ?? null, lastNumber },
+  });
+  const saved = await db.query<NumberingCounterRow>(
+    `SELECT prefix, period_key, last_number, updated_at FROM numbering_counters
+      WHERE company_id = $1 AND prefix = $2 AND period_key = $3`,
+    [ctx.companyId, row.prefix, periodKey],
+  );
+  return counterJson(row, saved.rows[0]);
+}
+
 export async function createNumberingFormat(
   db: Queryable,
   ctx: { companyId: string; userId: string },

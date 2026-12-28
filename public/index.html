@@ -2467,6 +2467,17 @@
           <p id="numMsg" class="msg"></p>
           <table><thead><tr><th>Prefix</th><th>Nama</th><th>Pola</th><th>Reset</th><th>Status</th><th></th></tr></thead><tbody id="numBody"></tbody></table>
 
+          <h3 style="font-size:14px;color:var(--mut);margin-top:18px">Counter Per Periode</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Format<select id="numCounterFormat"></select></label>
+            <label>Tanggal<input id="numCounterDate" type="date" /></label>
+            <label>Counter<input id="numCounterValue" type="number" min="0" step="1" value="0" style="width:110px" /></label>
+            <button id="numCounterSave" class="ghost">Atur Counter</button>
+            <button id="numCounterReload" class="ghost">Muat Counter</button>
+          </div>
+          <p id="numCounterMsg" class="msg"></p>
+          <table><thead><tr><th>Prefix</th><th>Periode</th><th class="num">Counter Terakhir</th><th>Nomor Berikutnya</th><th class="num">Diubah</th></tr></thead><tbody id="numCounterBody"></tbody></table>
+
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Transaksi Berulang</h3>
           <div class="row" style="margin-bottom:8px">
             <label>Nama<input id="recName" placeholder="Sewa kantor" /></label>
@@ -8205,6 +8216,14 @@
 
       // ---------------------------------------------- Berulang, Penomoran & Tutup Buku (F21)
       let numFormats = [];
+      async function loadNumberingCounters() {
+        const id = $("numCounterFormat").value;
+        if (!id) { $("numCounterBody").innerHTML = ""; return; }
+        try {
+          const r = await api(`/numbering-formats/${id}/counters`);
+          $("numCounterBody").innerHTML = (r.data || []).map((c) => `<tr><td><b>${c.prefix}</b></td><td>${c.periodKey}</td><td class="num">${c.lastNumber}</td><td>${c.nextNumber}</td><td class="num">${formatDate(c.updatedAt)}</td></tr>`).join("");
+        } catch (e) { setMsg("numCounterMsg", e.message, "err"); }
+      }
       async function loadRecurringTab() {
         if (!$("recStart").value) $("recStart").value = todayStr();
         if (!$("recDueDate").value) $("recDueDate").value = todayStr();
@@ -8229,6 +8248,12 @@
             try { await api(`/numbering-formats/${b.dataset.id}`, { method: "DELETE" }); setMsg("numMsg", "Format dihapus", "ok"); await loadRecurringTab(); }
             catch (e) { setMsg("numMsg", e.message, "err"); }
           });
+          const counterSel = $("numCounterFormat");
+          const prevCounterSel = counterSel.value;
+          counterSel.innerHTML = numFormats.map((x) => `<option value="${x.id}">${x.prefix} — ${x.name || x.pattern}</option>`).join("");
+          if (prevCounterSel && numFormats.some((x) => x.id === prevCounterSel)) counterSel.value = prevCounterSel;
+          if (!$("numCounterDate").value) $("numCounterDate").value = todayStr();
+          await loadNumberingCounters();
         } catch (e) { setMsg("numMsg", e.message, "err"); }
         try {
           const r = await api("/recurring-transactions");
@@ -8279,6 +8304,17 @@
           const r = await api(`/numbering-formats/${f.id}/preview?date=${encodeURIComponent(todayStr())}`);
           setMsg("numMsg", `Preview ${f.prefix}: ${r.preview}`, "ok");
         } catch (e) { setMsg("numMsg", e.message, "err"); }
+      };
+      $("numCounterFormat").onchange = loadNumberingCounters;
+      $("numCounterReload").onclick = loadNumberingCounters;
+      $("numCounterSave").onclick = async () => {
+        try {
+          const id = $("numCounterFormat").value;
+          if (!id) throw new Error("Format belum dipilih");
+          const r = await api(`/numbering-formats/${id}/counters`, { method: "PUT", body: JSON.stringify({ date: $("numCounterDate").value, lastNumber: $("numCounterValue").value }) });
+          setMsg("numCounterMsg", `Counter ${r.prefix} periode ${r.periodKey} = ${r.lastNumber} · berikutnya ${r.nextNumber}`, "ok");
+          await loadNumberingCounters();
+        } catch (e) { setMsg("numCounterMsg", e.message, "err"); }
       };
       $("recSave").onclick = async () => {
         try {

@@ -6,8 +6,10 @@ import { header } from "../auth/auth.controller.js";
 import {
   createNumberingFormat,
   deleteNumberingFormat,
+  listNumberingCounters,
   listNumberingFormats,
   previewNumberingFormat,
+  setNumberingCounter,
   updateNumberingFormat,
 } from "./numbering.service.js";
 
@@ -62,5 +64,24 @@ export class NumberingController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "numbering");
     return previewNumberingFormat(db, ctx.companyId, id, date);
+  }
+
+  @Get("numbering-formats/:id/counters")
+  async counters(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "numbering");
+    return listNumberingCounters(db, ctx.companyId, id);
+  }
+
+  @Put("numbering-formats/:id/counters")
+  async setCounter(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() body: { periodKey?: string; date?: string; lastNumber?: number | string },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "numbering");
+    requireWrite(ctx);
+    return setNumberingCounter(db, ctx, id, body ?? {});
   }
 }
