@@ -14,6 +14,7 @@ import {
   createStockOpname,
   createWarehouse,
   generateRequisitionsFromMinimum,
+  getItem as getItemWithAttributes,
   getItemLayers,
   getItemRow,
   getStockOpname,
@@ -48,7 +49,7 @@ export class InventoryController {
   async createItem(
     @Req() req: Request,
     @Body()
-    body: { code: string; name: string; unit?: string; sellingPrice?: string | number; costMethod?: string; minQty?: string | number; categoryId?: string | null; brand?: string; trackSerial?: boolean; trackBatch?: boolean; reorderQty?: string | number; preferredSupplierId?: string | null; taxCodeRef?: string; salesTaxId?: string | null; purchaseTaxId?: string | null },
+    body: { code: string; name: string; unit?: string; sellingPrice?: string | number; costMethod?: string; minQty?: string | number; categoryId?: string | null; brand?: string; trackSerial?: boolean; trackBatch?: boolean; reorderQty?: string | number; preferredSupplierId?: string | null; taxCodeRef?: string; salesTaxId?: string | null; purchaseTaxId?: string | null; attributes?: Record<string, unknown> },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "inventory");
@@ -67,7 +68,7 @@ export class InventoryController {
   async getItem(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "inventory");
-    const row = await getItemRow(db, ctx.companyId, id);
+    const row: any = await getItemWithAttributes(db, ctx.companyId, id);
     return {
       ...row,
       categoryId: row.category_id,
@@ -82,6 +83,7 @@ export class InventoryController {
       purchaseTaxId: row.purchase_tax_id ?? null,
       purchaseTaxCode: row.purchase_tax_code ?? "",
       purchaseTaxRate: row.purchase_tax_rate ?? null,
+      attributes: row.attributes ?? [],
     };
   }
 
@@ -90,7 +92,7 @@ export class InventoryController {
     @Req() req: Request,
     @Param("id") id: string,
     @Body()
-    body: { code?: string; name?: string; unit?: string; sellingPrice?: string | number; costMethod?: string; minQty?: string | number; isActive?: boolean; categoryId?: string | null; brand?: string; trackSerial?: boolean; trackBatch?: boolean; taxCodeRef?: string; salesTaxId?: string | null; purchaseTaxId?: string | null },
+    body: { code?: string; name?: string; unit?: string; sellingPrice?: string | number; costMethod?: string; minQty?: string | number; isActive?: boolean; categoryId?: string | null; brand?: string; trackSerial?: boolean; trackBatch?: boolean; taxCodeRef?: string; salesTaxId?: string | null; purchaseTaxId?: string | null; attributes?: Record<string, unknown> },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "inventory");
@@ -103,7 +105,7 @@ export class InventoryController {
     @Req() req: Request,
     @Param("id") id: string,
     @Body()
-    body: { code?: string; name?: string; unit?: string; sellingPrice?: string | number; costMethod?: string; minQty?: string | number; isActive?: boolean; categoryId?: string | null; brand?: string; trackSerial?: boolean; trackBatch?: boolean; taxCodeRef?: string; salesTaxId?: string | null; purchaseTaxId?: string | null },
+    body: { code?: string; name?: string; unit?: string; sellingPrice?: string | number; costMethod?: string; minQty?: string | number; isActive?: boolean; categoryId?: string | null; brand?: string; trackSerial?: boolean; trackBatch?: boolean; taxCodeRef?: string; salesTaxId?: string | null; purchaseTaxId?: string | null; attributes?: Record<string, unknown> },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "inventory");

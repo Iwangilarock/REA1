@@ -824,6 +824,7 @@
             <label><input type="checkbox" id="itTrackBatch" /> Lacak Batch/Expiry</label>
             <button id="itAdd">Tambah Barang</button>
           </div>
+          <div id="itAttrWrap" class="row" style="margin-bottom:8px"></div>
           <p id="itMsg" class="msg"></p>
           <table>
             <thead><tr><th>Kode</th><th>Nama</th><th>Satuan</th><th>Merek</th><th>Ref. Pajak</th><th>Pajak Jual</th><th>Pajak Beli</th><th class="num">Harga Jual</th><th class="num">Stok Min</th><th class="num">Reorder</th><th>Supplier</th><th>Metode</th><th>Lacak</th><th>Status</th><th></th></tr></thead>
@@ -5013,8 +5014,17 @@
 
       async function loadInventoryTab() {
         try {
-          const [items, whs, cts, brs, txs] = await Promise.all([api("/items"), api("/warehouses"), api("/contacts"), api("/brands"), api("/taxes").catch(() => ({ data: [] }))]);
+          const [items, whs, cts, brs, txs, cas] = await Promise.all([api("/items"), api("/warehouses"), api("/contacts"), api("/brands"), api("/taxes").catch(() => ({ data: [] })), api("/custom-attributes").catch(() => ({ data: [] }))]);
           invState.items = items.data || [];
+          invState.attributes = (cas.data || []).filter((a) => a.isActive !== false);
+          $("itAttrWrap").innerHTML = invState.attributes.map((a) => {
+            const id = `itAttr_${a.id}`;
+            if (a.inputType === "DROPDOWN") {
+              return `<label>${a.name}<select data-attr-id="${a.id}"><option value="">—</option>${(a.options || []).map((o) => `<option value="${o}">${o}</option>`).join("")}</select></label>`;
+            }
+            const type = a.fieldType === "NUMBER" ? "number" : a.fieldType === "DATE" ? "date" : "text";
+            return `<label>${a.name}<input id="${id}" data-attr-id="${a.id}" type="${type}" /></label>`;
+          }).join("");
           invState.warehouses = whs.data || [];
           invState.suppliers = (cts.data || []).filter((c) => c.type === "SUPPLIER" && c.is_active !== false);
           invState.brands = (brs.data || []).filter((b) => b.is_active !== false);
@@ -5134,8 +5144,10 @@
             trackSerial: $("itTrackSerial").checked, trackBatch: $("itTrackBatch").checked,
             reorderQty: $("itReorder").value || "0", preferredSupplierId: $("itSupplier").value || null,
             taxCodeRef: $("itTaxCodeRef").value, salesTaxId: $("itSalesTax").value || null, purchaseTaxId: $("itPurchaseTax").value || null,
+            attributes: Object.fromEntries([...$("itAttrWrap").querySelectorAll("[data-attr-id]")].map((el) => [el.dataset.attrId, el.value]).filter(([, v]) => String(v).trim() !== "")),
           }) });
           setMsg("itMsg", "Barang ditambahkan", "ok");
+          [...$("itAttrWrap").querySelectorAll("[data-attr-id]")].forEach((el) => { el.value = ""; });
           $("itCode").value = ""; $("itName").value = ""; $("itPrice").value = "0"; $("itMin").value = "0"; $("itReorder").value = "0"; $("itSupplier").value = ""; $("itBrand").value = "";
           $("itTaxCodeRef").value = ""; $("itSalesTax").value = ""; $("itPurchaseTax").value = "";
           $("itTrackSerial").checked = false; $("itTrackBatch").checked = false;

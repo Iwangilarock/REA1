@@ -177,7 +177,7 @@ Legenda status (dicek ke kode `src/ledger`, `src/auth`, `db/migrations`, `docs/F
 
 **Aturan penting.** Atribut yang tidak dimasukkan ke rancangan formulir tidak tampil di form.
 
-**Status.** **BELUM** — tidak ada tabel `custom_attributes`/rancangan formulir.
+**Status.** **ADA (F79, F121)** — `custom_attributes` + `custom_attribute_values` (`0074_f79_custom_attributes.sql`) untuk nilai per baris dokumen, `form_layouts` (rancangan formulir), variabel `{{attr_...}}` di desain cetakan (F85); nilai per master barang di `item_attribute_values` (`0092_f121_item_attributes.sql`), diwarisi baris faktur penjualan (atribut baris menang bila nama sama).
 
 ---
 
@@ -580,7 +580,7 @@ Dump `vendor-kat.txt` adalah halaman "Page Not Found", jadi tidak ada uraian fit
 | 1.5 | Preferensi Pajak (NPWP, PKP, DPP 11/12) | SEBAGIAN | `company_settings.npwp`, `tax_enabled`, `tax_rate`, `default_pph21_rate`, `default_pph26_rate`; `module_preferences.tax` | PKP, pengukuhan, KLU, NITKU, alamat pajak, DPP 11/12 belum |
 | 1.6 | Preferensi Persetujuan (toggle) | ADA | `module_preferences.approval` (`requireApproval`, `allowOverBudget`, `emailNotification`); `approval_settings` (`enabled`, `entity_types`) | 16 jenis transaksi via `entity_types` (F116, lihat baris 3); jurnal baru terbentuk setelah disetujui |
 | 1.7 | Preferensi Lain-lain (format, umur, komisi, email) | SEBAGIAN | `company_settings.date_format`; `module_preferences.general`/`reports`/`email`; F103-F104 menerapkan format angka/tanggal pada UI utama | umur piutang/persediaan default & dasar komisi belum |
-| 1.8 | Atribut Tambahan | BELUM | — | tidak ada tabel custom field (170 tabel skema runtime) |
+| 1.8 | Atribut Tambahan | ADA | `custom_attributes`, `custom_attribute_values` (`0074_f79_custom_attributes.sql`), `item_attribute_values` (`0092_f121_item_attributes.sql`), `form_layouts`; route `custom-attributes`, `form-layouts`; variabel `{{attr_...}}` cetakan (F85); F121 | batas 15 teks/10 angka/2 tanggal belum ditegakkan |
 | 2 | Akses Grup + batas anggaran operator | ADA | `access_groups`, `group_permissions`, `user_groups`, `user_branches` (`0020_dimensions_groups.sql`); 18 permission `PERMISSIONS` di `src/ledger/access.service.ts`; 6 route `access-groups` | kolom `allow_over_budget` ada; penegakan & batas jam akses perlu dicek |
 | 3 | Approval / Penyetuju transaksi | ADA | `approval_settings`/`approval_requests`; 16 entity types `journal`, `sales_order`, `sales_delivery`, `sales_invoice`, `sales_receipt`, `sales_return`, `purchase_order`, `purchase_receipt`, `purchase_invoice`, `purchase_payment`, `purchase_return`, `stock_adjustment`, `stock_transfer`, `stock_opname`, `cash_bank`, `fixed_asset` (`approval.service.ts`); 7 route; test `test/approval-template.test.ts`, `test/f116-approval-more-types.test.ts` | — |
 | 4 | Pengguna | ADA | `users`, `memberships`, `companies`, `/auth/*` (termasuk `2fa/setup|enable|disable`), `user_2fa`, `src/auth/totp.ts` | undangan email/HP belum |
@@ -609,9 +609,10 @@ Dump `vendor-kat.txt` adalah halaman "Page Not Found", jadi tidak ada uraian fit
 
 ### Hitungan
 
-- **ADA**: 27 — Preferensi — umum (`company_settings`), Preferensi Akun (akun default), Preferensi Persetujuan (toggle), Akses Grup + batas anggaran operator, Approval / Penyetuju transaksi, Pengguna, Penomoran otomatis/fleksibel, Desain Cetakan, Cabang, Departemen & Proyek, Syarat Pembayaran, Pengiriman, FOB, Karyawan, Gaji/Tunjangan (master), Pencatatan Gaji + PPh 21, Transaksi Berulang (per periode + massal), Proses Akhir Bulan, Pencatatan Beban (akrual), Kategori Pelanggan, Kategori Penjualan, Kategori Barang, Merek Barang, Kategori Pemasok, Metode pengiriman pada faktur, Referensi kode pajak pada Barang & Jasa, Akun uang muka/potongan/klaim/PPh dimuka/ekuitas saldo awal dari preferensi.
+- **ADA**: 28 — Preferensi — umum (`company_settings`), Preferensi Akun (akun default), Preferensi Persetujuan (toggle), Akses Grup + batas anggaran operator, Approval / Penyetuju transaksi, Pengguna, Penomoran otomatis/fleksibel, Desain Cetakan, Cabang, Departemen & Proyek, Syarat Pembayaran, Pengiriman, FOB, Karyawan, Gaji/Tunjangan (master), Pencatatan Gaji + PPh 21, Transaksi Berulang (per periode + massal), Proses Akhir Bulan, Pencatatan Beban (akrual), Kategori Pelanggan, Kategori Penjualan, Kategori Barang, Merek Barang, Kategori Pemasok, Metode pengiriman pada faktur, Referensi kode pajak pada Barang & Jasa, Akun uang muka/potongan/klaim/PPh dimuka/ekuitas saldo awal dari preferensi, Atribut Tambahan.
 - **SEBAGIAN**: 4 — Preferensi Pembelian (akun selisih, update stok), Preferensi Pajak (NPWP, PKP, DPP 11/12), Preferensi Lain-lain (format, umur, komisi, email), Pajak — master, tipe, PPh 23.
-- **BELUM**: 1 — Atribut Tambahan.
+- **BELUM**: 0 — tidak ada.
+- **Status F121:** **ADA** — nilai atribut tambahan pada master barang (`item_attribute_values`, migrasi `0092_f121_item_attributes.sql`), disimpan lewat `POST/PUT /items` (field `attributes`: map attributeId → nilai; kosong menghapus, atribut nonaktif ditolak 400), ditampilkan di `GET /items` dan `GET /items/:id`, serta diwarisi baris faktur penjualan (atribut baris menang bila nama sama).
 - **Status F116:** **ADA** — persetujuan berlaku untuk 16 jenis transaksi (penjualan, pembelian, persediaan, kas/bank, aset tetap); transaksi tertahan tidak membuat dokumen/jurnal sebelum disetujui.
 - **Status F119:** **ADA** — akun uang muka penjualan/pembelian, potongan penjualan/voucher, klaim pelanggan, PPh dibayar dimuka, dan ekuitas saldo awal diambil dari preferensi akun (field baru di `MODULE_SPECS`), dipakai di jurnal uang muka, faktur penjualan, penerimaan pembayaran, klaim pelanggan; tanpa migrasi DB.
 - **Status F118:** **ADA** — referensi kode pajak barang (`items.tax_code_ref`, maks 30) dan pajak default penjualan (`PPN_OUT`) / pembelian (`PPN_IN`/`PPH23`) per barang; faktur penjualan/pembelian menghitung PPN otomatis dari tarif master pajak saat `taxAmount` kosong dan memakai akun pajak master.

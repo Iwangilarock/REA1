@@ -438,6 +438,108 @@ export async function loadLineAttributes(
   return map;
 }
 
+export async function saveItemAttributes(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  itemId: string,
+  values: unknown,
+): Promise<void> {
+  if (values === undefined || values === null) return;
+  if (typeof values !== "object" || Array.isArray(values)) {
+    throw new LedgerError("Attribute values must be an object", 400);
+  }
+  for (const [attributeId, raw] of Object.entries(values as Record<string, unknown>)) {
+    const attr = await attributeRow(db, ctx.companyId, attributeId);
+    if (!attr.is_active) throw new LedgerError(`Attribute ${attr.name} is inactive`, 400);
+    const value = validateValue(attr, raw);
+    if (!value) {
+      await db.query(
+        `DELETE FROM item_attribute_values
+          WHERE company_id = $1 AND item_id = $2 AND attribute_id = $3`,
+        [ctx.companyId, itemId, attributeId],
+      );
+      continue;
+    }
+    await db.query(
+      `INSERT INTO item_attribute_values (id, company_id, item_id, attribute_id, value)
+       VALUES ($1,$2,$3,$4,$5)
+       ON CONFLICT (item_id, attribute_id)
+       DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+      [randomUUID(), ctx.companyId, itemId, attributeId, value],
+    );
+  }
+}
+
+export async function loadItemAttributes(
+  db: Queryable,
+  companyId: string,
+  itemIds: string[],
+): Promise<Map<string, LineAttributeValue[]>> {
+  const map = new Map<string, LineAttributeValue[]>();
+  if (!itemIds.length) return map;
+  const r = await db.query<{
+    item_id: string; attribute_id: string; name: string; field_type: string; input_type: string; value: string;
+  }>(
+    `SELECT v.item_id, a.id AS attribute_id, a.name, a.field_type, a.input_type, v.value
+       FROM item_attribute_values v
+       JOIN custom_attributes a ON a.id = v.attribute_id AND a.company_id = v.company_id
+      WHERE v.company_id = $1 AND v.item_id = ANY($2::uuid[])
+      ORDER BY a.sort_order ASC, a.created_at ASC, a.name ASC`,
+    [companyId, itemIds],
+  );
+  for (const row of r.rows) {
+    const list = map.get(row.item_id) ?? [];
+    list.push({
+      id: row.attribute_id,
+      name: row.name,
+      fieldType: row.field_type,
+      inputType: row.input_type,
+      value: row.value,
+    });
+    map.set(row.item_id, list);
+  }
+  return map;
+}
+
+export async function attachItemAttributes<T extends Record<string, unknown>>(
+  db: Queryable,
+  companyId: string,
+  items: T[],
+): Promise<Array<T & { attributes: LineAttributeValue[] }>> {
+  const ids = items
+    .map((i) => (typeof i.id === "string" ? i.id : ""))
+    .filter(Boolean);
+  if (!ids.length) return items.map((i) => ({ ...i, attributes: [] }));
+  const map = await loadItemAttributes(db, companyId, ids);
+  return items.map((i) => ({
+    ...i,
+    attributes: map.get(String(i.id)) ?? [],
+  }));
+}
+
+// Menyelipkan atribut barang ke baris dokumen; atribut baris dengan nama sama tetap menang.
+export async function mergeItemAttributes<T extends Record<string, unknown>>(
+  db: Queryable,
+  companyId: string,
+  lines: T[],
+): Promise<T[]> {
+  const itemIds = [
+    ...new Set(lines.map((l) => (typeof l.item_id === "string" ? l.item_id : "")).filter(Boolean)),
+  ];
+  if (!itemIds.length) return lines;
+  const map = await loadItemAttributes(db, companyId, itemIds);
+  return lines.map((l) => {
+    const extra = map.get(String(l.item_id ?? "")) ?? [];
+    if (!extra.length) return l;
+    const own = Array.isArray(l.attributes) ? (l.attributes as LineAttributeValue[]) : [];
+    const names = new Set(own.map((a) => a.name));
+    return {
+      ...l,
+      attributes: [...own, ...extra.filter((a) => !names.has(a.name))],
+    };
+  });
+}
+
 export async function attachLineAttributes<T extends Record<string, unknown>>(
   db: Queryable,
   companyId: string,

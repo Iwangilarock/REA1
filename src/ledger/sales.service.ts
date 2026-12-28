@@ -20,7 +20,7 @@ import { resolveSalesperson } from "./sales-advanced.service.js";
 import { assertModuleEnabled, getModulePreferenceValues } from "./module-preferences.service.js";
 import { defaultItemTaxId, getTaxRate, resolveTaxAccount, taxFromRate } from "./tax.service.js";
 import { applyPriceAdjustments } from "./price-adjustment.service.js";
-import { attachLineAttributes, saveLineAttributes } from "./custom-attribute.service.js";
+import { attachLineAttributes, mergeItemAttributes, saveLineAttributes } from "./custom-attribute.service.js";
 import { isValidEmail, MailerError, sendMail } from "../mailer.js";
 
 const SCALE = 10000n;
@@ -1210,9 +1210,10 @@ export async function getSalesInvoice(db: Queryable, companyId: string, id: stri
   const receivable = total + tax - dec(inv.withholding_amount);
   const paid = await receivedAmountForInvoice(db, companyId, id);
   const deducted = await returnsAndAppliedForInvoice(db, companyId, id);
+  const linesWithAttrs = await attachLineAttributes(db, companyId, "SALES_INVOICE", lines.rows);
   return {
     ...inv,
-    lines: await attachLineAttributes(db, companyId, "SALES_INVOICE", lines.rows),
+    lines: await mergeItemAttributes(db, companyId, linesWithAttrs),
     receipts: receipts.rows,
     total_receivable: fmt(receivable),
     paid_amount: fmt(paid),

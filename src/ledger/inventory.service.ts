@@ -4,6 +4,8 @@ import { audit, dec, fmt, LedgerError, nextNumber, postJournal, reverseJournal }
 import { readCsvRows, readXlsxRows } from "./xlsx.js";
 import { assertModuleEnabled, getModulePreferenceValues } from "./module-preferences.service.js";
 import { defaultCategoryId, itemCategoryAccounts } from "./master-data.service.js";
+import { attachItemAttributes, loadItemAttributes, saveItemAttributes } from "./custom-attribute.service.js";
+import type { LineAttributeValue } from "./custom-attribute.service.js";
 
 const SCALE = 10000n;
 
@@ -356,6 +358,16 @@ export async function deleteMovementsByRef(
 
 // ------------------------------------------------------------------ Items
 
+export async function getItem(
+  db: Queryable,
+  companyId: string,
+  id: string,
+): Promise<ReturnType<typeof itemJson> & { attributes: LineAttributeValue[] }> {
+  const row = await getItemRow(db, companyId, id);
+  const map = await loadItemAttributes(db, companyId, [row.id]);
+  return { ...itemJson(row), attributes: map.get(row.id) ?? [] };
+}
+
 export async function createItem(
   db: Queryable,
   ctx: { companyId: string; userId: string },
@@ -376,6 +388,7 @@ export async function createItem(
     taxCodeRef?: string;
     salesTaxId?: string | null;
     purchaseTaxId?: string | null;
+    attributes?: Record<string, unknown>;
   },
 ) {
   if (!body?.code || !body?.name) throw new LedgerError("code and name required", 400);
@@ -418,6 +431,7 @@ export async function createItem(
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
     [id, ctx.companyId, body.code, body.name, unit, fmt(sellingPrice), costMethod, fmt(minQty), categoryId, brand, brandId, trackSerial, trackBatch, fmt(reorderQty), preferredSupplierId, taxCodeRef, salesTaxId, purchaseTaxId],
   );
+  await saveItemAttributes(db, ctx, id, body.attributes);
   await audit(db, {
     companyId: ctx.companyId,
     userId: ctx.userId,
@@ -426,7 +440,7 @@ export async function createItem(
     entityId: id,
     detail: { code: body.code, name: body.name },
   });
-  return itemJson(await getItemRow(db, ctx.companyId, id));
+  return getItem(db, ctx.companyId, id);
 }
 
 export async function listItems(db: Queryable, companyId: string, filter: { brandId?: string } = {}) {
@@ -453,7 +467,7 @@ export async function listItems(db: Queryable, companyId: string, filter: { bran
       WHERE ${where} ORDER BY i.code`,
     params,
   );
-  return { data: r.rows.map(itemJson) };
+  return { data: await attachItemAttributes(db, companyId, r.rows.map(itemJson)) };
 }
 
 export async function updateItem(
@@ -478,6 +492,7 @@ export async function updateItem(
     taxCodeRef?: string;
     salesTaxId?: string | null;
     purchaseTaxId?: string | null;
+    attributes?: Record<string, unknown>;
   },
 ) {
   const cur = await getItemRow(db, ctx.companyId, id);
@@ -529,6 +544,7 @@ export async function updateItem(
     [code, name, unit, fmt(sellingPrice), costMethod, fmt(minQty), isActive, categoryId, brandResolved.brand, brandResolved.brandId, trackSerial, trackBatch,
       fmt(reorderQty), preferredSupplierId, taxCodeRef, salesTaxId, purchaseTaxId, id, ctx.companyId],
   );
+  if (body.attributes !== undefined) await saveItemAttributes(db, ctx, id, body.attributes);
   await audit(db, {
     companyId: ctx.companyId,
     userId: ctx.userId,
@@ -537,7 +553,7 @@ export async function updateItem(
     entityId: id,
     detail: { code, name },
   });
-  return itemJson(await getItemRow(db, ctx.companyId, id));
+  return getItem(db, ctx.companyId, id);
 }
 
 // -------------------------------------------------------------- Warehouses
