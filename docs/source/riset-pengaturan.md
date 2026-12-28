@@ -605,4 +605,6 @@ Dump `vendor-kat.txt` adalah halaman "Page Not Found", jadi tidak ada uraian fit
 - **ADA**: 23 — Preferensi — umum (`company_settings`), Preferensi Akun (akun default), Akses Grup + batas anggaran operator, Approval / Penyetuju transaksi, Pengguna, Penomoran otomatis/fleksibel, Desain Cetakan, Cabang, Departemen & Proyek, Syarat Pembayaran, Pengiriman, FOB, Karyawan, Gaji/Tunjangan (master), Pencatatan Gaji + PPh 21, Transaksi Berulang (per periode + massal), Proses Akhir Bulan, Pencatatan Beban (akrual), Kategori Pelanggan, Kategori Penjualan, Kategori Barang, Merek Barang, Kategori Pemasok.
 - **SEBAGIAN**: 6 — Tab Fitur (Perusahaan/Penjualan/Pembelian/Persediaan), Preferensi Pembelian (akun selisih, update stok), Preferensi Pajak (NPWP, PKP, DPP 11/12), Preferensi Persetujuan (toggle), Preferensi Lain-lain (format, umur, komisi, email), Pajak — master, tipe, PPh 23.
 - **BELUM**: 1 — Atribut Tambahan.
-- **Prioritas tersisa**: kelengkapan data pajak perusahaan (PKP/KLU/NITKU/DPP 11-12), editor layout cetakan.
+- **Status F102:** **ADA** — variabel `tax_dpp_factor` tersedia pada desain cetakan.
+
+- **Prioritas tersisa:** editor layout cetakan dan kelengkapan data pajak perusahaan.

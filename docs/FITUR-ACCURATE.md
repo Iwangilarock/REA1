@@ -581,6 +581,10 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - Variabel aman menjadi kosong bila tanggal belum diisi dan dapat dipakai pada elemen teks, QR, atau barcode seperti variabel profil pajak lainnya.
   - Test `test/f100-tax-profile-registration-date-print.test.ts` memverifikasi tanggal tampil pada cetakan faktur.
 
+- **F102**: Faktor DPP pada desain cetakan:
+  - `print-template.service.ts` menyediakan variabel `{{tax_dpp_factor}}` dari preferensi pajak perusahaan (`1` atau `11/12`) untuk elemen teks, QR, dan barcode.
+  - Test `test/f102-tax-dpp-factor-print.test.ts` memverifikasi faktor `11/12` tampil setelah preferensi diperbarui.
+
 - **F101**: Status kelengkapan profil pajak pada desain cetakan:
   - `print-template.service.ts` menyediakan variabel `{{tax_profile_complete}}` dengan nilai `LENGKAP` atau `BELUM LENGKAP`, dihitung dari pemeriksaan profil pajak terbaru (`npwp`, serta field PKP bila `isPkp` aktif).
   - Variabel dapat dipakai pada elemen teks, QR, dan barcode di semua placement desain cetakan.

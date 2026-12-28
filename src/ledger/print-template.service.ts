@@ -672,6 +672,7 @@ export async function renderDocument(
     tax_address: settings.taxAddress ?? "",
     tax_address_source: settings.taxAddressSource ?? "INVOICE",
     tax_profile_complete: completeness.complete ? "LENGKAP" : "BELUM LENGKAP",
+    tax_dpp_factor: settings.dppFactor ?? "1",
     include_tax_invoice_number: settings.includeTaxInvoiceNumber ? "true" : "false",
     include_purchase_order_number: settings.includePurchaseOrderNumber ? "true" : "false",
     doc_type: docType,
