@@ -869,7 +869,7 @@ describe("month-end process", () => {
     expect(res.body.ok).toBe(true);
     expect(res.body.closed).toBe(true);
     const stepNames = res.body.steps.map((x: any) => x.name);
-    expect(stepNames).toEqual(["recurring", "depreciation", "fx", "closing"]);
+    expect(stepNames).toEqual(["recurring", "depreciation", "fx", "manufacturing", "closing"]);
     const recStep = res.body.steps.find((x: any) => x.name === "recurring");
     expect(recStep.status).toBe("DONE");
     expect(recStep.count).toBe(1);

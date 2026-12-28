@@ -2,10 +2,12 @@ import type { Queryable } from "../db.js";
 import { dec, fmt, LedgerError } from "../ledger.js";
 import { createPeriodClosing } from "./period-closings.service.js";
 import { createDepreciationRun } from "./fixed-assets.service.js";
+import { closeWorkOrder } from "./manufacturing.service.js";
+import { getModulePreferenceValues } from "./module-preferences.service.js";
 import { createFxRevaluation } from "./multicurrency.service.js";
 import { runDueRecurringTransactions } from "./recurring.service.js";
 
-const ALL_STEPS = ["recurring", "depreciation", "fx", "closing"] as const;
+const ALL_STEPS = ["recurring", "depreciation", "fx", "manufacturing", "closing"] as const;
 type StepName = (typeof ALL_STEPS)[number];
 
 function isPeriod(p: unknown): p is string {
@@ -50,6 +52,56 @@ async function negativeStockRows(
   return r.rows;
 }
 
+interface OpenWoVarianceRow {
+  id: string;
+  number: string;
+  date: string | Date;
+  qty: string;
+  received_qty: string;
+  wip_balance: string;
+}
+
+async function openWorkOrderVariances(
+  db: Queryable,
+  companyId: string,
+  periodEnd: string,
+): Promise<OpenWoVarianceRow[]> {
+  const r = await db.query<OpenWoVarianceRow>(
+    `SELECT wo.id, wo.number, wo.date, wo.qty, wo.received_qty,
+            COALESCE(mi.total, 0) + COALESCE(ca.total, 0) - COALESCE(fg.total, 0) AS wip_balance
+       FROM work_orders wo
+       LEFT JOIN (
+         SELECT wo_id, SUM(total_cost) AS total FROM material_issues
+          WHERE company_id = $1 AND status = 'POSTED' GROUP BY wo_id
+       ) mi ON mi.wo_id = wo.id
+       LEFT JOIN (
+         SELECT wo_id, SUM(amount) AS total FROM cost_allocations
+          WHERE company_id = $1 AND status = 'POSTED' GROUP BY wo_id
+       ) ca ON ca.wo_id = wo.id
+       LEFT JOIN (
+         SELECT wo_id, SUM(amount) AS total FROM finished_goods_receipts
+          WHERE company_id = $1 AND status = 'POSTED' GROUP BY wo_id
+       ) fg ON fg.wo_id = wo.id
+      WHERE wo.company_id = $1 AND wo.status = 'OPEN' AND wo.date <= $2
+        AND COALESCE(mi.total, 0) + COALESCE(ca.total, 0) - COALESCE(fg.total, 0) <> 0
+      ORDER BY wo.date, wo.number`,
+    [companyId, periodEnd],
+  );
+  return r.rows;
+}
+
+function workOrderVarianceView(r: OpenWoVarianceRow) {
+  return {
+    id: r.id,
+    number: r.number,
+    date: dateOnly(r.date),
+    qty: fmt(dec(r.qty)),
+    receivedQty: fmt(dec(r.received_qty)),
+    wipBalance: fmt(dec(r.wip_balance)),
+    eligible: dec(r.received_qty) === dec(r.qty),
+  };
+}
+
 async function isClosed(db: Queryable, companyId: string, period: string): Promise<boolean> {
   const r = await db.query(
     `SELECT 1 FROM period_closings WHERE company_id = $1 AND period = $2`,
@@ -75,11 +127,15 @@ export async function previewMonthEnd(db: Queryable, companyId: string, periodRa
     [companyId],
   );
   const maxPeriod = latest.rows[0]?.period ?? null;
+  const general = await getModulePreferenceValues(db, companyId, "general");
+  const preventNegativeStock = general.preventMonthEndNegativeStock !== false;
+  const woVariances = await openWorkOrderVariances(db, companyId, periodEnd);
   return {
     period,
     periodStart,
     periodEnd,
     closed,
+    preventNegativeStock,
     negativeStock: neg.map((r) => ({
       itemId: r.item_id,
       itemCode: r.item_code,
@@ -87,6 +143,7 @@ export async function previewMonthEnd(db: Queryable, companyId: string, periodRa
       warehouseName: r.warehouse_name,
       qty: fmt(dec(r.qty)),
     })),
+    workOrderVariances: woVariances.map(workOrderVarianceView),
     dueRecurrings: due.rows.map((r) => ({
       id: r.id,
       name: r.name,
@@ -111,8 +168,10 @@ export async function processMonthEnd(
   const selected = ALL_STEPS.filter((s) => requested.includes(s));
   const { to: periodEnd } = periodRange(period);
 
+  const general = await getModulePreferenceValues(db, ctx.companyId, "general");
+  const preventNegativeStock = general.preventMonthEndNegativeStock !== false;
   const neg = await negativeStockRows(db, ctx.companyId, periodEnd);
-  if (neg.length > 0) {
+  if (preventNegativeStock && neg.length > 0) {
     const r = neg[0];
     throw new LedgerError(
       `Stok minus: ${r.item_code} ${r.item_name} di ${r.warehouse_name} = ${fmt(dec(r.qty))}`,
@@ -188,6 +247,59 @@ export async function processMonthEnd(
           steps.push({ name: "fx", status: "ERROR", message: msg });
           break;
         }
+      }
+    } else if (step === "manufacturing") {
+      const rows = await openWorkOrderVariances(db, ctx.companyId, periodEnd);
+      const eligible = rows.filter((r) => dec(r.received_qty) === dec(r.qty));
+      if (eligible.length === 0) {
+        steps.push({
+          name: "manufacturing",
+          status: "SKIPPED",
+          count: 0,
+          items: [],
+          message:
+            rows.length > 0
+              ? "Work order belum diterima penuh"
+              : "Tidak ada selisih biaya produksi",
+        });
+      } else {
+        const items: {
+          id: string;
+          number: string;
+          varianceAmount: string;
+          journalNumber: string | null;
+        }[] = [];
+        let error: string | null = null;
+        for (const row of eligible) {
+          try {
+            const res = await closeWorkOrder(db, ctx, row.id, { date: periodEnd });
+            items.push({
+              id: res.id,
+              number: res.number,
+              varianceAmount: res.variance_amount,
+              journalNumber: res.journalNumber,
+            });
+          } catch (err) {
+            error = `${row.number}: ${err instanceof Error ? err.message : String(err)}`;
+            break;
+          }
+        }
+        if (error) {
+          steps.push({
+            name: "manufacturing",
+            status: "ERROR",
+            count: items.length,
+            items,
+            message: error,
+          });
+          break;
+        }
+        steps.push({
+          name: "manufacturing",
+          status: "DONE",
+          count: items.length,
+          items,
+        });
       }
     } else {
       if (await isClosed(db, ctx.companyId, period)) {

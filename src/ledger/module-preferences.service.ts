@@ -39,6 +39,7 @@ export const MODULE_SPECS: Record<string, ModuleSpec> = {
       inventoryEnabled: { label: "Fitur Persediaan Aktif", kind: "bool", default: true },
       payrollEnabled: { label: "Fitur Gaji Aktif", kind: "bool", default: true },
       taxEnabled: { label: "Fitur Pajak Aktif", kind: "bool", default: true },
+      preventMonthEndNegativeStock: { label: "Cegah Proses Akhir Bulan bila ada stok minus", kind: "bool", default: true },
     },
   },
   sales: {
@@ -150,6 +151,7 @@ export const MODULE_SPECS: Record<string, ModuleSpec> = {
       wipAccount: { label: "Akun Barang Dalam Proses", kind: "account", default: "1350" },
       laborCostAccount: { label: "Akun Biaya Tenaga Kerja", kind: "account", default: "5210" },
       overheadCostAccount: { label: "Akun Biaya Overhead", kind: "account", default: "5220" },
+      varianceAccount: { label: "Akun Selisih Biaya Produksi", kind: "account", default: "5320" },
     },
   },
   projects: {

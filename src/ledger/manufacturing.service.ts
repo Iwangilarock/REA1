@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal } from "../ledger.js";
+import { getModulePreferenceValues } from "./module-preferences.service.js";
 
 async function reverseJournal(
   db: Queryable,
@@ -502,7 +503,7 @@ export async function createMaterialIssue(
     });
   }
   if (totalCost > 0n) {
-    const wipAccount = await accountIdByCode(db, ctx.companyId, "1350");
+    const wipAccount = await wipAccountId(db, ctx.companyId);
     const invAccount = await accountIdByCode(db, ctx.companyId, "1300");
     await postJournal(db, {
       companyId: ctx.companyId,
@@ -562,6 +563,11 @@ export async function listMaterialIssues(db: Queryable, companyId: string) {
 
 // --------------------------------------------- Cost allocation (CDT)
 
+async function wipAccountId(db: Queryable, companyId: string): Promise<string> {
+  const pref = await getModulePreferenceValues(db, companyId, "manufacturing");
+  return accountIdByCode(db, companyId, String(pref.wipAccount || "1350"));
+}
+
 async function resolveCostCreditAccount(db: Queryable, companyId: string, creditAccountId?: string): Promise<string> {
   if (creditAccountId) {
     const acc = await db.query<{ id: string; is_active: boolean }>(
@@ -593,7 +599,7 @@ export async function createCostAllocation(
      VALUES ($1,$2,$3,$4,$5,$6,$7,'POSTED',$8)`,
     [id, ctx.companyId, number, wo.id, body.date, fmt(amount), creditAccountId, body.memo ?? ""],
   );
-  const wipAccount = await accountIdByCode(db, ctx.companyId, "1350");
+  const wipAccount = await wipAccountId(db, ctx.companyId);
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
     date: body.date,
@@ -714,7 +720,7 @@ export async function createFinishedGoodsReceipt(
   let journalNumber: string | null = null;
   if (amount > 0n) {
     const invAccount = await accountIdByCode(db, ctx.companyId, "1300");
-    const wipAccount = await accountIdByCode(db, ctx.companyId, "1350");
+    const wipAccount = await wipAccountId(db, ctx.companyId);
     const journal = await postJournal(db, {
       companyId: ctx.companyId,
       date: body.date,
@@ -791,6 +797,7 @@ export async function closeWorkOrder(
   db: Queryable,
   ctx: { companyId: string; userId: string },
   id: string,
+  opts: { date?: string } = {},
 ) {
   const wo = await getWoRow(db, ctx.companyId, id);
   if (wo.status !== "OPEN") throw new LedgerError("Work order must be OPEN", 400);
@@ -817,12 +824,13 @@ export async function closeWorkOrder(
   const variance = wipBalance;
   let journalNumber: string | null = null;
   if (variance !== 0n) {
-    const wipAccount = await accountIdByCode(db, ctx.companyId, "1350");
-    const varianceAccount = await accountIdByCode(db, ctx.companyId, "5320");
+    const pref = await getModulePreferenceValues(db, ctx.companyId, "manufacturing");
+    const wipAccount = await wipAccountId(db, ctx.companyId);
+    const varianceAccount = await accountIdByCode(db, ctx.companyId, String(pref.varianceAccount || "5320"));
     const abs = variance < 0n ? -variance : variance;
     const journal = await postJournal(db, {
       companyId: ctx.companyId,
-      date: new Date().toISOString().slice(0, 10),
+      date: opts.date ?? new Date().toISOString().slice(0, 10),
       memo: `Tutup WO ${wo.number}`,
       source: wo.number,
       userId: ctx.userId,

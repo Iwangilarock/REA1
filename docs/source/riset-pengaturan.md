@@ -489,12 +489,14 @@ Pemakaian di transaksi (`src/ledger/shipping.service.ts` `resolveFobTerm`): `fob
 - Penyusutan aset pra-migrasi memakai bulan tanggal mulai data.
 - Jurnal proses tidak boleh menghalangi tutup buku; setelah closing periode, transaksi baru di periode itu terkunci.
 
-**Status.** **SEBAGIAN**
+**Status.** **ADA** (F125 melengkapi integrasi langkah manufaktur & opsi cegah stok minus)
+- Proses akhir bulan: **ADA** — `GET month-end/preview?period=` (`previewMonthEnd`) & `POST month-end/process` (`processMonthEnd`) dengan langkah `recurring`, `depreciation`, `fx`, `manufacturing`, `closing` (`ALL_STEPS` di `src/ledger/month-end.service.ts`).
 - Tutup buku: **ADA** F17 — `period_closings`, endpoint `GET/POST period-closings`, jurnal `CLOSE` menolkan pendapatan/beban ke akun laba ditahan (3200), kunci periode di `postJournal` (`Period is closed`, 409, kecuali `allowClosed`), reopen hanya closing terakhir (VOID + hapus).
-- Penyusutan: **ADA** tapi terpisah — `POST depreciation-runs`, `GET depreciation-runs`, `POST depreciation-runs/:id/void` (F7), bukan bagian dari satu proses akhir bulan.
-- Selisih kurs: **ADA** sebagai modul terpisah (`fx_revaluations`, `fx_revaluation_lines`) — belum digabung ke satu proses; *cek kode* apakah revaluasi terikat period-closing.
-- Selisih biaya produksi: **BELUM**.
-- Cegah stok minus: **ADA** (Pengiriman menolak kuantitas melebihi stok; helper `negativeStockAllowed` tersedia untuk kebijakan modul).
+- Penyusutan: **ADA** sebagai langkah `depreciation` (`createDepreciationRun`) dan endpoint terpisah `POST depreciation-runs`, `GET depreciation-runs`, `POST depreciation-runs/:id/void` (F7).
+- Selisih kurs: **ADA** sebagai langkah `fx` (`createFxRevaluation`) dan modul `fx_revaluations`/`fx_revaluation_lines`.
+- Transaksi berulang: **ADA** sebagai langkah `recurring` (`runDueRecurringTransactions`).
+- Selisih biaya produksi: **ADA** F125 — langkah `manufacturing` di `processMonthEnd` menutup work order OPEN bertanggal ≤ akhir periode yang `received_qty = qty` dan saldo WIP ≠ 0 (`material_issues` + `cost_allocations` − `finished_goods_receipts`), memanggil `closeWorkOrder(db, ctx, id, { date: periodEnd })`, memposting jurnal selisih bertanggal akhir periode (Dr `manufacturing.varianceAccount` default `5320` / Cr `manufacturing.wipAccount` default `1350`). WO belum diterima penuh dilewati (tetap OPEN). Preview mengembalikan `workOrderVariances[]` (`id`, `number`, `date`, `qty`, `receivedQty`, `wipBalance`, `eligible`).
+- Cegah stok minus: **ADA** F125 — preferensi `general.preventMonthEndNegativeStock` (default `true`, label "Cegah Proses Akhir Bulan bila ada stok minus"). Bila aktif, proses ditolak 400 `Stok minus: <kode> <nama> di <gudang> = <qty>`; bila dimatikan, proses tetap jalan dan stok minus tetap tampil di preview (`negativeStock[]`, field `preventNegativeStock`).
 
 ---
 
@@ -596,7 +598,7 @@ Dump `vendor-kat.txt` adalah halaman "Page Not Found", jadi tidak ada uraian fit
 | 14 | Gaji/Tunjangan (master) | ADA | `salary_components`; 4 route `salary-components` (`tax.controller.ts:587-623`) | — |
 | 14 | Pencatatan Gaji + PPh 21 | ADA | `payrolls` (4 route + `pay`, `slip`); `src/ledger/pph21.ts` (`PTKP`, `PTKP_STATUSES`, `TER_TABLE_A/B/C`, `pph21Annual`); test `test/f67-payroll-complete.test.ts` | — |
 | 15 | Transaksi Berulang (per periode + massal) | ADA | `recurring_transactions` + `recurring_runs` (`0019_recurring_numbering.sql`); 7 route; test `test/recurring-numbering.test.ts` | — |
-| 16 | Proses Akhir Bulan | ADA | `GET month-end/preview`, `POST month-end/process`, `src/ledger/month-end.service.ts` (`previewMonthEnd`, `processMonthEnd`) | — |
+| 16 | Proses Akhir Bulan | ADA | `GET month-end/preview`, `POST month-end/process`, `src/ledger/month-end.service.ts` (`previewMonthEnd`, `processMonthEnd`), langkah `recurring`/`depreciation`/`fx`/`manufacturing`/`closing`; preferensi `general.preventMonthEndNegativeStock` & `manufacturing.varianceAccount`; test `test/f125-month-end-manufacturing.test.ts` | F125 |
 | 17 | Pencatatan Beban (akrual) | ADA | `expense_accruals` (`0017_master_accruals.sql`), `accrual_schedules` (`accrual-schedule.service.ts`); 5 route `accruals`, 4 route `accrual-schedules` | — |
 | 18 | Kategori Pelanggan | ADA | `master_categories` kind `CUSTOMER` + `contacts.category_id` (`0017_master_accruals.sql`), `parent_id` + `is_default` (`0087_f111_category_hierarchy.sql`) | F111 |
 | 18 | Kategori Penjualan | ADA | `sales_categories` (`0043_f37_sales_remaining.sql`), `sales_invoices.sales_category_id`, `price_adjustments` (`0071_f70_price_adjustments.sql`) | — |

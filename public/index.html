@@ -8648,8 +8648,11 @@
           const r = await api(`/month-end/preview?period=${encodeURIComponent($("mePeriod").value)}`);
           const neg = (r.negativeStock || []).map((x) => `${x.itemCode} ${x.itemName} di ${x.warehouseName} = ${x.qty}`).join("; ");
           const due = (r.dueRecurrings || []).map((x) => `${x.name} (${x.nextDate})`).join("; ");
+          const wos = (r.workOrderVariances || []).map((x) => `${x.number} ${x.receivedQty}/${x.qty} selisih ${x.wipBalance}${x.eligible ? "" : " (belum diterima penuh)"}`).join("; ");
           $("mePreviewBox").innerHTML = `Periode <b>${r.period}</b> (${r.periodStart} s/d ${r.periodEnd}) · ${r.closed ? "SUDAH DITUTUP" : "belum ditutup"} · boleh tutup: ${r.nextClosingAllowed ? "ya" : "tidak"}
+            <br>Cegah stok minus: ${r.preventNegativeStock ? "ya" : "tidak"}
             <br>Stok minus: ${neg ? `<span style="color:#f87171">${neg}</span>` : "tidak ada"}
+            <br>Selisih biaya produksi (WO terbuka): ${wos || "tidak ada"}
             <br>Transaksi berulang jatuh tempo: ${due || "tidak ada"}`;
           setMsg("meMsg", "Preview dimuat", "ok");
           $("meStepsBody").innerHTML = "";
@@ -8659,7 +8662,7 @@
         try {
           const r = await api("/month-end/process", { method: "POST", body: JSON.stringify({ period: $("mePeriod").value }) });
           setMsg("meMsg", r.ok ? `Proses akhir bulan ${r.period} selesai` + (r.closed ? " · periode ditutup" : "") : `Proses akhir bulan ${r.period} gagal di langkah tertentu`, r.ok ? "ok" : "err");
-          $("meStepsBody").innerHTML = (r.steps || []).map((x) => `<tr><td>${x.name}</td><td>${x.status}</td><td>${x.message || x.number || ""} ${x.count !== undefined ? "(" + x.count + ")" : ""}</td></tr>`).join("");
+          $("meStepsBody").innerHTML = (r.steps || []).map((x) => `<tr><td>${x.name}</td><td>${x.status}</td><td>${x.message || x.number || (x.items && x.items.length ? x.items.map((i) => `${i.number}: ${i.varianceAmount}`).join("; ") : "")} ${x.count !== undefined ? "(" + x.count + ")" : ""}</td></tr>`).join("");
         } catch (e) { setMsg("meMsg", e.message, "err"); $("meStepsBody").innerHTML = ""; }
       };
 

@@ -1135,6 +1135,7 @@ describe("existing posting paths still work", () => {
       "recurring",
       "depreciation",
       "fx",
+      "manufacturing",
       "closing",
     ]);
     expect(process.body.steps.find((x: any) => x.name === "recurring").status).toBe("DONE");
