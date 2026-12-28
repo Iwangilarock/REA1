@@ -43,6 +43,8 @@ async function purchasePrefs(
   differenceAccount: string;
   differenceDateMode: string;
   receiveUpdateMode: string;
+  assetInterimAccount: string;
+  otherSupplierDifferenceAccount: string;
 }> {
   const p = await getModulePreferenceValues(db, companyId, "purchase");
   return {
@@ -53,6 +55,8 @@ async function purchasePrefs(
     differenceAccount: String(p.purchaseDifferenceAccount || "5100"),
     differenceDateMode: String(p.purchaseDifferenceDateMode || "INVOICE"),
     receiveUpdateMode: String(p.receiveUpdateMode || "ALWAYS"),
+    assetInterimAccount: String(p.purchaseAssetInterimAccount || "1255"),
+    otherSupplierDifferenceAccount: String(p.purchaseOtherSupplierDifferenceAccount || "5100"),
   };
 }
 
@@ -144,11 +148,13 @@ export interface PurchaseLineInput {
   unitPrice: string | number;
   itemId?: string;
   accountId?: string;
+  isAsset?: boolean;
   attributes?: Record<string, string | number | null>;
 }
 
 function normalizeLines(lines: PurchaseLineInput[] | undefined): {
   description: string; qty: bigint; unitPrice: bigint; amount: bigint; itemId: string | null; accountId: string | null;
+  isAsset: boolean;
   attributes: Record<string, string | number | null>;
 }[] {
   if (!Array.isArray(lines) || lines.length === 0) throw new LedgerError("lines required", 400);
@@ -159,8 +165,9 @@ function normalizeLines(lines: PurchaseLineInput[] | undefined): {
     const amount = mulAmount(qty, unitPrice);
     const itemId = typeof l.itemId === "string" && l.itemId ? l.itemId : null;
     const accountId = typeof l.accountId === "string" && l.accountId ? l.accountId : null;
+    const isAsset = Boolean(l.isAsset);
     const attributes = l.attributes && typeof l.attributes === "object" && !Array.isArray(l.attributes) ? l.attributes : {};
-    return { description: String(l.description ?? ""), qty, unitPrice, amount, itemId, accountId, attributes };
+    return { description: String(l.description ?? ""), qty, unitPrice, amount, itemId, accountId, isAsset, attributes };
   });
 }
 
@@ -711,6 +718,9 @@ export async function createPurchaseInvoice(
   const fob = fobTerm ? fobTerm.code : String(body.fob ?? "").trim();
   const lines = normalizeLines(body.lines);
   for (const l of lines) l.itemId = await resolveItemId(db, ctx.companyId, l.itemId);
+  for (const l of lines) {
+    if (l.isAsset && !l.accountId) throw new LedgerError("asset line requires accountId", 400);
+  }
   const expenseAccountIds = [...new Set(lines.map((l) => l.accountId).filter((x): x is string => !!x))];
   for (const accountId of expenseAccountIds) {
     const acc = await db.query<{ id: string; type: string }>(
@@ -718,7 +728,10 @@ export async function createPurchaseInvoice(
       [accountId, ctx.companyId],
     );
     if (!acc.rows[0]) throw new LedgerError("accountId not found", 404);
-    if (acc.rows[0].type !== "EXPENSE") throw new LedgerError("accountId must be an EXPENSE account", 400);
+    const isAssetLine = lines.some((l) => l.accountId === accountId && l.isAsset);
+    if (isAssetLine) {
+      if (acc.rows[0].type !== "ASSET") throw new LedgerError("Asset line accountId must be an ASSET account", 400);
+    } else if (acc.rows[0].type !== "EXPENSE") throw new LedgerError("accountId must be an EXPENSE account", 400);
   }
   const kind =
     expenseAccountIds.length === 0 ? "INVENTORY" : lines.every((l) => l.accountId) ? "EXPENSE" : "MIXED";
@@ -763,9 +776,10 @@ export async function createPurchaseInvoice(
 
   let debitAccount = inventoryAccount;
   let receivedValue = 0n;
+  let poSupplier: { contactId: string | null; supplierName: string } | null = null;
   if (body.poId) {
     const po = await getPoRow(db, ctx.companyId, body.poId);
-    void po;
+    poSupplier = { contactId: po.contact_id, supplierName: po.supplier_name };
     receivedValue = await receivedValueForPo(db, ctx.companyId, body.poId);
     if (receivedValue <= 0n) {
       throw new LedgerError("No goods received for this purchase order", 400);
@@ -786,13 +800,28 @@ export async function createPurchaseInvoice(
 
   const goodsTotal = lines.filter((l) => !l.accountId).reduce((acc, l) => acc + l.amount, 0n);
   const expenseByAccount = new Map<string, bigint>();
+  let assetTotal = 0n;
   for (const l of lines) {
     if (!l.accountId) continue;
+    if (l.isAsset) {
+      assetTotal += l.amount;
+      continue;
+    }
     expenseByAccount.set(l.accountId, (expenseByAccount.get(l.accountId) ?? 0n) + l.amount);
   }
+  const assetInterimAccount = assetTotal > 0n
+    ? await accountIdByCode(db, ctx.companyId, purchasePref.assetInterimAccount)
+    : "";
   const journalLines: { accountId: string; debit?: string; credit?: string }[] = [];
   const priceDifference = body.poId && goodsTotal > 0n ? goodsTotal - receivedValue : 0n;
-  const differenceAccountUsed = updateReceivedValue ? inventoryAccount : differenceAccount;
+  // F135: beda pemasok PO vs faktur → selisih biaya ke akun selisih biaya pemasok lain
+  const sameSupplier = !poSupplier || (poSupplier.contactId && contactId
+    ? poSupplier.contactId === contactId
+    : poSupplier.supplierName.trim().toLowerCase() === supplierName.trim().toLowerCase());
+  let differenceAccountUsed = updateReceivedValue ? inventoryAccount : differenceAccount;
+  if (body.poId && !sameSupplier) {
+    differenceAccountUsed = await accountIdByCode(db, ctx.companyId, purchasePref.otherSupplierDifferenceAccount);
+  }
   let splitDifference =
     !!body.poId &&
     priceDifference !== 0n &&
@@ -843,6 +872,8 @@ export async function createPurchaseInvoice(
   for (const [accountId, amount] of expenseByAccount) {
     journalLines.push({ accountId, debit: fmt(amount) });
   }
+  // F135: baris aset tetap dibeli lewat faktur pembelian didebit ke akun perantara pembelian aset
+  if (assetTotal > 0n) journalLines.push({ accountId: assetInterimAccount, debit: fmt(assetTotal) });
   if (extraTotal > 0n) {
     // landed cost: biaya tambahan dikapitalisasi ke persediaan (masuk HPP saat barang terjual)
     if (debitAccount === inventoryAccount && goodsTotal > 0n && journalLines[0].accountId === inventoryAccount) {
@@ -908,9 +939,9 @@ export async function createPurchaseInvoice(
     const lineId = randomUUID();
     await db.query(
       `INSERT INTO purchase_invoice_lines
-         (id, company_id, invoice_id, description, qty, unit_price, amount, item_id, account_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      [lineId, ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount), l.itemId, l.accountId],
+         (id, company_id, invoice_id, description, qty, unit_price, amount, item_id, account_id, is_asset)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [lineId, ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount), l.itemId, l.accountId, l.isAsset],
     );
     await saveLineAttributes(db, ctx, "PURCHASE_INVOICE", id, lineId, l.attributes);
     if (updateReceivedValue && l.itemId) {
@@ -998,7 +1029,7 @@ export async function listPurchaseInvoices(db: Queryable, companyId: string) {
 export async function getPurchaseInvoice(db: Queryable, companyId: string, id: string) {
   const inv = await getInvoiceRow(db, companyId, id);
   const lines = await db.query(
-    `SELECT l.id, l.description, l.qty, l.unit_price, l.amount, l.account_id,
+    `SELECT l.id, l.description, l.qty, l.unit_price, l.amount, l.account_id, l.is_asset,
             a.code AS account_code, a.name AS account_name
        FROM purchase_invoice_lines l
        LEFT JOIN accounts a ON a.id = l.account_id

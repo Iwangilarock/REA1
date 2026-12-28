@@ -72,6 +72,8 @@ export const MODULE_SPECS: Record<string, ModuleSpec> = {
       accruedPurchaseAccount: { label: "Akun Hutang Barang Diterima", kind: "account", default: "2150" },
       paymentClearingAccount: { label: "Akun Kas Penampungan Pembayaran Sementara", kind: "account", default: "1100" },
       purchaseDownPaymentAccount: { label: "Akun Uang Muka Pembelian", kind: "account", default: "1250" },
+      purchaseAssetInterimAccount: { label: "Akun Perantara Pembelian Aset", kind: "account", default: "1255" },
+      purchaseOtherSupplierDifferenceAccount: { label: "Akun Selisih Biaya Pemasok Lain", kind: "account", default: "5100" },
     },
   },
   inventory: {
