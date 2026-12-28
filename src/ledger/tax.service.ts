@@ -153,6 +153,25 @@ export function taxFromRate(base: bigint, rate: bigint): bigint {
   return (base * rate + 500000n) / 1000000n;
 }
 
+// Pajak terkonfigurasi: bila preferensi `tax.dppFactor` = "11/12" dan tarif 12%,
+// DPP Nilai Lain = 11/12 × dasar, PPN = 12% × DPP (efektif 11% dari dasar).
+export async function taxFromRateConfigured(
+  db: Queryable,
+  companyId: string,
+  base: bigint,
+  rate: bigint,
+): Promise<bigint> {
+  if (base <= 0n || rate <= 0n) return 0n;
+  if (rate === dec("12")) {
+    const factor = String(await getModulePreferenceValue(db, companyId, "tax", "dppFactor"));
+    if (factor === "11/12") {
+      const dpp = (base * 11n + 6n) / 12n;
+      return taxFromRate(dpp, rate);
+    }
+  }
+  return taxFromRate(base, rate);
+}
+
 // Pajak default faktur dari pajak default item: hanya dipakai bila SEMUA baris
 // barang punya pajak default yang sama. Campuran item berpajak berbeda atau item
 // berpajak dengan baris tanpa item → 400 minta taxId eksplisit.

@@ -18,7 +18,7 @@ import { itemCategoryAccounts, resolveContact } from "./master-data.service.js";
 import { normalizeFob, resolveDeliveryTerm, resolveFobTerm, resolveShippingMethod } from "./shipping.service.js";
 import { resolveSalesperson } from "./sales-advanced.service.js";
 import { assertModuleEnabled, getModulePreferenceValues } from "./module-preferences.service.js";
-import { defaultItemTaxId, getTaxRate, resolveTaxAccount, taxFromRate } from "./tax.service.js";
+import { defaultItemTaxId, getTaxRate, resolveTaxAccount, taxFromRateConfigured } from "./tax.service.js";
 import { applyPriceAdjustments } from "./price-adjustment.service.js";
 import { attachLineAttributes, mergeItemAttributes, saveLineAttributes } from "./custom-attribute.service.js";
 import { isValidEmail, MailerError, sendMail } from "../mailer.js";
@@ -935,7 +935,7 @@ export async function createSalesInvoice(
     tax = dec(body.taxAmount as string | number);
     if (tax < 0n) throw new LedgerError("taxAmount cannot be negative", 400);
   } else if (taxId) {
-    tax = taxFromRate(grossTotal, await getTaxRate(db, ctx.companyId, taxId));
+    tax = await taxFromRateConfigured(db, ctx.companyId, grossTotal, await getTaxRate(db, ctx.companyId, taxId));
   }
   if (total + tax <= 0n) throw new LedgerError("Invoice total must be greater than 0", 400);
 

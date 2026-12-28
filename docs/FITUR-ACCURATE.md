@@ -1019,3 +1019,8 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - Format `summary`: referensi ditempel di kolom `KETERANGAN` setelah deskripsi (`deskripsi | referensi`); format `legacy`/`ctas`: kolom `REFERENSI` pada baris `FK`; XML: elemen `<Referensi>` (hanya muncul bila ada referensi).
   - Test `test/f156-efaktur-references.test.ts`: default tanpa referensi; kedua preferensi aktif → summary `Penjualan barang | <no faktur pajak> / <no pesanan>`, baris `FK` legacy/ctas berakhir dengan referensi, XML `<Referensi>`; hanya pesanan; hanya faktur pajak.
   - Docs: `docs/source/riset-pengaturan.md` status F156 (Preferensi Pajak & Pajak).
+- **F157**: Preferensi DPP Nilai Lain 11/12 diterapkan pada perhitungan pajak faktur:
+  - `src/ledger/tax.service.ts`: helper `taxFromRateConfigured(db, companyId, base, rate)` — bila preferensi `tax.dppFactor = "11/12"` dan tarif 12%, DPP = 11/12 × dasar (`(base*11+6)/12`), PPN = 12% × DPP (efektif 11% dari dasar); tarif lain dan faktor `1` tetap memakai `taxFromRate`.
+  - `src/ledger/sales.service.ts` & `src/ledger/purchasing.service.ts`: perhitungan `taxAmount` otomatis (saat `taxAmount` kosong dan `taxId`/pajak default barang dipakai) memakai `taxFromRateConfigured`.
+  - Test `test/f157-dpp-factor-invoice.test.ts`: default 12% → 120.000; setelah `PUT /module-preferences/tax {dppFactor:"11/12"}` → 110.000 (penjualan & pembelian); tarif 11% tidak terpengaruh.
+  - Docs: `docs/source/riset-pengaturan.md` status F157.
