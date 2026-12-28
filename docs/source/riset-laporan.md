@@ -115,7 +115,7 @@ Status di `accurate-replica` dinilai dari endpoint runtime (`docs/audit/runtime-
 | Penjualan | Porsi Penjualan per Pelanggan/Barang; Grafik Penjualan Bulanan; Grafik Penjualan | Kontribusi persen dan tren grafik | BELUM |
 | Penjualan | Penawaran dan Pesanan Belum Proses (per Pelanggan, per Barang); Histori Proses Penjualan | Dokumen pipeline yang belum jadi faktur; rantai dokumen | BELUM |
 | Penjualan | Daftar dan Rincian Penawaran Penjualan | Daftar quotation beserta item | ADA (F77) — `quotations` 7 route (`POST`, `GET`, `GET :id`, `PATCH`, `accept`, `void`, `convert`) |
-| Penjualan | Daftar dan Rincian Pesanan Penjualan | Sales order dan itemnya | SEBAGIAN — dokumen SO ada, laporan khusus belum |
+| Penjualan | Daftar dan Rincian Pesanan Penjualan | Sales order dan itemnya | ADA (F132) |
 | Penjualan | Daftar/Rincian Pengiriman Pesanan; Status Pengiriman Pesanan | Surat jalan, item, dan hubungan DO ke faktur | SEBAGIAN — DO ada, laporan status belum |
 | Penjualan | Daftar dan Rincian Faktur Penjualan | Faktur dan item harga jual | ADA (F128) — `reports/sales-invoices` (daftar per faktur + diskon/voucher/pajak/PPh 23) & `reports/sales-invoices-detail` (rincian per baris + item), filter `from`/`to`, CSV via `reports/export?report=sales-invoices[-detail]` |
 | Penjualan | Daftar/Rincian Retur Penjualan; Retur Penjualan per Barang | Fitur retur belum ada | ADA (F77) — retur penjualan ada (F5/F39) + `reports/returns-by-item` |

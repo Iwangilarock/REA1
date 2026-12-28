@@ -3143,3 +3143,144 @@ export async function paymentOrdersDetail(db: Queryable, companyId: string, from
     totals: { orders: orderIds.size, lines: rows.length, amount: fmt(tAmount) },
   };
 }
+
+// -------------------------------------------- F132 Daftar & Rincian Pesanan Penjualan
+export async function salesOrdersReport(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["so.company_id = $1"];
+  if (from) { params.push(from); cond.push(`so.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`so.date <= $${params.length}`); }
+  const r = await db.query<{
+    id: string; number: string; date: string | Date; customer_name: string; status: string;
+    salesperson_name: string | null; delivery_term_name: string | null; fob: string; memo: string;
+    discount_amount: string; total: string; line_count: string; lines_total: string; delivered_total: string;
+  }>(
+    `SELECT so.id, so.number, so.date, so.customer_name, so.status,
+            sp.name AS salesperson_name, dt.name AS delivery_term_name, so.fob, so.memo,
+            so.discount_amount, so.total,
+            (SELECT COUNT(*) FROM sales_order_lines sol WHERE sol.so_id = so.id AND sol.company_id = so.company_id) AS line_count,
+            (SELECT COALESCE(SUM(sol.amount),0) FROM sales_order_lines sol WHERE sol.so_id = so.id AND sol.company_id = so.company_id) AS lines_total,
+            (SELECT COALESCE(SUM(d.total),0) FROM deliveries d WHERE d.so_id = so.id AND d.company_id = so.company_id AND d.status = 'POSTED') AS delivered_total
+       FROM sales_orders so
+       LEFT JOIN salespersons sp ON sp.id = so.salesperson_id AND sp.company_id = so.company_id
+       LEFT JOIN delivery_terms dt ON dt.id = so.delivery_term_id AND dt.company_id = so.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY so.date, so.number`,
+    params,
+  );
+  let tDiscount = 0n, tSubtotal = 0n, tTotal = 0n, tDelivered = 0n, tLines = 0;
+  const rows = r.rows.map((x) => {
+    const discount = dec(x.discount_amount);
+    const subtotal = dec(x.lines_total);
+    const total = dec(x.total);
+    const delivered = dec(x.delivered_total);
+    tDiscount += discount; tSubtotal += subtotal; tTotal += total; tDelivered += delivered;
+    tLines += Number(x.line_count);
+    const d = docDate(x.date);
+    return {
+      id: x.id,
+      number: x.number,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      customer: x.customer_name,
+      status: x.status,
+      salesperson: x.salesperson_name ?? "",
+      deliveryTerm: x.delivery_term_name ?? "",
+      fob: x.fob ?? "",
+      lineCount: Number(x.line_count),
+      discount: fmt(discount),
+      subtotal: fmt(subtotal),
+      total: fmt(total),
+      deliveredTotal: fmt(delivered),
+      memo: x.memo,
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    dateFormat,
+    rows,
+    totals: {
+      orders: rows.length,
+      lines: tLines,
+      discount: fmt(tDiscount),
+      subtotal: fmt(tSubtotal),
+      total: fmt(tTotal),
+      deliveredTotal: fmt(tDelivered),
+    },
+  };
+}
+
+export async function salesOrdersDetail(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["so.company_id = $1"];
+  if (from) { params.push(from); cond.push(`so.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`so.date <= $${params.length}`); }
+  const r = await db.query<{
+    order_id: string; order_number: string; date: string | Date; customer_name: string; status: string;
+    line_id: string; item_id: string | null; item_code: string | null; item_name: string | null;
+    description: string; qty: string; unit_price: string; discount: string; amount: string; delivered_qty: string;
+  }>(
+    `SELECT so.id AS order_id, so.number AS order_number, so.date, so.customer_name, so.status,
+            sol.id AS line_id, sol.item_id, i.code AS item_code, i.name AS item_name,
+            sol.description, sol.qty, sol.unit_price, sol.discount, sol.amount,
+            (SELECT COALESCE(SUM(dl.qty),0) FROM delivery_lines dl
+               JOIN deliveries d ON d.id = dl.delivery_id AND d.company_id = dl.company_id
+              WHERE dl.so_line_id = sol.id AND dl.company_id = so.company_id AND d.status = 'POSTED') AS delivered_qty
+       FROM sales_orders so
+       JOIN sales_order_lines sol ON sol.so_id = so.id AND sol.company_id = so.company_id
+       LEFT JOIN items i ON i.id = sol.item_id AND i.company_id = so.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY so.date, so.number, sol.id`,
+    params,
+  );
+  let tQty = 0n, tDelivered = 0n, tDiscount = 0n, tAmount = 0n;
+  const orderIds = new Set<string>();
+  const rows = r.rows.map((x) => {
+    const qty = dec(x.qty);
+    const deliveredQty = dec(x.delivered_qty);
+    const discount = dec(x.discount);
+    const amount = dec(x.amount);
+    tQty += qty; tDelivered += deliveredQty; tDiscount += discount; tAmount += amount;
+    orderIds.add(x.order_id);
+    const d = docDate(x.date);
+    return {
+      orderId: x.order_id,
+      orderNumber: x.order_number,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      customer: x.customer_name,
+      status: x.status,
+      lineId: x.line_id,
+      itemId: x.item_id,
+      itemCode: x.item_code ?? "",
+      itemName: x.item_name ?? x.description,
+      description: x.description,
+      qty: fmt(qty),
+      deliveredQty: fmt(deliveredQty),
+      unitPrice: fmt(dec(x.unit_price)),
+      discount: fmt(discount),
+      amount: fmt(amount),
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    dateFormat,
+    rows,
+    totals: {
+      orders: orderIds.size,
+      lines: rows.length,
+      qty: fmt(tQty),
+      deliveredQty: fmt(tDelivered),
+      discount: fmt(tDiscount),
+      amount: fmt(tAmount),
+    },
+  };
+}

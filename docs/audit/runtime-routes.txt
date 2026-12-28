@@ -717,3 +717,6 @@ GET /api/v1/reports/purchases-by-expense
 
 GET /api/v1/reports/payment-orders
 GET /api/v1/reports/payment-orders-detail
+
+GET /api/v1/reports/sales-orders
+GET /api/v1/reports/sales-orders-detail

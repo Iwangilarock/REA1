@@ -37,6 +37,8 @@ import {
   purchaseInvoicesDetail,
   paymentOrdersReport,
   paymentOrdersDetail,
+  salesOrdersReport,
+  salesOrdersDetail,
   balanceSheetMulti,
   chartReport,
   incomeStatementMulti,
@@ -597,6 +599,26 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return paymentOrdersDetail(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/sales-orders")
+  async salesOrders(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return salesOrdersReport(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/sales-orders-detail")
+  async salesOrdersDetail(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return salesOrdersDetail(db, ctx.companyId, from, to);
   }
 
   @Get("reports/project-profit-loss")
