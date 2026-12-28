@@ -4,7 +4,7 @@
 import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal } from "../ledger.js";
-import { createPurchasePayment, createPurchaseOrder } from "./purchasing.service.js";
+import { createPurchasePayment, createPurchaseOrder, payableAccountId, paymentClearingAccountId } from "./purchasing.service.js";
 import { stockMinimumReport } from "./inventory.service.js";
 
 const SCALE = 10000n;
@@ -167,6 +167,7 @@ async function mapPaymentOrder(db: Queryable, companyId: string, r: PaymentOrder
     bankAccountId: r.bank_account_id ?? null,
     memo: r.memo,
     status: r.status,
+    journalId: r.journal_id ?? null,
     lines: lines.rows.map((l) => ({
       id: l.id,
       purchaseInvoiceId: l.purchase_invoice_id,
@@ -257,15 +258,36 @@ export async function approvePaymentOrder(
   ctx: { companyId: string; userId: string },
   id: string,
 ) {
-  const r = await db.query<{ status: string }>(
-    `SELECT status FROM payment_orders WHERE id = $1 AND company_id = $2`,
+  const r = await db.query<{ number: string; date: string | Date; status: string }>(
+    `SELECT number, date, status FROM payment_orders WHERE id = $1 AND company_id = $2`,
     [id, ctx.companyId],
   );
   if (!r.rows.length) throw new LedgerError("Payment order not found", 404);
   if (r.rows[0].status !== "OPEN") throw new LedgerError(`Payment order is ${r.rows[0].status}`, 400);
-  await db.query(
-    `UPDATE payment_orders SET status = 'APPROVED' WHERE id = $1 AND company_id = $2`,
+  const lines = await db.query<{ amount: string }>(
+    `SELECT amount FROM payment_order_lines WHERE payment_order_id = $1 AND company_id = $2`,
     [id, ctx.companyId],
+  );
+  const total = lines.rows.reduce((acc, l) => acc + dec(l.amount), 0n);
+  const apAccount = await payableAccountId(db, ctx.companyId);
+  const clearingAccount = await paymentClearingAccountId(db, ctx.companyId);
+  const date = r.rows[0].date instanceof Date
+    ? r.rows[0].date.toISOString().slice(0, 10)
+    : String(r.rows[0].date).slice(0, 10);
+  const journal = await postJournal(db, {
+    companyId: ctx.companyId,
+    date,
+    memo: `Perintah pembayaran ${r.rows[0].number}`,
+    source: "PYO",
+    userId: ctx.userId,
+    lines: [
+      { accountId: apAccount, debit: fmt(total) },
+      { accountId: clearingAccount, credit: fmt(total) },
+    ],
+  });
+  await db.query(
+    `UPDATE payment_orders SET status = 'APPROVED', journal_id = $3 WHERE id = $1 AND company_id = $2`,
+    [id, ctx.companyId, journal.id],
   );
   await audit(db, {
     companyId: ctx.companyId,
@@ -273,6 +295,7 @@ export async function approvePaymentOrder(
     action: "payment_order.approve",
     entity: "payment_order",
     entityId: id,
+    detail: { number: r.rows[0].number, journal: journal.number, total: fmt(total) },
   });
   return getPaymentOrder(db, ctx.companyId, id);
 }
@@ -282,13 +305,34 @@ export async function voidPaymentOrder(
   ctx: { companyId: string; userId: string },
   id: string,
 ) {
-  const r = await db.query<{ status: string }>(
-    `SELECT status FROM payment_orders WHERE id = $1 AND company_id = $2`,
+  const r = await db.query<{ status: string; number: string; journal_id: string | null; date: string | Date }>(
+    `SELECT status, number, journal_id, date FROM payment_orders WHERE id = $1 AND company_id = $2`,
     [id, ctx.companyId],
   );
   if (!r.rows.length) throw new LedgerError("Payment order not found", 404);
   if (r.rows[0].status !== "OPEN" && r.rows[0].status !== "APPROVED") {
     throw new LedgerError(`Payment order is ${r.rows[0].status}`, 400);
+  }
+  let reversalNumber: string | null = null;
+  if (r.rows[0].journal_id) {
+    // Mirror lines instead of reverseJournal(): that helper marks the original journal VOID,
+    // dropping it from reports while leaving the reversal posted (reports filter status = 'POSTED').
+    const lines = await db.query<{ account_id: string; debit: string; credit: string }>(
+      `SELECT account_id, debit, credit FROM journal_lines WHERE journal_id = $1`,
+      [r.rows[0].journal_id],
+    );
+    const date = r.rows[0].date instanceof Date
+      ? r.rows[0].date.toISOString().slice(0, 10)
+      : String(r.rows[0].date).slice(0, 10);
+    const rev = await postJournal(db, {
+      companyId: ctx.companyId,
+      date,
+      memo: `Reversal of payment order ${r.rows[0].number}`,
+      source: "JV",
+      userId: ctx.userId,
+      lines: lines.rows.map((l) => ({ accountId: l.account_id, debit: l.credit, credit: l.debit })),
+    });
+    reversalNumber = rev.number;
   }
   await db.query(
     `UPDATE payment_orders SET status = 'VOID' WHERE id = $1 AND company_id = $2`,
@@ -300,6 +344,7 @@ export async function voidPaymentOrder(
     action: "payment_order.void",
     entity: "payment_order",
     entityId: id,
+    detail: { number: r.rows[0].number, reversal: reversalNumber },
   });
   return getPaymentOrder(db, ctx.companyId, id);
 }
@@ -370,6 +415,7 @@ export async function createSupplierTransfer(
     if (po.rows[0].status !== "APPROVED") {
       throw new LedgerError(`Payment order must be APPROVED (current: ${po.rows[0].status})`, 400);
     }
+    const clearingAccount = await paymentClearingAccountId(db, ctx.companyId);
     const lines = await db.query<{ purchase_invoice_id: string; amount: string }>(
       `SELECT purchase_invoice_id, amount FROM payment_order_lines
         WHERE payment_order_id = $1 AND company_id = $2 ORDER BY id`,
@@ -388,6 +434,7 @@ export async function createSupplierTransfer(
         date,
         amount: fmt(amount),
         memo: body?.memo ?? `Transfer pemasok ${po.rows[0].number}`,
+        debitAccountId: clearingAccount,
       });
       const trId = randomUUID();
       const number = await nextNumber(db, ctx.companyId, "SPT", "supplier_transfers", undefined, ctx.userId);

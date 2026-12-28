@@ -66,6 +66,7 @@ export const MODULE_SPECS: Record<string, ModuleSpec> = {
       purchaseDifferenceDateMode: { label: "Tanggal Jurnal Selisih Biaya Pembelian", kind: "enum", default: "INVOICE", options: ["INVOICE", "RECEIPT"] },
       purchaseRoundingAccount: { label: "Akun Pembulatan Pembelian", kind: "account", default: "6900" },
       accruedPurchaseAccount: { label: "Akun Hutang Barang Diterima", kind: "account", default: "2150" },
+      paymentClearingAccount: { label: "Akun Kas Penampungan Pembayaran Sementara", kind: "account", default: "1100" },
     },
   },
   inventory: {

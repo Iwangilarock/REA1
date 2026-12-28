@@ -56,9 +56,14 @@ async function purchasePrefs(
   };
 }
 
-async function payableAccountId(db: Queryable, companyId: string): Promise<string> {
+export async function payableAccountId(db: Queryable, companyId: string): Promise<string> {
   const p = await getModulePreferenceValues(db, companyId, "accounting");
   return accountIdByCode(db, companyId, String(p.payableAccount || "2100"));
+}
+
+export async function paymentClearingAccountId(db: Queryable, companyId: string): Promise<string> {
+  const p = await getModulePreferenceValues(db, companyId, "purchase");
+  return accountIdByCode(db, companyId, String(p.paymentClearingAccount || "1100"));
 }
 
 async function earliestReceiptDate(
@@ -100,6 +105,15 @@ async function accountIdByCode(db: Queryable, companyId: string, code: string): 
     [companyId, code],
   );
   if (!r.rows.length) throw new LedgerError(`Account code not found: ${code}`, 404);
+  return r.rows[0].id;
+}
+
+async function accountIdById(db: Queryable, companyId: string, id: string): Promise<string> {
+  const r = await db.query<{ id: string }>(
+    `SELECT id FROM accounts WHERE company_id = $1 AND id = $2`,
+    [companyId, id],
+  );
+  if (!r.rows.length) throw new LedgerError("Account not found", 404);
   return r.rows[0].id;
 }
 
@@ -1020,7 +1034,7 @@ export async function voidPurchaseInvoice(
 export async function createPurchasePayment(
   db: Queryable,
   ctx: { companyId: string; userId: string },
-  body: { invoiceId: string; bankAccountId: string; date: string; amount: string | number; memo?: string },
+  body: { invoiceId: string; bankAccountId: string; date: string; amount: string | number; memo?: string; debitAccountId?: string },
 ) {
   await assertModuleEnabled(db, ctx.companyId, "purchase");
 
@@ -1043,7 +1057,9 @@ export async function createPurchasePayment(
   const bankRow = bank.rows[0];
   if (!bankRow) throw new LedgerError("Bank account not found", 404);
 
-  const apAccount = await payableAccountId(db, ctx.companyId);
+  const apAccount = body.debitAccountId
+    ? await accountIdById(db, ctx.companyId, body.debitAccountId)
+    : await payableAccountId(db, ctx.companyId);
   const number = await nextNumber(db, ctx.companyId, "PPY", "purchase_payments", undefined, ctx.userId);
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
