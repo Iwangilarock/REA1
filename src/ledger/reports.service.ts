@@ -530,6 +530,84 @@ export async function assetsByLocation(db: Queryable, companyId: string) {
   };
 }
 
+export async function fixedAssetDetailReport(db: Queryable, companyId: string, asOf?: string) {
+  if (asOf !== undefined && asOf !== "" && !isValidDate(asOf)) throw new LedgerError("Invalid asOf", 400);
+  const asOfDate = asOf && asOf !== "" ? asOf : null;
+  const r = await db.query<{
+    id: string; number: string; name: string; location: string; acquisition_date: string | Date;
+    cost: string; salvage_value: string; useful_life_months: number; method: string;
+    months_depreciated: number; status: string; category_name: string | null;
+    adjustment_total: string; accumulated: string; journal_number: string | null;
+  }>(
+    `SELECT fa.id, fa.number, fa.name, fa.location, fa.acquisition_date, fa.cost, fa.salvage_value,
+            fa.useful_life_months, fa.method, fa.months_depreciated, fa.status,
+            c.name AS category_name,
+            COALESCE((SELECT SUM(adj.amount) FROM fixed_asset_adjustments adj
+                       WHERE adj.asset_id = fa.id AND adj.company_id = fa.company_id), 0) AS adjustment_total,
+            COALESCE((SELECT SUM(l.amount) FROM depreciation_run_lines l
+                        JOIN depreciation_runs dr ON dr.id = l.run_id
+                       WHERE l.asset_id = fa.id AND l.company_id = fa.company_id
+                         AND dr.status = 'POSTED'
+                         AND ($2::date IS NULL OR dr.date <= $2::date)), 0) AS accumulated,
+            j.number AS journal_number
+       FROM fixed_assets fa
+       LEFT JOIN asset_categories c ON c.id = fa.category_id
+       LEFT JOIN journals j ON j.id = fa.journal_id
+      WHERE fa.company_id = $1 AND fa.status <> 'VOID'
+        AND ($2::date IS NULL OR fa.acquisition_date <= $2::date)
+      ORDER BY fa.acquisition_date, fa.number`,
+    [companyId, asOfDate],
+  );
+  let tInitial = 0n, tAdjust = 0n, tTotal = 0n, tAccum = 0n;
+  const rows = r.rows.map((row) => {
+    const totalCost = dec(row.cost);
+    const adjustment = dec(row.adjustment_total);
+    const initial = totalCost - adjustment;
+    const accum = dec(row.accumulated);
+    tInitial += initial;
+    tAdjust += adjustment;
+    tTotal += totalCost;
+    tAccum += accum;
+    return {
+      id: row.id,
+      number: row.number,
+      name: row.name,
+      categoryName: row.category_name ?? "",
+      location: row.location ?? "",
+      acquisitionDate: row.acquisition_date instanceof Date
+        ? row.acquisition_date.toISOString().slice(0, 10)
+        : String(row.acquisition_date).slice(0, 10),
+      method: row.method,
+      usefulLifeMonths: row.useful_life_months,
+      monthsDepreciated: row.months_depreciated,
+      journalNumber: row.journal_number ?? null,
+      initialCost: fmt(initial),
+      adjustmentTotal: fmt(adjustment),
+      totalCost: fmt(totalCost),
+      salvageValue: fmt(dec(row.salvage_value)),
+      accumulatedDepreciation: fmt(accum),
+      bookValue: fmt(totalCost - accum),
+      status: row.status,
+      components: [
+        { label: "Harga Perolehan", amount: fmt(initial) },
+        { label: "Penyesuaian Biaya", amount: fmt(adjustment) },
+      ],
+    };
+  });
+  return {
+    asOf: asOfDate,
+    rows,
+    totals: {
+      assets: rows.length,
+      initialCost: fmt(tInitial),
+      adjustmentTotal: fmt(tAdjust),
+      totalCost: fmt(tTotal),
+      accumulatedDepreciation: fmt(tAccum),
+      bookValue: fmt(tTotal - tAccum),
+    },
+  };
+}
+
 // ponytail: mirror cashFlow classification; keep in sync if rules change
 async function loadCashContext(db: Queryable, companyId: string, from: string, to: string) {
   const cash = await db.query<{ account_id: string }>(

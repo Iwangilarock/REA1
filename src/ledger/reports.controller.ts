@@ -8,6 +8,7 @@ import {
   agingPayable,
   agingReceivable,
   assetsByLocation,
+  fixedAssetDetailReport,
   cashFlow,
   cashFlowDetail,
   cashFlowIndirect,
@@ -262,6 +263,12 @@ export class ReportsController {
   async assetsByLocation(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
     return assetsByLocation(db, ctx.companyId);
+  }
+
+  @Get("reports/fixed-asset-detail")
+  async fixedAssetDetail(@Req() req: Request, @Query("asOf") asOf?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return fixedAssetDetailReport(db, ctx.companyId, asOf);
   }
 
   @Get("report-formats")

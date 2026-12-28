@@ -163,7 +163,7 @@ Status di `accurate-replica` dinilai dari endpoint runtime (`docs/audit/runtime-
 |---|---|---|---|
 | Aset Tetap | Daftar Aset Tetap | Daftar aset + `reports/assets-by-location` (CSV) | ADA — `reports/assets-by-location`, `reports/fixed-assets-summary` |
 | Aset Tetap | Aset Tetap per Kategori | Subtotal per kategori & penyusutan tahun berjalan | BELUM — kategori aset pajak belum ada |
-| Aset Tetap | Detail Aset Tetap | Komponen biaya pembentuk harga perolehan | BELUM |
+| Aset Tetap | Detail Aset Tetap | Komponen biaya pembentuk harga perolehan | ADA — `GET /api/v1/reports/fixed-asset-detail` (CSV `export?report=fixed-asset-detail`) (F139) |
 | Aset Tetap | Daftar Kategori Aset Tetap Pajak; Perbedaan Penyusutan | BELUM | ADA (F77) — `reports/fiscal-depreciation` (+`.csv`) |
 | Aset Tetap | Histori Aset; Jurnal Aset | Buku besar penyusutan per aset; ayat jurnal penyusutan | SEBAGIAN — jurnal penyusutan masuk buku besar, laporan historis per aset belum |
 | Aset Tetap | Histori Lokasi Aset | `POST /fixed-assets/:id/move` + riwayat mutasi (F14) | ADA — `POST /fixed-assets/:id/move` + riwayat mutasi (F14) |

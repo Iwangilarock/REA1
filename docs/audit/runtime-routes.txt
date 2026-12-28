@@ -731,3 +731,4 @@ POST /api/v1/oauth-clients
 DELETE /api/v1/oauth-clients/:id
 POST /api/v1/oauth/token
 POST /api/v1/oauth/revoke
+GET /api/v1/reports/fixed-asset-detail

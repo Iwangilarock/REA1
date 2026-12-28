@@ -1237,6 +1237,11 @@
           <p id="faLocMsg" class="msg"></p>
           <table><thead><tr><th>Lokasi</th><th class="num">Jumlah</th><th class="num">Harga Perolehan</th><th class="num">Akum. Penyusutan</th><th class="num">Nilai Buku</th></tr></thead><tbody id="faLocBody"></tbody></table>
 
+          <h3 style="font-size:14px;color:var(--mut)">Detail Aset Tetap</h3>
+          <div class="row" style="margin-bottom:8px"><label>Per Tanggal<input id="faDetailAsOf" type="date" /></label><button id="faDetailLoad" class="ghost">Tampilkan Detail</button><button id="faDetailCsv" class="ghost">CSV Detail</button></div>
+          <p id="faDetailMsg" class="msg"></p>
+          <table><thead><tr><th>Nomor</th><th>Nama</th><th>Kategori</th><th>Tanggal</th><th class="num">Harga Perolehan</th><th class="num">Penyesuaian</th><th class="num">Total Biaya</th><th class="num">Akum. Penyusutan</th><th class="num">Nilai Buku</th></tr></thead><tbody id="faDetailBody"></tbody></table>
+
           <h3 style="font-size:14px;color:var(--mut)">Ringkasan Aset (Kategori &amp; Lokasi)</h3>
           <div class="row" style="margin-bottom:8px"><button id="faSumLoad" class="ghost">Tampilkan Ringkasan</button></div>
           <p id="faSumMsg" class="msg"></p>
@@ -5954,6 +5959,16 @@
           setMsg("faLocMsg", `${r.rows.length} lokasi`, "ok");
         } catch (e) { setMsg("faLocMsg", e.message, "err"); }
       };
+      $("faDetailLoad").onclick = async () => {
+        try {
+          const asOf = $("faDetailAsOf").value;
+          const r = await api(`/reports/fixed-asset-detail${asOf ? `?asOf=${encodeURIComponent(asOf)}` : ""}`);
+          $("faDetailBody").innerHTML = r.rows.map((x) => `<tr><td>${x.number}</td><td>${x.name}</td><td>${x.categoryName || "-"}</td><td>${x.acquisitionDate}</td><td class="num">${money(x.initialCost)}</td><td class="num">${money(x.adjustmentTotal)}</td><td class="num">${money(x.totalCost)}</td><td class="num">${money(x.accumulatedDepreciation)}</td><td class="num">${money(x.bookValue)}</td></tr>`).join("")
+            + `<tr style="font-weight:600"><td colspan="4">Total</td><td class="num">${money(r.totals.initialCost)}</td><td class="num">${money(r.totals.adjustmentTotal)}</td><td class="num">${money(r.totals.totalCost)}</td><td class="num">${money(r.totals.accumulatedDepreciation)}</td><td class="num">${money(r.totals.bookValue)}</td></tr>`;
+          setMsg("faDetailMsg", `${r.rows.length} aset`, "ok");
+        } catch (e) { setMsg("faDetailMsg", e.message, "err"); }
+      };
+      $("faDetailCsv").onclick = () => downloadCsv("fixed-asset-detail", { asOf: $("faDetailAsOf").value }, "faDetailMsg");
       $("faSave").onclick = async () => {
         try {
           const body = { name: $("faName").value, acquisitionDate: $("faDate").value, cost: $("faCost").value,

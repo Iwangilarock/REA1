@@ -3,6 +3,7 @@ import { LedgerError } from "../ledger.js";
 import {
   agingReceivable,
   assetsByLocation,
+  fixedAssetDetailReport,
   balanceSheet,
   balanceSheetMulti,
   cashFlow,
@@ -355,6 +356,25 @@ export async function buildReportCsv(
         filename: `assets-by-location.csv`,
         header: ["Lokasi", "Jumlah Aset", "Harga Perolehan", "Akumulasi Penyusutan", "Nilai Buku"],
         rows: r.rows.map((x) => [x.location, x.count, x.cost, x.accumulatedDepreciation, x.bookValue]),
+      };
+    }
+    case "fixed-asset-detail": {
+      const r = await fixedAssetDetailReport(db, companyId, asOf);
+      const rows: Cell[][] = r.rows.map((x) => [
+        x.number, x.name, x.categoryName, x.location, x.acquisitionDate, x.method,
+        String(x.usefulLifeMonths), String(x.monthsDepreciated),
+        x.initialCost, x.adjustmentTotal, x.totalCost, x.salvageValue,
+        x.accumulatedDepreciation, x.bookValue, x.status,
+      ]);
+      rows.push([
+        "", "Jumlah", "", "", "", "", "", "",
+        r.totals.initialCost, r.totals.adjustmentTotal, r.totals.totalCost, "",
+        r.totals.accumulatedDepreciation, r.totals.bookValue, "",
+      ]);
+      return {
+        filename: `fixed-asset-detail${suffix([asOf])}.csv`,
+        header: ["Nomor", "Nama", "Kategori", "Lokasi", "Tanggal Perolehan", "Metode", "Umur (Bulan)", "Bulan Disusutkan", "Harga Perolehan", "Penyesuaian Biaya", "Total Biaya", "Nilai Residu", "Akumulasi Penyusutan", "Nilai Buku", "Status"],
+        rows,
       };
     }
     case "production-cost": {

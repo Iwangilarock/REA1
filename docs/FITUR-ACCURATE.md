@@ -879,3 +879,11 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - UI `public/index.html`: kolom "No. HP (WhatsApp)" di form Undangan Pengguna, tabel menampilkan No. HP + Saluran, pesan menampilkan tautan WA, form Terima Undangan menambah input Email.
   - Test `test/f138-invitation-phone.test.ts` (2 test): undangan HP-only tanpa SMTP → wa.me/62… → terima wajib email → login → status ACCEPTED; undangan dengan email tetap butuh SMTP walau HP diisi.
   - Docs: `docs/source/riset-pengaturan.md` bagian 4 (Pengguna) + tabel ringkasan baris 4 diperbarui.
+
+- **F139**: Detail Aset Tetap — komponen biaya pembentuk harga perolehan:
+  - `src/ledger/reports.service.ts`: `fixedAssetDetailReport(db, companyId, asOf?)` — satu baris per aset non-VOID (opsional `asOf` memfilter tanggal perolehan & akumulasi penyusutan): `initialCost` (harga perolehan awal = biaya − penyesuaian), `adjustmentTotal` (Σ `fixed_asset_adjustments`), `totalCost`, `salvageValue`, `accumulatedDepreciation` (Σ `depreciation_run_lines` dari run POSTED), `bookValue`, `components` (Harga Perolehan / Penyesuaian Biaya), `journalNumber`, `categoryName`, `location`; total agregat di `totals` (`assets`, `initialCost`, `adjustmentTotal`, `totalCost`, `accumulatedDepreciation`, `bookValue`). `asOf` tidak valid → 400 (`Invalid asOf`).
+  - `src/ledger/reports.controller.ts`: `GET /api/v1/reports/fixed-asset-detail?asOf=`.
+  - `src/ledger/report-csv.ts`: kasus `fixed-asset-detail` (15 kolom + baris Jumlah) lewat `GET /api/v1/reports/export?report=fixed-asset-detail`.
+  - UI `public/index.html`: sub-bagian "Detail Aset Tetap" di tab Aset Tetap — input Per Tanggal, tombol Tampilkan Detail / CSV Detail, tabel komponen + total.
+  - Test `test/f139-fixed-asset-detail.test.ts` (1 test): komponen biaya + penyesuaian + akumulasi/penyusutan berjalan, total agregat, filter `asOf`, `asOf` invalid 400, ekspor CSV.
+  - Docs: `docs/source/riset-laporan.md` baris "Detail Aset Tetap" menjadi ADA (F139); `docs/audit/runtime-routes.txt` ditambah 1 route.
