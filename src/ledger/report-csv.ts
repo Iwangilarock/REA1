@@ -12,6 +12,7 @@ import {
   deliveryOrdersReport,
   deliveryOrdersDetailReport,
   deliveryStatusReport,
+  salesBySalespersonReport,
   installmentScheduleReport,
   balanceSheet,
   balanceSheetMulti,
@@ -136,6 +137,7 @@ export async function buildReportCsv(
     processType?: string;
     currency?: string;
     sales?: string;
+    salesperson?: string;
     surveyId?: string;
   },
 ): Promise<Table> {
@@ -1064,6 +1066,30 @@ export async function buildReportCsv(
         filename: `bank-loans${suffix([from, to])}.csv`,
         header: ["Nomor", "Tanggal", "Bank", "No Kontrak", "Pokok", "Bunga", "Total", "Dibayar", "Sisa", "Status", "Memo"],
         rows: r.data.map((x) => [x.number, new Date(x.date).toISOString().slice(0, 10), x.bankName, x.contractNo, x.principal, x.interestAmount, x.totalAmount, x.paidPrincipal, x.paidInterest, x.remaining, x.status, x.memo]),
+      };
+    }
+    case "sales-by-salesperson": {
+      const r = await salesBySalespersonReport(db, companyId, q.from, q.to, q.salesperson);
+      return {
+        filename: `sales-by-salesperson${suffix([from, to])}.csv`,
+        header: ["Penjual", "Jumlah Faktur", "Qty", "Subtotal", "Diskon", "Pajak", "PPh 23", "Total", "Retur", "Pajak Retur", "Neto"],
+        rows: r.bySalesperson.map((x) => [x.salesperson, x.invoices, x.qty, x.subtotal, x.discount, x.tax, x.withholding, x.total, x.returns, x.returnsTax, x.net]),
+      };
+    }
+    case "sales-by-salesperson-detail": {
+      const r = await salesBySalespersonReport(db, companyId, q.from, q.to, q.salesperson);
+      return {
+        filename: `sales-by-salesperson-detail${suffix([from, to])}.csv`,
+        header: ["Penjual", "Nomor", "Tanggal", "Pelanggan", "Status", "Qty", "Subtotal", "Diskon", "Pajak", "PPh 23", "Total", "Memo"],
+        rows: r.rows.map((x) => [x.salesperson, x.number, x.dateDisplay, x.customer, x.status, x.qty, x.subtotal, x.discount, x.tax, x.withholding, x.total, x.memo]),
+      };
+    }
+    case "sales-by-salesperson-items": {
+      const r = await salesBySalespersonReport(db, companyId, q.from, q.to, q.salesperson);
+      return {
+        filename: `sales-by-salesperson-items${suffix([from, to])}.csv`,
+        header: ["Penjual", "Kode Item", "Nama Item", "Qty", "Nilai"],
+        rows: r.byItem.map((x) => [x.salesperson, x.itemCode, x.itemName, x.qty, x.amount]),
       };
     }
     default:

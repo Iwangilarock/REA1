@@ -1566,6 +1566,10 @@
             <button class="ghost" data-adv="sales-invoices-detail">Rincian Faktur Penjualan</button>
             <button class="ghost" data-advcsv="sales-invoices">CSV Faktur Penjualan</button>
             <button class="ghost" data-advcsv="sales-invoices-detail">CSV Rincian Faktur Penjualan</button>
+            <button class="ghost" data-adv="sales-by-salesperson">Penjualan per Penjual</button>
+            <button class="ghost" data-advcsv="sales-by-salesperson">CSV Penjualan per Penjual</button>
+            <button class="ghost" data-advcsv="sales-by-salesperson-detail">CSV Faktur per Penjual</button>
+            <button class="ghost" data-advcsv="sales-by-salesperson-items">CSV Barang per Penjual</button>
             <button class="ghost" data-adv="installment-schedule">Jadwal Pembayaran per Termin</button>
             <button class="ghost" data-advcsv="installment-schedule">CSV Jadwal Pembayaran per Termin</button>
             <button class="ghost" data-adv="pph23-payments">Pembayaran PPh Pembelian</button>
@@ -6623,6 +6627,7 @@
               if (name === "sales-detail-by-item" && $("advItem") && $("advItem").value) q.set("itemId", $("advItem").value);
               if (name === "sales-detail-by-customer" && $("advParty").value.trim()) q.set("customer", $("advParty").value.trim());
               if (name === "sales-checkins" && $("advParty").value.trim()) q.set("sales", $("advParty").value.trim());
+              if (name.startsWith("sales-by-salesperson") && $("advParty").value.trim()) q.set("salesperson", $("advParty").value.trim());
               if ((name === "delivery-orders" || name === "delivery-orders-detail" || name === "delivery-status") && $("advParty").value.trim()) q.set("customer", $("advParty").value.trim());
               if (name === "aging-receivable-chart" || name === "aging-payable-chart") {
                 q.delete("from"); q.delete("to");
@@ -6729,6 +6734,7 @@
           if (name === "sales-detail-by-item" && $("advItem") && $("advItem").value) q.set("itemId", $("advItem").value);
           if (name === "sales-detail-by-customer" && party) { q.delete("party"); q.set("customer", party); }
           if (name === "sales-checkins" && party) { q.delete("party"); q.set("sales", party); }
+          if (name.startsWith("sales-by-salesperson") && party) { q.delete("party"); q.set("salesperson", party); }
           if ((name === "delivery-orders" || name === "delivery-orders-detail" || name === "delivery-status") && party) { q.delete("party"); q.set("customer", party); }
           if (name === "sales-share" && b.dataset.groupby) q.set("groupBy", b.dataset.groupby);
           if (name === "price-adjustments") {

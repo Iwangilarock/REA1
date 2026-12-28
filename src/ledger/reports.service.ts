@@ -5558,3 +5558,177 @@ export async function deliveryStatusReport(
     },
   };
 }
+
+// -------------------------------------------------- F161 Laporan per Tenaga Penjual
+export async function salesBySalespersonReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  salespersonRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const salesperson = salespersonRaw && salespersonRaw.trim() !== "" ? salespersonRaw.trim() : undefined;
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const spFilter = (params: unknown[]) => {
+    if (!salesperson) return "";
+    params.push(salesperson);
+    const p1 = params.length;
+    params.push(`%${salesperson}%`);
+    const p2 = params.length;
+    return ` AND (sp.name ILIKE $${p2} OR si.salesperson_id::text = $${p1})`;
+  };
+
+  const invParams: unknown[] = [companyId];
+  let invCond = "si.company_id = $1 AND si.status <> 'VOID'";
+  if (from) { invParams.push(from); invCond += ` AND si.date >= $${invParams.length}`; }
+  if (to) { invParams.push(to); invCond += ` AND si.date <= $${invParams.length}`; }
+  invCond += spFilter(invParams);
+
+  const inv = await db.query<{
+    id: string; number: string; date: string | Date; customer_name: string; status: string;
+    salesperson_id: string | null; salesperson_name: string | null; total: string;
+    discount_amount: string; tax_amount: string; withholding_amount: string; memo: string; qty: string;
+  }>(
+    `SELECT si.id, si.number, si.date, si.customer_name, si.status,
+            sp.id AS salesperson_id, sp.name AS salesperson_name,
+            si.total, si.discount_amount, si.tax_amount, si.withholding_amount, si.memo,
+            COALESCE((SELECT SUM(sil.qty) FROM sales_invoice_lines sil WHERE sil.invoice_id = si.id),0) AS qty
+       FROM sales_invoices si
+       LEFT JOIN salespersons sp ON sp.id = si.salesperson_id AND sp.company_id = si.company_id
+      WHERE ${invCond}
+      ORDER BY sp.name NULLS LAST, si.date, si.number`,
+    invParams,
+  );
+
+  const retParams: unknown[] = [companyId];
+  let retCond = "sr.company_id = $1 AND sr.status <> 'VOID'";
+  if (from) { retParams.push(from); retCond += ` AND sr.date >= $${retParams.length}`; }
+  if (to) { retParams.push(to); retCond += ` AND sr.date <= $${retParams.length}`; }
+  retCond += spFilter(retParams);
+  const ret = await db.query<{
+    id: string; number: string; date: string | Date; customer_name: string;
+    total: string; tax_amount: string;
+    salesperson_id: string | null; salesperson_name: string | null;
+  }>(
+    `SELECT sr.id, sr.number, sr.date, sr.customer_name, sr.total, sr.tax_amount,
+            sp.id AS salesperson_id, sp.name AS salesperson_name
+       FROM sales_returns sr
+       JOIN sales_invoices si ON si.id = sr.invoice_id AND si.company_id = sr.company_id
+       LEFT JOIN salespersons sp ON sp.id = si.salesperson_id AND sp.company_id = si.company_id
+      WHERE ${retCond}
+      ORDER BY sp.name NULLS LAST, sr.date, sr.number`,
+    retParams,
+  );
+
+  const item = await db.query<{
+    salesperson_id: string | null; salesperson_name: string | null;
+    item_code: string | null; item_name: string | null; description: string;
+    qty: string; amount: string;
+  }>(
+    `SELECT sp.id AS salesperson_id, sp.name AS salesperson_name,
+            i.code AS item_code, i.name AS item_name, sil.description,
+            COALESCE(SUM(sil.qty),0) AS qty, COALESCE(SUM(sil.amount),0) AS amount
+       FROM sales_invoice_lines sil
+       JOIN sales_invoices si ON si.id = sil.invoice_id AND si.company_id = sil.company_id
+       LEFT JOIN items i ON i.id = sil.item_id AND i.company_id = sil.company_id
+       LEFT JOIN salespersons sp ON sp.id = si.salesperson_id AND sp.company_id = si.company_id
+      WHERE ${invCond}
+      GROUP BY sp.id, sp.name, i.code, i.name, sil.description
+      ORDER BY sp.name NULLS LAST, amount DESC`,
+    invParams,
+  );
+
+  const day = (d: string | Date) => (d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10));
+  const spKey = (id: string | null, name: string | null) => id ?? `name:${name ?? ""}`;
+  const spLabel = (name: string | null) => name ?? "Tanpa Penjual";
+
+  type Agg = {
+    salespersonId: string | null; salesperson: string; invoices: number; qty: bigint;
+    subtotal: bigint; discount: bigint; tax: bigint; withholding: bigint; total: bigint;
+    returns: bigint; returnsTax: bigint;
+  };
+  const map = new Map<string, Agg>();
+  const ensure = (id: string | null, name: string | null): Agg => {
+    const key = spKey(id, name);
+    let a = map.get(key);
+    if (!a) {
+      a = { salespersonId: id, salesperson: spLabel(name), invoices: 0, qty: 0n, subtotal: 0n, discount: 0n, tax: 0n, withholding: 0n, total: 0n, returns: 0n, returnsTax: 0n };
+      map.set(key, a);
+    }
+    return a;
+  };
+
+  let tQty = 0n, tSub = 0n, tDisc = 0n, tTax = 0n, tWh = 0n, tTotal = 0n;
+  const rows = inv.rows.map((x) => {
+    const subtotal = dec(x.total), discount = dec(x.discount_amount), tax = dec(x.tax_amount),
+      withholding = dec(x.withholding_amount), qty = dec(x.qty);
+    const grand = subtotal + tax - withholding;
+    tQty += qty; tSub += subtotal; tDisc += discount; tTax += tax; tWh += withholding; tTotal += grand;
+    const a = ensure(x.salesperson_id, x.salesperson_name);
+    a.invoices += 1; a.qty += qty; a.subtotal += subtotal; a.discount += discount;
+    a.tax += tax; a.withholding += withholding; a.total += grand;
+    const d = day(x.date);
+    return {
+      number: x.number, date: d, dateDisplay: formatReportDate(d, dateFormat),
+      customer: x.customer_name, status: x.status, salesperson: spLabel(x.salesperson_name),
+      qty: fmt(qty), subtotal: fmt(subtotal), discount: fmt(discount), tax: fmt(tax),
+      withholding: fmt(withholding), total: fmt(grand), memo: x.memo,
+    };
+  });
+
+  let tRet = 0n, tRetTax = 0n;
+  const returns = ret.rows.map((x) => {
+    const total = dec(x.total), tax = dec(x.tax_amount);
+    tRet += total; tRetTax += tax;
+    const a = ensure(x.salesperson_id, x.salesperson_name);
+    a.returns += total; a.returnsTax += tax;
+    const d = day(x.date);
+    return {
+      number: x.number, date: d, dateDisplay: formatReportDate(d, dateFormat),
+      customer: x.customer_name, salesperson: spLabel(x.salesperson_name),
+      total: fmt(total), tax: fmt(tax),
+    };
+  });
+
+  const byItem = item.rows.map((x) => ({
+    salesperson: spLabel(x.salesperson_name),
+    itemCode: x.item_code ?? "", itemName: x.item_name ?? x.description,
+    qty: fmt(dec(x.qty)), amount: fmt(dec(x.amount)),
+  }));
+
+  const bySalesperson = [...map.values()]
+    .map((a) => ({
+      salespersonId: a.salespersonId, salesperson: a.salesperson, invoices: a.invoices,
+      qty: fmt(a.qty), subtotal: fmt(a.subtotal), discount: fmt(a.discount), tax: fmt(a.tax),
+      withholding: fmt(a.withholding), total: fmt(a.total),
+      returns: fmt(a.returns), returnsTax: fmt(a.returnsTax), net: fmt(a.total - a.returns),
+    }))
+    .sort((a, b) => dec(b.total) > dec(a.total) ? 1 : dec(b.total) < dec(a.total) ? -1 : a.salesperson.localeCompare(b.salesperson));
+
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    salesperson: salesperson ?? null,
+    dateFormat,
+    rows,
+    returns,
+    byItem,
+    bySalesperson,
+    totals: {
+      salespersons: bySalesperson.length,
+      invoices: rows.length,
+      returns: returns.length,
+      qty: fmt(tQty),
+      subtotal: fmt(tSub),
+      discount: fmt(tDisc),
+      tax: fmt(tTax),
+      withholding: fmt(tWh),
+      total: fmt(tTotal),
+      returnsTotal: fmt(tRet),
+      returnsTax: fmt(tRetTax),
+      net: fmt(tTotal - tRet),
+    },
+  };
+}

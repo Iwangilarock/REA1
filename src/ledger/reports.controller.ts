@@ -17,6 +17,7 @@ import {
   deliveryOrdersReport,
   deliveryOrdersDetailReport,
   deliveryStatusReport,
+  salesBySalespersonReport,
   installmentScheduleReport,
   pph23PaymentReport,
   cashFlow,
@@ -473,6 +474,7 @@ export class ReportsController {
     @Query("processType") processType?: string,
     @Query("currency") currency?: string,
     @Query("sales") sales?: string,
+    @Query("salesperson") salesperson?: string,
     @Query("surveyId") surveyId?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
@@ -483,6 +485,7 @@ export class ReportsController {
       processType,
       currency,
       sales,
+      salesperson,
       surveyId,
       asOf,
       from,
@@ -681,6 +684,17 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return salesInvoicesDetail(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/sales-by-salesperson")
+  async salesBySalesperson(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("salesperson") salesperson?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return salesBySalespersonReport(db, ctx.companyId, from, to, salesperson);
   }
 
   @Get("reports/purchase-invoices")
