@@ -574,7 +574,7 @@ Dump `vendor-kat.txt` adalah halaman "Page Not Found", jadi tidak ada uraian fit
 | 1.4 | Preferensi Akun (akun default) | ADA | `MODULE_SPECS` 17 modul: `bank`, `accounting`, `manufacturing`, `projects`, `fixed-assets`, `shipping`, `expense`, `inventory`, dll. | sisa akun hardcoded `accountByCode` di payroll/tax |
 | 1.5 | Preferensi Pajak (NPWP, PKP, DPP 11/12) | SEBAGIAN | `company_settings.npwp`, `tax_enabled`, `tax_rate`, `default_pph21_rate`, `default_pph26_rate`; `module_preferences.tax` | PKP, pengukuhan, KLU, NITKU, alamat pajak, DPP 11/12 belum |
 | 1.6 | Preferensi Persetujuan (toggle) | SEBAGIAN | `module_preferences.approval` (`requireApproval`, `allowOverBudget`, `emailNotification`); `approval_settings` | toggle per jenis transaksi via `entity_types` (lihat baris 3) |
-| 1.7 | Preferensi Lain-lain (format, umur, komisi, email) | SEBAGIAN | `company_settings.date_format`; `module_preferences.general`/`reports`/`email` | umur piutang/persediaan default & dasar komisi belum |
+| 1.7 | Preferensi Lain-lain (format, umur, komisi, email) | SEBAGIAN | `company_settings.date_format`; `module_preferences.general`/`reports`/`email`; F103-F104 menerapkan format angka/tanggal pada UI utama | umur piutang/persediaan default & dasar komisi belum |
 | 1.8 | Atribut Tambahan | BELUM | — | tidak ada tabel custom field (170 tabel skema runtime) |
 | 2 | Akses Grup + batas anggaran operator | ADA | `access_groups`, `group_permissions`, `user_groups`, `user_branches` (`0020_dimensions_groups.sql`); 18 permission `PERMISSIONS` di `src/ledger/access.service.ts`; 6 route `access-groups` | kolom `allow_over_budget` ada; penegakan & batas jam akses perlu dicek |
 | 3 | Approval / Penyetuju transaksi | ADA | `approval_settings`/`approval_requests`; entity types `journal`, `sales_order`, `sales_invoice`, `purchase_order`, `purchase_invoice` (`approval.service.ts:11-18`); 7 route; test `test/approval-template.test.ts` | — |
@@ -605,6 +605,6 @@ Dump `vendor-kat.txt` adalah halaman "Page Not Found", jadi tidak ada uraian fit
 - **ADA**: 23 — Preferensi — umum (`company_settings`), Preferensi Akun (akun default), Akses Grup + batas anggaran operator, Approval / Penyetuju transaksi, Pengguna, Penomoran otomatis/fleksibel, Desain Cetakan, Cabang, Departemen & Proyek, Syarat Pembayaran, Pengiriman, FOB, Karyawan, Gaji/Tunjangan (master), Pencatatan Gaji + PPh 21, Transaksi Berulang (per periode + massal), Proses Akhir Bulan, Pencatatan Beban (akrual), Kategori Pelanggan, Kategori Penjualan, Kategori Barang, Merek Barang, Kategori Pemasok.
 - **SEBAGIAN**: 6 — Tab Fitur (Perusahaan/Penjualan/Pembelian/Persediaan), Preferensi Pembelian (akun selisih, update stok), Preferensi Pajak (NPWP, PKP, DPP 11/12), Preferensi Persetujuan (toggle), Preferensi Lain-lain (format, umur, komisi, email), Pajak — master, tipe, PPh 23.
 - **BELUM**: 1 — Atribut Tambahan.
-- **Status F102:** **ADA** — variabel `tax_dpp_factor` tersedia pada desain cetakan.
+- **Status F104:** **ADA** — format tanggal preferensi diterapkan pada dashboard, agenda, quotation, log aktivitas, dan buku besar.
 
 - **Prioritas tersisa:** editor layout cetakan dan kelengkapan data pajak perusahaan.

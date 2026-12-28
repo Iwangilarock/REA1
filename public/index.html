@@ -2993,7 +2993,7 @@
           ].join("") + (d.cash.accounts || []).map((a) => card("Bank: " + a.name, money(a.balance))).join("");
           $("dashTopCustomers").innerHTML = (d.topCustomers || []).map((c) => `<tr><td>${c.customerName}</td><td class="num">${c.count}</td><td class="num">${money(c.total)}</td></tr>`).join("");
           $("dashLowStock").innerHTML = (d.lowStockItems || []).map((x) => `<tr><td>${x.code}</td><td>${x.name}</td><td class="num">${money(x.stockQty)} ${x.unit}</td><td class="num">${money(x.minQty)}</td><td class="num">${money(x.shortfall)}</td></tr>`).join("");
-          $("dashJournals").innerHTML = (d.recentJournals || []).map((j) => `<tr><td>${j.number}</td><td>${j.date}</td><td>${j.memo || ""}</td><td class="num">${money(j.total)}</td></tr>`).join("");
+          $("dashJournals").innerHTML = (d.recentJournals || []).map((j) => `<tr><td>${j.number}</td><td>${formatDate(j.date)}</td><td>${j.memo || ""}</td><td class="num">${money(j.total)}</td></tr>`).join("");
           setMsg("dashMsg", "Per " + d.asOf, "ok");
           await Promise.all([loadDashWidgets(), loadDashChart(), loadDashEvents(), loadDashBranchProfit()]);
         } catch (e) { setMsg("dashMsg", e.message, "err"); }
@@ -3031,7 +3031,7 @@
           const days = $("dashEvDays").value || "30";
           const r = await api(`/dashboard/upcoming-events?asOf=${encodeURIComponent(asOf)}&days=${encodeURIComponent(days)}`);
           const label = { AR_DUE: "Piutang", AP_DUE: "Utang", ACCRUAL: "Akrual" };
-          $("dashEvBody").innerHTML = (r.events || []).map((e) => `<tr><td>${label[e.type] || e.type}</td><td>${e.dueDate}</td><td class="num">${e.daysLeft}</td><td>${e.number}</td><td>${e.partner || ""}</td><td>${e.description || ""}</td><td class="num">${money(e.total)}</td></tr>`).join("");
+          $("dashEvBody").innerHTML = (r.events || []).map((e) => `<tr><td>${label[e.type] || e.type}</td><td>${formatDate(e.dueDate)}</td><td class="num">${e.daysLeft}</td><td>${e.number}</td><td>${e.partner || ""}</td><td>${e.description || ""}</td><td class="num">${money(e.total)}</td></tr>`).join("");
           setMsg("dashEvMsg", `${r.count} agenda s.d. ${r.to}`, "ok");
         } catch (e) { setMsg("dashEvMsg", e.message, "err"); }
       }
@@ -3051,7 +3051,7 @@
       }
       async function loadQuotes() {
         const r = await api("/quotations");
-        $("qtBody").innerHTML = (r.data || []).map((q) => `<tr><td>${q.number}</td><td>${String(q.date).slice(0,10)}</td><td>${q.customer_name || ""}</td>
+        $("qtBody").innerHTML = (r.data || []).map((q) => `<tr><td>${q.number}</td><td>${formatDate(q.date)}</td><td>${q.customer_name || ""}</td>
           <td class="num">${money(q.total)}</td><td>${q.status}</td><td>
           <button class="ghost qtOpen" data-id="${q.id}">Detail</button>
           ${q.status === "DRAFT" ? `<button class="ghost qtAccept" data-id="${q.id}">Terima</button><button class="ghost qtVoid" data-id="${q.id}">Void</button>` : ""}
@@ -3087,7 +3087,7 @@
         $("bdTransferBody").innerHTML = (tr.data || []).map((t) => `<tr><td>${t.number}</td><td>${t.period}</td><td>${t.fromAccountCode} · ${t.fromAccountName}</td><td>${t.toAccountCode} · ${t.toAccountName}</td><td class="num">${money(t.amount)}</td><td>${t.memo || ""}</td></tr>`).join("");
       }
       function renderAudit(r) {
-        $("alBody").innerHTML = (r.data || []).map((a) => `<tr><td>${String(a.createdAt).slice(0,19).replace("T"," ")}</td><td>${a.userEmail || ""}</td><td>${a.action}</td><td>${a.entity}</td><td>${a.detail ? JSON.stringify(a.detail).slice(0,120) : ""}</td></tr>`).join("");
+        $("alBody").innerHTML = (r.data || []).map((a) => `<tr><td>${formatDate(a.createdAt)} ${String(a.createdAt || "").slice(11,19)}</td><td>${a.userEmail || ""}</td><td>${a.action}</td><td>${a.entity}</td><td>${a.detail ? JSON.stringify(a.detail).slice(0,120) : ""}</td></tr>`).join("");
         setMsg("alMsg", `${r.total ?? (r.data || []).length} entri`, "ok");
       }
       $("dashLoad").onclick = loadDashboard;
@@ -3262,7 +3262,7 @@
         if ($("ledgerTo").value) q.set("to", $("ledgerTo").value);
         try {
           const rep = await api("/reports/ledger?" + q.toString());
-          $("ledgerBody").innerHTML = rep.lines.map((l) => `<tr><td>${l.date}</td><td>${l.number}</td><td>${l.memo}</td><td class="num">${money(l.debit)}</td><td class="num">${money(l.credit)}</td><td class="num">${money(l.balance)}</td></tr>`).join("");
+          $("ledgerBody").innerHTML = rep.lines.map((l) => `<tr><td>${formatDate(l.date)}</td><td>${l.number}</td><td>${l.memo}</td><td class="num">${money(l.debit)}</td><td class="num">${money(l.credit)}</td><td class="num">${money(l.balance)}</td></tr>`).join("");
           $("ledgerFoot").textContent = `${money(rep.openingBalance)} → ${money(rep.closingBalance)}`;
           setMsg("ledgerMsg", rep.account.code + " " + rep.account.name, "ok");
         } catch (e) { setMsg("ledgerMsg", e.message, "err"); }

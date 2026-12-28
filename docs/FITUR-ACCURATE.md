@@ -595,3 +595,7 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - Helper `formatNumber` memakai locale `id-ID`/`en-US`; helper `formatDate` mengubah tanggal ke `DD/MM/YYYY` bila dipilih. Helper diterapkan pada seluruh formatter angka UI melalui `money` serta daftar/detail jurnal.
   - Test `test/f103-ui-number-date-format.test.ts` memverifikasi helper, pemuatan preferensi, dan pemakaian formatter.
 
+- **F104**: Format tanggal preferensi diterapkan pada daftar transaksi dan dashboard:
+  - Dashboard jurnal terbaru, agenda jatuh tempo, quotation, log aktivitas, dan buku besar memakai helper `formatDate`, sehingga mengikuti `dateFormat` perusahaan.
+  - Test `test/f104-ui-date-format-coverage.test.ts` memverifikasi seluruh renderer utama tersebut tidak lagi menampilkan tanggal mentah.
+
