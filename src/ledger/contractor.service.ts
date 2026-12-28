@@ -2025,6 +2025,197 @@ export async function contractorProjectSummary(db: Queryable, companyId: string)
   };
 }
 
+// ------------------------------------------------------------ project progress & surveys reports
+
+export async function projectProgressReport(db: Queryable, companyId: string, projectIdRaw?: string) {
+  const params: unknown[] = [companyId];
+  let cond = "company_id = $1 AND is_contractor = true";
+  if (projectIdRaw && projectIdRaw !== "") {
+    if (!isUuid(projectIdRaw)) throw new LedgerError("Project not found", 404);
+    params.push(projectIdRaw);
+    cond += ` AND id = $${params.length}`;
+  }
+  const projects = await db.query<ContractorProjectRow>(
+    `SELECT ${PROJECT_COLUMNS} FROM projects WHERE ${cond} ORDER BY name`,
+    params,
+  );
+  const rows = [];
+  let rabPriceTotal = 0n;
+  let progressValueTotal = 0n;
+  for (const p of projects.rows) {
+    const rab = await db.query<{ items: string; rab_price: string; rab_cost: string }>(
+      `SELECT COUNT(*)::text AS items, COALESCE(SUM(total_price),0) AS rab_price,
+              COALESCE(SUM(total_cost),0) AS rab_cost
+         FROM contractor_rab_items WHERE company_id = $1 AND project_id = $2`,
+      [companyId, p.id],
+    );
+    const rabPrice = dec(rab.rows[0]?.rab_price ?? "0");
+    const rabCost = dec(rab.rows[0]?.rab_cost ?? "0");
+    const progress = await computeRabProgress(db, companyId, p.id);
+    const progressValue = (rabPrice * progress) / dec("100");
+    const surveys = await db.query<{ count: string; last_date: string | Date | null }>(
+      `SELECT COUNT(*)::text AS count, MAX(date) AS last_date
+         FROM contractor_surveys WHERE company_id = $1 AND project_id = $2`,
+      [companyId, p.id],
+    );
+    rabPriceTotal += rabPrice;
+    progressValueTotal += progressValue;
+    rows.push({
+      id: p.id,
+      name: p.name,
+      contractNo: p.contract_no,
+      customer: p.customer_name,
+      status: p.contractor_status,
+      startDate: dateOnly(p.start_date),
+      endDate: dateOnly(p.end_date),
+      rabItems: Number(rab.rows[0]?.items ?? 0),
+      rabCost: fmt(rabCost),
+      rabPrice: fmt(rabPrice),
+      progressPct: fmt(progress),
+      progressValue: fmt(progressValue),
+      remainingValue: fmt(rabPrice - progressValue),
+      surveyCount: Number(surveys.rows[0]?.count ?? 0),
+      lastSurveyDate: dateOnly(surveys.rows[0]?.last_date ?? null),
+    });
+  }
+  return {
+    rows,
+    totals: {
+      projectCount: rows.length,
+      rabPrice: fmt(rabPriceTotal),
+      progressValue: fmt(progressValueTotal),
+      remainingValue: fmt(rabPriceTotal - progressValueTotal),
+    },
+  };
+}
+
+export async function projectSurveysReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  projectIdRaw?: string,
+) {
+  const from = fromRaw && fromRaw !== "" ? fromRaw : null;
+  const to = toRaw && toRaw !== "" ? toRaw : null;
+  if (from && !isValidDateStr(from)) throw new LedgerError("Invalid date", 400);
+  if (to && !isValidDateStr(to)) throw new LedgerError("Invalid date", 400);
+  if (from && to && from > to) throw new LedgerError("from must be before or equal to to", 400);
+
+  const params: unknown[] = [companyId];
+  const cond = ["s.company_id = $1"];
+  if (from) {
+    params.push(from);
+    cond.push(`s.date >= $${params.length}`);
+  }
+  if (to) {
+    params.push(to);
+    cond.push(`s.date <= $${params.length}`);
+  }
+  if (projectIdRaw && projectIdRaw !== "") {
+    if (!isUuid(projectIdRaw)) throw new LedgerError("Project not found", 404);
+    params.push(projectIdRaw);
+    cond.push(`s.project_id = $${params.length}`);
+  }
+  const r = await db.query<{
+    id: string; project_id: string; project_name: string; number: string; date: string | Date;
+    surveyor: string; memo: string;
+  }>(
+    `SELECT s.id, s.project_id, p.name AS project_name, s.number, s.date, s.surveyor, s.memo
+       FROM contractor_surveys s
+       JOIN projects p ON p.id = s.project_id AND p.company_id = s.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY s.date, s.number`,
+    params,
+  );
+  const rows = [];
+  for (const s of r.rows) {
+    const lines = await db.query<{ progress_pct: string; total_price: string; total_cost: string }>(
+      `SELECT sl.progress_pct, ri.total_price, ri.total_cost
+         FROM contractor_survey_lines sl
+         JOIN contractor_rab_items ri ON ri.id = sl.rab_item_id
+        WHERE sl.survey_id = $1 AND sl.company_id = $2`,
+      [s.id, companyId],
+    );
+    const pct = weightedProgress(lines.rows);
+    rows.push({
+      id: s.id,
+      projectId: s.project_id,
+      projectName: s.project_name,
+      number: s.number,
+      date: dateOnly(s.date),
+      surveyor: s.surveyor,
+      memo: s.memo,
+      lineCount: lines.rows.length,
+      progressPct: fmt(pct),
+    });
+  }
+  return { rows, totals: { surveyCount: rows.length } };
+}
+
+export async function projectSurveyDetailReport(db: Queryable, companyId: string, surveyId: string) {
+  if (!isUuid(surveyId)) throw new LedgerError("Survey not found", 404);
+  const head = await db.query<{
+    id: string; project_id: string; project_name: string; number: string; date: string | Date;
+    surveyor: string; memo: string;
+  }>(
+    `SELECT s.id, s.project_id, p.name AS project_name, s.number, s.date, s.surveyor, s.memo
+       FROM contractor_surveys s
+       JOIN projects p ON p.id = s.project_id AND p.company_id = s.company_id
+      WHERE s.id = $1 AND s.company_id = $2`,
+    [surveyId, companyId],
+  );
+  const survey = head.rows[0];
+  if (!survey) throw new LedgerError("Survey not found", 404);
+  const lines = await db.query<{
+    id: string; rab_item_id: string; item_name: string; unit: string; volume: string;
+    total_price: string; progress_pct: string; progress_volume: string; note: string;
+  }>(
+    `SELECT sl.id, sl.rab_item_id, ri.name AS item_name, ri.unit, ri.volume, ri.total_price,
+            sl.progress_pct, sl.progress_volume, sl.note
+       FROM contractor_survey_lines sl
+       JOIN contractor_rab_items ri ON ri.id = sl.rab_item_id
+      WHERE sl.survey_id = $1 AND sl.company_id = $2
+      ORDER BY ri.sort_order, ri.name`,
+    [surveyId, companyId],
+  );
+  let rabPriceTotal = 0n;
+  let progressValueTotal = 0n;
+  const rows = lines.rows.map((l) => {
+    const rabPrice = dec(l.total_price);
+    const value = (rabPrice * dec(l.progress_pct)) / dec("100");
+    rabPriceTotal += rabPrice;
+    progressValueTotal += value;
+    return {
+      surveyId,
+      itemId: l.rab_item_id,
+      itemName: l.item_name,
+      unit: l.unit,
+      rabVolume: fmt(dec(l.volume)),
+      rabPrice: fmt(rabPrice),
+      progressPct: fmt(dec(l.progress_pct)),
+      progressVolume: fmt(dec(l.progress_volume)),
+      progressValue: fmt(value),
+      note: l.note,
+    };
+  });
+  return {
+    surveyId,
+    number: survey.number,
+    date: dateOnly(survey.date),
+    projectId: survey.project_id,
+    projectName: survey.project_name,
+    surveyor: survey.surveyor,
+    memo: survey.memo,
+    rows,
+    totals: {
+      lineCount: rows.length,
+      rabPrice: fmt(rabPriceTotal),
+      progressValue: fmt(progressValueTotal),
+    },
+  };
+}
+
 function escapeHtml(v: unknown): string {
   return String(v ?? "")
     .replace(/&/g, "&amp;")

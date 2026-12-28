@@ -84,6 +84,7 @@ import {
   returnsByItem,
 } from "./finance-reports.service.js";
 import { bankLoanReport } from "./bank-loan.service.js";
+import { projectProgressReport, projectSurveysReport, projectSurveyDetailReport } from "./contractor.service.js";
 
 type Cell = string | number | null | undefined;
 type Table = { filename: string; header: string[]; rows: Cell[][] };
@@ -132,6 +133,7 @@ export async function buildReportCsv(
     processType?: string;
     currency?: string;
     sales?: string;
+    surveyId?: string;
   },
 ): Promise<Table> {
   const asOf = optDate(q.asOf);
@@ -911,6 +913,30 @@ export async function buildReportCsv(
         filename: `project-profit-loss${suffix([from, to])}.csv`,
         header: ["Proyek", "Kontrak", "Pelanggan", "Mulai", "Selesai", "Pendapatan", "Beban", "Laba", "Margin (%)"],
         rows: r.rows.map((x) => [x.name, x.contractNo, x.customer, x.startDateDisplay, x.endDateDisplay, x.revenue, x.expense, x.profit, x.marginPct]),
+      };
+    }
+    case "project-progress": {
+      const r = await projectProgressReport(db, companyId, q.projectId);
+      return {
+        filename: `project-progress${suffix([from, to])}.csv`,
+        header: ["Proyek", "Kontrak", "Pelanggan", "Status", "Mulai", "Selesai", "Item RAB", "Nilai RAB", "Progres (%)", "Nilai Progres", "Sisa", "Survei", "Survei Terakhir"],
+        rows: r.rows.map((x) => [x.name, x.contractNo, x.customer, x.status, x.startDate, x.endDate, x.rabItems, x.rabPrice, x.progressPct, x.progressValue, x.remainingValue, x.surveyCount, x.lastSurveyDate]),
+      };
+    }
+    case "project-surveys": {
+      const r = await projectSurveysReport(db, companyId, q.from, q.to, q.projectId);
+      return {
+        filename: `project-surveys${suffix([from, to])}.csv`,
+        header: ["Proyek", "Nomor", "Tanggal", "Petugas", "Catatan", "Baris", "Progres (%)"],
+        rows: r.rows.map((x) => [x.projectName, x.number, x.date, x.surveyor, x.memo, x.lineCount, x.progressPct]),
+      };
+    }
+    case "project-survey-detail": {
+      const r = await projectSurveyDetailReport(db, companyId, q.surveyId ?? "");
+      return {
+        filename: `project-survey-${r.number}.csv`,
+        header: ["Item", "Satuan", "Volume RAB", "Nilai RAB", "Progres (%)", "Volume Progres", "Nilai Progres", "Catatan"],
+        rows: r.rows.map((x) => [x.itemName, x.unit, x.rabVolume, x.rabPrice, x.progressPct, x.progressVolume, x.progressValue, x.note]),
       };
     }
     case "ledger": {

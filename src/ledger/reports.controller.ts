@@ -142,6 +142,7 @@ import {
 } from "./cash-inventory-reports.service.js";
 import { budgetVariance } from "./misc.service.js";
 import { balanceByDimension, profitLossByDimension } from "./dimension-reports.service.js";
+import { projectProgressReport, projectSurveysReport, projectSurveyDetailReport } from "./contractor.service.js";
 import {
   createReportFormat,
   deleteReportFormat,
@@ -469,6 +470,7 @@ export class ReportsController {
     @Query("processType") processType?: string,
     @Query("currency") currency?: string,
     @Query("sales") sales?: string,
+    @Query("surveyId") surveyId?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     const table = await buildReportCsv(db, ctx.companyId, report, {
@@ -478,6 +480,7 @@ export class ReportsController {
       processType,
       currency,
       sales,
+      surveyId,
       asOf,
       from,
       to,
@@ -921,6 +924,29 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return projectProfitLoss(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/project-progress")
+  async projectProgress(@Req() req: Request, @Query("projectId") projectId?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return projectProgressReport(db, ctx.companyId, projectId);
+  }
+
+  @Get("reports/project-surveys")
+  async projectSurveys(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("projectId") projectId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return projectSurveysReport(db, ctx.companyId, from, to, projectId);
+  }
+
+  @Get("reports/project-survey-detail")
+  async projectSurveyDetail(@Req() req: Request, @Query("surveyId") surveyId?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return projectSurveyDetailReport(db, ctx.companyId, surveyId ?? "");
   }
 
   @Get("reports/ar-ledger")

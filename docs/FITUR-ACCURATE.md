@@ -1024,3 +1024,10 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - `src/ledger/sales.service.ts` & `src/ledger/purchasing.service.ts`: perhitungan `taxAmount` otomatis (saat `taxAmount` kosong dan `taxId`/pajak default barang dipakai) memakai `taxFromRateConfigured`.
   - Test `test/f157-dpp-factor-invoice.test.ts`: default 12% → 120.000; setelah `PUT /module-preferences/tax {dppFactor:"11/12"}` → 110.000 (penjualan & pembelian); tarif 11% tidak terpengaruh.
   - Docs: `docs/source/riset-pengaturan.md` status F157.
+- **F158**: Laporan Progres Proyek, Daftar Survei Proyek, Rincian Survei Proyek:
+  - `src/ledger/contractor.service.ts`: `projectProgressReport` (agregat RAB, bobot progres `weightedProgress`, nilai progres, sisa, jumlah + tanggal survei terakhir, per proyek + total), `projectSurveysReport` (daftar survei per rentang tanggal/proyek dengan baris & progres berbobot), `projectSurveyDetailReport` (header survei + baris RAB: volume, nilai RAB, progres %, volume/nilai progres, catatan + total).
+  - `src/ledger/reports.controller.ts`: `GET reports/project-progress`, `GET reports/project-surveys`, `GET reports/project-survey-detail`.
+  - `src/ledger/report-csv.ts`: kasus `project-progress`, `project-surveys`, `project-survey-detail` (parameter `surveyId` ditambahkan ke export).
+  - `public/index.html`: tombol "Progres Proyek" & "Survei Proyek" di Laporan Lanjutan.
+  - `test/f158-project-progress-report.test.ts`: 4 test (agregat & filter proyek; filter rentang tanggal + validasi 400; rincian survei + 404; tiga ekspor CSV).
+  - Docs: `docs/source/riset-laporan.md` baris "Progres Proyek; Daftar Survei Proyek; Rincian Survei Proyek" → ADA (F158).
