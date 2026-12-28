@@ -78,7 +78,7 @@ Legenda status (dicek ke kode `src/ledger`, `src/auth`, `db/migrations`, `docs/F
 
 **Aturan penting.** Konsisten antara opsi pembaruan nilai dan tanggal jurnal; akun selisih jangan selalu HPP.
 
-**Status.** **BELUM** — tidak ada tabel preferensi pembelian. Modul penerimaan barang & faktur pembelian ada, tetapi selisih nilai/akun selisih belum dikonfigurasi lewat preferensi. *Cek kode* di `purchasing.service.ts`.
+**Status.** **SEBAGIAN** — preferensi modul Pembelian (`purchaseDifferenceAccount`, `purchaseRoundingAccount`, `purchaseInvoiceMemo`, `accruedPurchaseAccount`, `receiveUpdateMode` default `ALWAYS`/`NEVER`/`SAME_PERIOD`) dan, sejak F108, `purchaseDifferenceDateMode` (`INVOICE`/`RECEIPT`) yang memisahkan jurnal selisih harga ke tanggal penerimaan barang paling awal. Belum: akun perantara Pembelian Aset, akun selisih biaya pemasok lain, akun kas penampungan pembayaran sementara. *Cek kode* di `purchasing.service.ts` (`createPurchaseInvoice`) dan `module-preferences.service.ts`.
 
 ---
 

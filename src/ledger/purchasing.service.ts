@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
-import { audit, dec, fmt, LedgerError, nextNumber, postJournal } from "../ledger.js";
+import { audit, dec, fmt, getClosedThroughDate, LedgerError, nextNumber, postJournal } from "../ledger.js";
 import {
   assertIncomingLots,
   assertVoidIncomingLots,
@@ -40,6 +40,7 @@ async function purchasePrefs(
   accruedPurchaseAccount: string;
   roundingAccount: string;
   differenceAccount: string;
+  differenceDateMode: string;
   receiveUpdateMode: string;
 }> {
   const p = await getModulePreferenceValues(db, companyId, "purchase");
@@ -49,8 +50,25 @@ async function purchasePrefs(
     accruedPurchaseAccount: String(p.accruedPurchaseAccount || "2150"),
     roundingAccount: String(p.purchaseRoundingAccount || "6900"),
     differenceAccount: String(p.purchaseDifferenceAccount || "5100"),
+    differenceDateMode: String(p.purchaseDifferenceDateMode || "INVOICE"),
     receiveUpdateMode: String(p.receiveUpdateMode || "ALWAYS"),
   };
+}
+
+async function earliestReceiptDate(
+  db: Queryable,
+  companyId: string,
+  poId: string,
+  fallback: string,
+): Promise<string> {
+  const r = await db.query<{ date: string | null }>(
+    `SELECT min(date)::text AS date
+       FROM goods_receipts
+      WHERE company_id = $1 AND po_id = $2 AND status = 'POSTED'`,
+    [companyId, poId],
+  );
+  const date = r.rows[0]?.date;
+  return date ? String(date).slice(0, 10) : fallback;
 }
 
 async function receiptsSamePeriod(
@@ -742,14 +760,35 @@ export async function createPurchaseInvoice(
   }
   const journalLines: { accountId: string; debit?: string; credit?: string }[] = [];
   const priceDifference = body.poId && goodsTotal > 0n ? goodsTotal - receivedValue : 0n;
+  const differenceAccountUsed = updateReceivedValue ? inventoryAccount : differenceAccount;
+  let splitDifference =
+    !!body.poId &&
+    priceDifference !== 0n &&
+    purchasePref.differenceDateMode === "RECEIPT";
+  let differenceDate: string | null = null;
+  if (splitDifference) {
+    differenceDate = await earliestReceiptDate(db, ctx.companyId, body.poId!, body.date);
+    if (differenceDate === body.date) splitDifference = false;
+  }
+  if (splitDifference && differenceDate) {
+    const closedThrough = await getClosedThroughDate(db, ctx.companyId);
+    if (closedThrough && differenceDate <= closedThrough) {
+      throw new LedgerError("Period is closed", 409);
+    }
+  }
   if (body.poId && goodsTotal > 0n) {
     // Pelunasan Utang Belum Ditagih sebesar nilai penerimaan; selisih harga masuk persediaan
     // (bila penerimaan diperbarui) atau akun selisih biaya pembelian.
-    if (receivedValue > 0n) journalLines.push({ accountId: accruedAccount, debit: fmt(receivedValue) });
-    if (priceDifference > 0n) {
-      journalLines.push({ accountId: updateReceivedValue ? inventoryAccount : differenceAccount, debit: fmt(priceDifference) });
-    } else if (priceDifference < 0n) {
-      journalLines.push({ accountId: updateReceivedValue ? inventoryAccount : differenceAccount, credit: fmt(-priceDifference) });
+    if (splitDifference) {
+      const accruedDebit = priceDifference < 0n ? receivedValue + priceDifference : receivedValue;
+      if (accruedDebit > 0n) journalLines.push({ accountId: accruedAccount, debit: fmt(accruedDebit) });
+    } else {
+      if (receivedValue > 0n) journalLines.push({ accountId: accruedAccount, debit: fmt(receivedValue) });
+      if (priceDifference > 0n) {
+        journalLines.push({ accountId: differenceAccountUsed, debit: fmt(priceDifference) });
+      } else if (priceDifference < 0n) {
+        journalLines.push({ accountId: differenceAccountUsed, credit: fmt(-priceDifference) });
+      }
     }
   } else if (goodsTotal > 0n) {
     journalLines.push({ accountId: debitAccount, debit: fmt(goodsTotal) });
@@ -765,7 +804,10 @@ export async function createPurchaseInvoice(
   if (rounding > 0n) journalLines.push({ accountId: roundingAccount, debit: fmt(rounding) });
   if (rounding < 0n) journalLines.push({ accountId: roundingAccount, credit: fmt(-rounding) });
   if (tax > 0n) journalLines.push({ accountId: vatAccount, debit: fmt(tax) });
-  journalLines.push({ accountId: apAccount, credit: fmt(total + tax) });
+  const mainApCredit = splitDifference
+    ? (priceDifference < 0n ? receivedValue + priceDifference : receivedValue) + extraTotal + rounding + tax
+    : total + tax;
+  journalLines.push({ accountId: apAccount, credit: fmt(mainApCredit) });
 
   const number = await nextNumber(db, ctx.companyId, "PI", "purchase_invoices");
   const memo = body.memo === undefined ? purchasePref.purchaseMemo : body.memo;
@@ -777,6 +819,26 @@ export async function createPurchaseInvoice(
     userId: ctx.userId,
     lines: journalLines,
   });
+  let differenceJournal: { id: string; number: string } | null = null;
+  if (splitDifference && differenceDate) {
+    const diffLines = priceDifference > 0n
+      ? [
+          { accountId: differenceAccountUsed, debit: fmt(priceDifference) },
+          { accountId: apAccount, credit: fmt(priceDifference) },
+        ]
+      : [
+          { accountId: accruedAccount, debit: fmt(-priceDifference) },
+          { accountId: differenceAccountUsed, credit: fmt(-priceDifference) },
+        ];
+    differenceJournal = await postJournal(db, {
+      companyId: ctx.companyId,
+      date: differenceDate,
+      memo: `Selisih biaya pembelian ${number}`,
+      source: "PI",
+      userId: ctx.userId,
+      lines: diffLines,
+    });
+  }
 
   const id = randomUUID();
   await db.query(
@@ -813,7 +875,14 @@ export async function createPurchaseInvoice(
     action: "POST",
     entity: "purchase_invoice",
     entityId: id,
-    detail: { number, journal: journal.number, total: fmt(total), tax: fmt(tax), priceDifference: fmt(priceDifference) },
+    detail: {
+      number,
+      journal: journal.number,
+      differenceJournal: differenceJournal?.number ?? null,
+      total: fmt(total),
+      tax: fmt(tax),
+      priceDifference: fmt(priceDifference),
+    },
   });
   return {
     id,
@@ -835,6 +904,8 @@ export async function createPurchaseInvoice(
     priceDifference: fmt(priceDifference),
     journalId: journal.id,
     journalNumber: journal.number,
+    differenceJournalId: differenceJournal?.id ?? null,
+    differenceJournalNumber: differenceJournal?.number ?? null,
   };
 }
 

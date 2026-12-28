@@ -62,6 +62,7 @@ export const MODULE_SPECS: Record<string, ModuleSpec> = {
       defaultPaymentTermDays: { label: "Termin Bayar Default (hari)", kind: "int", default: 30, min: 0, max: 3650, column: "default_payment_term_days" },
       receiveUpdateMode: { label: "Perbarui Harga/Kuantitas Penerimaan saat Faktur Pembelian", kind: "enum", default: "ALWAYS", options: ["ALWAYS", "NEVER", "SAME_PERIOD"] },
       purchaseDifferenceAccount: { label: "Akun Selisih Biaya Pembelian", kind: "account", default: "5100" },
+      purchaseDifferenceDateMode: { label: "Tanggal Jurnal Selisih Biaya Pembelian", kind: "enum", default: "INVOICE", options: ["INVOICE", "RECEIPT"] },
       purchaseRoundingAccount: { label: "Akun Pembulatan Pembelian", kind: "account", default: "6900" },
       accruedPurchaseAccount: { label: "Akun Hutang Barang Diterima", kind: "account", default: "2150" },
     },
