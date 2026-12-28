@@ -603,3 +603,9 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - `assertModuleEnabled(db, companyId, module)` di `module-preferences.service.ts` membaca toggle `salesEnabled`/`purchaseEnabled`/`inventoryEnabled`/`payrollEnabled`/`taxEnabled` dari Preferensi Umum dan menolak transaksi dengan HTTP 403 `Module <module> is disabled` bila fitur dinonaktifkan.
   - Penegakan berlaku pada pembuatan dokumen Penjualan (pesanan, pengiriman, faktur, penerimaan pembayaran), Pembelian (pesanan, penerimaan barang, faktur, pembayaran), Persediaan (penyesuaian, transfer, stok opname), Gaji (karyawan, komponen gaji, penggajian), dan Pajak (master pajak, seri faktur pajak, faktur pajak).
   - Test `test/f105-feature-toggle-enforcement.test.ts` memverifikasi penolakan 403 untuk tiap modul dan penerimaan kembali setelah toggle diaktifkan.
+
+- **F106**: Email faktur penjualan dengan Preferensi Email:
+  - Endpoint `POST /api/v1/sales-invoices/:id/email` (`sendSalesInvoiceEmail`) mengirim faktur penjualan lewat SMTP perusahaan. Penerima diambil dari `body.to` atau email kontak pelanggan bila kosong.
+  - Preferensi modul Email dipakai: `smtpFrom` menimpa alamat pengirim `company_settings.smtp_from`, `invoiceSubject` menjadi awalan subjek (`<invoiceSubject> <nomor faktur>`), dan `sendInvoiceEmail` mengirim otomatis saat faktur dibuat (hanya jika kontak pelanggan punya email; kegagalan SMTP tidak membatalkan faktur).
+  - Migrasi `0084_f106_sales_invoice_email.sql` menambah `sales_invoices.emailed_at` dan `sales_invoices.emailed_to`; detail/daftar faktur dan tombol Email di UI menampilkan status terkirim; audit bertindak `EMAIL`.
+  - Test `test/f106-sales-invoice-email.test.ts` memverifikasi pengiriman manual dengan preferensi pengirim/subjek, penolakan faktur VOID/email kosong/email tidak valid/SMTP belum ada, serta pengiriman otomatis dari toggle.

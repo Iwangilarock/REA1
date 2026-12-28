@@ -4243,13 +4243,22 @@
         $("siBody").innerHTML = salesState.invoices.map((p) => `<tr>
           <td>${p.number}</td><td>${String(p.date).slice(0, 10)}</td><td>${p.customer_name}</td>
           <td class="num">${money(p.total)}${p.currency_code && p.currency_code !== "IDR" ? `<br><small>${p.currency_code} ${p.foreign_total} @ ${p.exchange_rate}</small>` : ""}${Number(p.withholding_amount) > 0 ? `<br><small>PPh 23 ${money(p.withholding_amount)}</small>` : ""}</td><td class="num">${money(p.tax_amount)}</td>
-          <td class="num">${money(p.remaining)}</td><td>${p.status}</td>
+          <td class="num">${money(p.remaining)}</td><td>${p.status}${p.emailed_at ? `<br><small>Email: ${p.emailed_to || ""}</small>` : ""}</td>
           <td>
             <button class="ghost" data-print-si="${p.id}">Cetak</button>
-            ${p.status !== "VOID" ? `<button class="ghost" data-void="${p.id}">Void</button>` : ""}
+            ${p.status !== "VOID" ? `<button class="ghost" data-email-si="${p.id}">Email</button> <button class="ghost" data-void="${p.id}">Void</button>` : ""}
           </td></tr>`).join("");
         $("siBody").querySelectorAll("[data-print-si]").forEach((b) => b.onclick = () => {
           openAuthedHtml("/print/SALES_INVOICE/" + b.dataset.printSi, "siMsg");
+        });
+        $("siBody").querySelectorAll("[data-email-si]").forEach((b) => b.onclick = async () => {
+          const to = prompt("Email tujuan faktur (kosongkan = email pelanggan)");
+          if (to === null) return;
+          try {
+            await api(`/sales-invoices/${b.dataset.emailSi}/email`, { method: "POST", body: JSON.stringify(to ? { to } : {}) });
+            setMsg("siMsg", "Email faktur terkirim", "ok");
+            await loadSalesInvoices();
+          } catch (e) { setMsg("siMsg", e.message, "err"); }
         });
         $("siBody").querySelectorAll("[data-void]").forEach((b) => b.onclick = async () => {
           try {

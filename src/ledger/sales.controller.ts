@@ -19,6 +19,7 @@ import {
   listSalesInvoices,
   listSalesOrders,
   listSalesReceipts,
+  sendSalesInvoiceEmail,
   updateSalesOrder,
   voidDelivery,
   voidSalesInvoice,
@@ -182,6 +183,14 @@ export class SalesController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "sales");
     return getSalesInvoice(db, ctx.companyId, id);
+  }
+
+  @Post("sales-invoices/:id/email")
+  async emailSi(@Req() req: Request, @Param("id") id: string, @Body() body: { to?: string }) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
+    requireWrite(ctx);
+    return sendSalesInvoiceEmail(db, ctx, id, body ?? {});
   }
 
   @Post("sales-invoices/:id/void")

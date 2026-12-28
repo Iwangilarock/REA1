@@ -161,7 +161,7 @@ Legenda status (dicek ke kode `src/ledger`, `src/auth`, `db/migrations`, `docs/F
 
 **Aturan penting.** Format desimal hanya berlaku di daftar transaksi; dasar umur (faktur vs jatuh tempo) mengubah sebaran kolom umur di laporan umur piutang/utang.
 
-**Status.** **SEBAGIAN** — sudah ada: `general.agingBase` (INVOICE_DATE/DUE_DATE), `general.defaultReceivableAgingDays`, `general.defaultInventoryAgingDays`, `general.commissionBase` (F81), `general.decimalFormat` (ID/EN) dan `general.dateFormat` (YYYY-MM-DD/DD/MM/YYYY) yang dipakai di render desain cetakan (F83) serta tabel jurnal/angka UI (F103). Belum: seluruh daftar transaksi/laporan UI dan identitas/template email transaksi.
+**Status.** **SEBAGIAN** — sudah ada: `general.agingBase` (INVOICE_DATE/DUE_DATE), `general.defaultReceivableAgingDays`, `general.defaultInventoryAgingDays`, `general.commissionBase` (F81), `general.decimalFormat` (ID/EN) dan `general.dateFormat` (YYYY-MM-DD/DD/MM/YYYY) yang dipakai di render desain cetakan (F83) serta tabel jurnal/angka UI (F103). Identitas email transaksi sudah dipakai untuk email faktur penjualan (F106: `smtpFrom` dan `invoiceSubject`). Belum: seluruh daftar transaksi/laporan UI.
 
 ---
 

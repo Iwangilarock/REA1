@@ -21,6 +21,7 @@ import { assertModuleEnabled, getModulePreferenceValues } from "./module-prefere
 import { resolveTaxAccount } from "./tax.service.js";
 import { applyPriceAdjustments } from "./price-adjustment.service.js";
 import { attachLineAttributes, saveLineAttributes } from "./custom-attribute.service.js";
+import { isValidEmail, MailerError, sendMail } from "../mailer.js";
 
 const SCALE = 10000n;
 
@@ -720,6 +721,7 @@ async function getInvoiceRow(db: Queryable, companyId: string, id: string) {
     discount_tiers: unknown; withholding_amount: string; withholding_number: string;
     currency_code: string; exchange_rate: string; foreign_total: string; foreign_tax_amount: string;
     foreign_discount_amount: string; foreign_gift_voucher_amount: string; foreign_withholding_amount: string;
+    emailed_at: string | Date | null; emailed_to: string | null;
   }>(
     `SELECT si.id, si.number, si.date, si.customer_name, si.contact_id, si.so_id, si.status, si.tax_amount, si.total,
             si.journal_id, si.memo, si.created_at, si.due_date, si.payment_term_id, si.project_id,
@@ -729,7 +731,8 @@ async function getInvoiceRow(db: Queryable, companyId: string, id: string) {
             sc.code AS sales_category_code, sc.name AS sales_category_name,
             si.discount_tiers, si.withholding_amount, si.withholding_number,
             si.currency_code, si.exchange_rate, si.foreign_total, si.foreign_tax_amount,
-            si.foreign_discount_amount, si.foreign_gift_voucher_amount, si.foreign_withholding_amount
+            si.foreign_discount_amount, si.foreign_gift_voucher_amount, si.foreign_withholding_amount,
+            si.emailed_at, si.emailed_to
        FROM sales_invoices si
        LEFT JOIN delivery_terms dt ON dt.id = si.delivery_term_id
        LEFT JOIN salespersons sp ON sp.id = si.salesperson_id
@@ -1010,6 +1013,18 @@ export async function createSalesInvoice(
     entityId: id,
     detail: { number, journal: journal.number, total: fmt(baseTotal), tax: fmt(baseTax), currency: currencyCode, withholding: fmt(baseWithholding) },
   });
+  const emailPrefs = await getModulePreferenceValues(db, ctx.companyId, "email");
+  let emailedAt: string | Date | null = null;
+  let emailedTo: string | null = null;
+  if (emailPrefs.sendInvoiceEmail === true && contactId) {
+    try {
+      const sent = await sendSalesInvoiceEmail(db, ctx, id, {});
+      emailedAt = sent.emailedAt;
+      emailedTo = sent.to;
+    } catch {
+      // kegagalan SMTP tidak membatalkan faktur yang sudah terposting
+    }
+  }
   return {
     id,
     number,
@@ -1045,6 +1060,8 @@ export async function createSalesInvoice(
     totalReceivable: fmt(baseReceivable),
     journalId: journal.id,
     journalNumber: journal.number,
+    emailedAt,
+    emailedTo,
   };
 }
 
@@ -1059,6 +1076,7 @@ export async function listSalesInvoices(db: Queryable, companyId: string) {
     discount_tiers: unknown; withholding_amount: string; withholding_number: string;
     currency_code: string; exchange_rate: string; foreign_total: string; foreign_tax_amount: string;
     foreign_discount_amount: string; foreign_gift_voucher_amount: string; foreign_withholding_amount: string;
+    emailed_at: string | Date | null; emailed_to: string | null;
   }>(
     `SELECT si.id, si.number, si.date, si.customer_name, si.contact_id, si.so_id, si.status, si.tax_amount, si.total,
             si.journal_id, si.memo, si.created_at, si.due_date, si.payment_term_id, si.project_id,
@@ -1068,7 +1086,8 @@ export async function listSalesInvoices(db: Queryable, companyId: string) {
             sc.code AS sales_category_code, sc.name AS sales_category_name,
             si.discount_tiers, si.withholding_amount, si.withholding_number,
             si.currency_code, si.exchange_rate, si.foreign_total, si.foreign_tax_amount,
-            si.foreign_discount_amount, si.foreign_gift_voucher_amount, si.foreign_withholding_amount
+            si.foreign_discount_amount, si.foreign_gift_voucher_amount, si.foreign_withholding_amount,
+            si.emailed_at, si.emailed_to
        FROM sales_invoices si
        LEFT JOIN delivery_terms dt ON dt.id = si.delivery_term_id
        LEFT JOIN salespersons sp ON sp.id = si.salesperson_id
@@ -1117,6 +1136,126 @@ export async function getSalesInvoice(db: Queryable, companyId: string, id: stri
     paid_amount: fmt(paid),
     remaining: fmt(receivable - paid - deducted),
   };
+}
+
+export async function sendSalesInvoiceEmail(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+  body: { to?: string } = {},
+) {
+  const inv = await getSalesInvoice(db, ctx.companyId, id);
+  if (inv.status === "VOID") throw new LedgerError("Sales invoice is void", 400);
+
+  let to = String(body?.to ?? "").trim();
+  if (!to && inv.contact_id) {
+    const c = await db.query<{ email: string }>(
+      "SELECT email FROM contacts WHERE id = $1 AND company_id = $2",
+      [inv.contact_id, ctx.companyId],
+    );
+    to = String(c.rows[0]?.email ?? "").trim();
+  }
+  if (!to) throw new LedgerError("Recipient email required", 400);
+  if (!isValidEmail(to)) throw new LedgerError("Invalid recipient email", 400);
+
+  const st = await db.query<{
+    company_name: string; smtp_host: string; smtp_port: number; smtp_secure: boolean;
+    smtp_user: string; smtp_pass: string; smtp_from: string;
+  }>(
+    `SELECT c.name AS company_name, s.smtp_host, s.smtp_port, s.smtp_secure, s.smtp_user, s.smtp_pass, s.smtp_from
+       FROM companies c LEFT JOIN company_settings s ON s.company_id = c.id
+      WHERE c.id = $1`,
+    [ctx.companyId],
+  );
+  const cfgRow = st.rows[0];
+  if (!cfgRow?.smtp_host) throw new LedgerError("SMTP not configured", 400);
+
+  const emailPrefs = await getModulePreferenceValues(db, ctx.companyId, "email");
+  const from = String(emailPrefs.smtpFrom || cfgRow.smtp_from || "").trim();
+  if (!from) throw new LedgerError("SMTP from address not configured", 400);
+
+  const companyName = cfgRow.company_name ?? "";
+  const subjectBase = String(emailPrefs.invoiceSubject || "Faktur Penjualan");
+  const subject = `${subjectBase} ${inv.number}`;
+  const text = [
+    `Faktur Penjualan: ${inv.number}`,
+    `Perusahaan: ${companyName}`,
+    `Tanggal: ${dateIso(inv.date)}`,
+    `Pelanggan: ${inv.customer_name}`,
+    ...(inv.lines as Array<{ description: string; qty: string; unit_price: string; amount: string }>).map((l) =>
+      `- ${l.description}: ${fmt(dec(l.qty))} x ${fmt(dec(l.unit_price))} = ${fmt(dec(l.amount))}`),
+    `Total: ${fmt(dec(inv.total))}`,
+    `Pajak: ${fmt(dec(inv.tax_amount))}`,
+    `Total Tagihan: ${fmt(dec(inv.total_receivable))}`,
+    inv.memo ? `Memo: ${inv.memo}` : "",
+  ].filter(Boolean).join("\n");
+  const lineRows = (inv.lines as Array<{ description: string; qty: string; unit_price: string; amount: string }>).map((l) =>
+    `<tr><td>${escapeHtml(l.description)}</td><td align="right">${fmt(dec(l.qty))}</td><td align="right">${fmt(dec(l.unit_price))}</td><td align="right">${fmt(dec(l.amount))}</td></tr>`,
+  ).join("");
+  const html = `<h3>Faktur Penjualan ${escapeHtml(inv.number)}</h3>
+<p><b>Perusahaan:</b> ${escapeHtml(companyName)}<br/>
+<b>Tanggal:</b> ${escapeHtml(dateIso(inv.date))}<br/>
+<b>Pelanggan:</b> ${escapeHtml(inv.customer_name)}</p>
+<table border="1" cellpadding="4" cellspacing="0">
+<tr><th>Deskripsi</th><th>Qty</th><th>Harga</th><th>Jumlah</th></tr>
+${lineRows}
+<tr><th colspan="3" align="left">Total</th><td align="right">${fmt(dec(inv.total))}</td></tr>
+<tr><th colspan="3" align="left">Pajak</th><td align="right">${fmt(dec(inv.tax_amount))}</td></tr>
+<tr><th colspan="3" align="left">Total Tagihan</th><td align="right">${fmt(dec(inv.total_receivable))}</td></tr>
+</table>
+${inv.memo ? `<p><b>Memo:</b> ${escapeHtml(inv.memo)}</p>` : ""}`;
+
+  try {
+    await sendMail(
+      {
+        host: cfgRow.smtp_host,
+        port: Number(cfgRow.smtp_port ?? 587),
+        secure: Boolean(cfgRow.smtp_secure),
+        user: cfgRow.smtp_user ?? "",
+        pass: cfgRow.smtp_pass ?? "",
+        from,
+      },
+      { to, subject, text, html },
+    );
+  } catch (e) {
+    if (e instanceof MailerError) throw new LedgerError(`Failed to send email: ${e.message}`, 400);
+    throw e;
+  }
+
+  const upd = await db.query<{ emailed_at: string | Date }>(
+    `UPDATE sales_invoices SET emailed_at = now(), emailed_to = $1
+      WHERE id = $2 AND company_id = $3 RETURNING emailed_at`,
+    [to, id, ctx.companyId],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "EMAIL",
+    entity: "sales_invoice",
+    entityId: id,
+    detail: { to, number: inv.number, subject },
+  });
+  return {
+    id,
+    number: inv.number,
+    to,
+    subject,
+    emailedAt: upd.rows[0]?.emailed_at ?? null,
+  };
+}
+
+function dateIso(v: string | Date | null): string {
+  if (v === null || v === undefined) return "";
+  if (v instanceof Date) {
+    const m = String(v.getMonth() + 1).padStart(2, "0");
+    const d = String(v.getDate()).padStart(2, "0");
+    return `${v.getFullYear()}-${m}-${d}`;
+  }
+  return String(v).slice(0, 10);
+}
+
+function escapeHtml(v: unknown): string {
+  return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
 }
 
 export async function voidSalesInvoice(
