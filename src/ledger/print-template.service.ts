@@ -665,6 +665,7 @@ export async function renderDocument(
     company_email: settings.email ?? "",
     company_npwp: settings.npwp ?? "",
     tax_pkp_number: settings.pkpNumber ?? "",
+    tax_pkp_registration_date: settings.pkpRegistrationDate ?? "",
     tax_klu: settings.kluCode ?? "",
     tax_nitku: settings.nitku ?? "",
     tax_address: settings.taxAddress ?? "",

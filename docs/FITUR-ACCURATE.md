@@ -576,3 +576,8 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - Field tanggal pengukuhan hilang dari `missing` setelah diisi melalui `PUT /api/v1/settings`.
   - Test `test/f99-tax-profile-registration-date.test.ts` memverifikasi status belum lengkap dan lengkap.
 
+- **F100**: Tanggal pengukuhan PKP pada desain cetakan:
+  - Variabel layout `{{tax_pkp_registration_date}}` mengambil tanggal pengukuhan PKP dari profil pajak perusahaan.
+  - Variabel aman menjadi kosong bila tanggal belum diisi dan dapat dipakai pada elemen teks, QR, atau barcode seperti variabel profil pajak lainnya.
+  - Test `test/f100-tax-profile-registration-date-print.test.ts` memverifikasi tanggal tampil pada cetakan faktur.
+
