@@ -746,3 +746,11 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - `report-format.service.ts`: `"sales-by-brand"` ditambahkan ke `REPORT_TYPES` sehingga bisa disimpan sebagai format laporan.
   - UI `public/index.html`: tombol unduh CSV "Penjualan per Merek", tombol laporan lanjutan, dan opsi pilih laporan.
   - Test `test/f122-sales-by-brand.test.ts` (3 test): pengelompokan per merek (merek via `brands`, teks merek bebas, tanpa merek) + total + porsi + CSV; validasi rentang tanggal; format laporan tersimpan `sales-by-brand`.
+
+- **F123**: Laporan Matriks Penjualan (Barang × Pelanggan dua arah):
+  - `reports.service.ts`: `salesMatrix(db, companyId, from?, to?, rows?)` — agregasi qty & nilai dari `deliveries`/`delivery_lines` berstatus `POSTED` (join `sales_order_lines` → `items`, `sales_orders` → `contacts`), dimensi baris `item` (default) atau `customer`; pelanggan = `contacts.name`, fallback `sales_orders.customer_name`, fallback `"Tanpa Pelanggan"`; barang = `items.name`, fallback deskripsi baris, fallback `"Tanpa Barang"`; respons berisi `rowDimension`, `columns[]` (key, label, qty, amount, sharePct), `rows[]` (key, label, qty, amount, sharePct, `cells` sparse per kolom), `totals`; baris & kolom urut nilai terbesar; `rows` selain `item`/`customer` → 400 `rows must be item or customer`.
+  - `reports.controller.ts`: route `GET /reports/sales-matrix?from=&to=&rows=`; parameter `rows` diteruskan juga ke `GET /reports/export`.
+  - `report-csv.ts`: laporan `sales-matrix` (header dinamis: dimensi baris + label kolom + `Total Qty` + `Total Nilai`; sel kosong `0.0000`), nama file `sales-matrix-<dimensi>-<from>-<to>.csv`.
+  - `report-format.service.ts`: `"sales-matrix"` di `REPORT_TYPES`, `rows` di `CONFIG_KEYS` sehingga dimensi ikut tersimpan di format laporan.
+  - UI `public/index.html`: tombol CSV "Matriks Penjualan", select "Baris" (Barang/Pelanggan), tombol laporan lanjutan dengan tabel pivot, dan opsi pilih laporan.
+  - Test `test/f123-sales-matrix.test.ts` (3 test): matriks Barang×Pelanggan (qty, nilai, total, porsi, sel kosong); pembalikan sumbu `rows=customer`; validasi dimensi (400) + ekspor CSV.

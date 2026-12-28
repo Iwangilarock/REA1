@@ -13,6 +13,7 @@ import {
   grossProfitByItem,
   grossProfitByCategory,
   salesByBrand,
+  salesMatrix,
   netWorthChart,
   salesVsProfit,
   incomeStatement,
@@ -69,6 +70,7 @@ export async function buildReportCsv(
     to?: string;
     itemId?: string;
     granularity?: string;
+    rows?: string;
     customer?: string;
     supplier?: string;
     kind?: string;
@@ -372,6 +374,24 @@ export async function buildReportCsv(
         filename: `sales-by-brand${suffix([from, to])}.csv`,
         header: ["Merek", "Qty Terjual", "Pendapatan", "HPP", "Laba Kotor", "Margin (%)", "Porsi (%)"],
         rows: r.rows.map((x) => [x.brandName, x.qtySold, x.revenue, x.cogs, x.grossProfit, x.grossMarginPct, x.sharePct]),
+      };
+    }
+    case "sales-matrix": {
+      const r = await salesMatrix(db, companyId, q.from, q.to, q.rows);
+      return {
+        filename: `sales-matrix-${r.rowDimension}${suffix([from, to])}.csv`,
+        header: [
+          r.rowDimension === "item" ? "Barang" : "Pelanggan",
+          ...r.columns.map((c) => c.label),
+          "Total Qty",
+          "Total Nilai",
+        ],
+        rows: r.rows.map((x) => [
+          x.label,
+          ...r.columns.map((c) => x.cells[c.key]?.amount ?? "0.0000"),
+          x.qty,
+          x.amount,
+        ]),
       };
     }
     case "profit-after-tax": {

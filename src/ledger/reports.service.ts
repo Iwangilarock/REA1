@@ -1664,6 +1664,108 @@ export async function salesByBrand(db: Queryable, companyId: string, fromRaw?: s
   };
 }
 
+type SalesMatrixRows = "item" | "customer";
+
+function parseMatrixRows(v: string | undefined): SalesMatrixRows {
+  if (v === undefined || v === "" || v === "item") return "item";
+  if (v === "customer") return "customer";
+  throw new LedgerError("rows must be item or customer", 400);
+}
+
+export async function salesMatrix(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  rowsRaw?: string,
+) {
+  const { from, to } = requireRange(fromRaw, toRaw);
+  const rowDimension = parseMatrixRows(rowsRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const r = await db.query<{
+    item_key: string; item_label: string; customer_key: string; customer_label: string; qty: string; amount: string;
+  }>(
+    `SELECT COALESCE(sol.item_id::text, '') AS item_key,
+            COALESCE(NULLIF(btrim(i.name),''), NULLIF(btrim(sol.description),''), 'Tanpa Barang') AS item_label,
+            COALESCE(so.contact_id::text, lower(btrim(so.customer_name))) AS customer_key,
+            COALESCE(NULLIF(btrim(c.name),''), NULLIF(btrim(so.customer_name),''), 'Tanpa Pelanggan') AS customer_label,
+            COALESCE(SUM(dl.qty),0) AS qty,
+            COALESCE(SUM(dl.amount),0) AS amount
+       FROM deliveries d
+       JOIN delivery_lines dl ON dl.delivery_id = d.id AND dl.company_id = d.company_id
+       JOIN sales_order_lines sol ON sol.id = dl.so_line_id AND sol.company_id = d.company_id
+       JOIN sales_orders so ON so.id = d.so_id AND so.company_id = d.company_id
+       LEFT JOIN items i ON i.id = sol.item_id AND i.company_id = d.company_id
+       LEFT JOIN contacts c ON c.id = so.contact_id AND c.company_id = d.company_id
+      WHERE d.company_id = $1 AND d.status = 'POSTED' AND d.date >= $2 AND d.date <= $3
+      GROUP BY 1, 2, 3, 4`,
+    [companyId, from, to],
+  );
+  type Agg = { key: string; label: string; qty: bigint; amount: bigint };
+  const rowAgg = new Map<string, Agg>();
+  const colAgg = new Map<string, Agg>();
+  const cells = new Map<string, { qty: bigint; amount: bigint }>();
+  const bump = (m: Map<string, Agg>, key: string, label: string, qty: bigint, amount: bigint) => {
+    const cur = m.get(key) ?? { key, label, qty: 0n, amount: 0n };
+    cur.qty += qty;
+    cur.amount += amount;
+    m.set(key, cur);
+  };
+  for (const x of r.rows) {
+    const qty = dec(x.qty);
+    const amount = dec(x.amount);
+    const rowKey = rowDimension === "item" ? x.item_key : x.customer_key;
+    const rowLabel = rowDimension === "item" ? x.item_label : x.customer_label;
+    const colKey = rowDimension === "item" ? x.customer_key : x.item_key;
+    const colLabel = rowDimension === "item" ? x.customer_label : x.item_label;
+    bump(rowAgg, rowKey, rowLabel, qty, amount);
+    bump(colAgg, colKey, colLabel, qty, amount);
+    const ck = `${rowKey}\u0000${colKey}`;
+    const cell = cells.get(ck) ?? { qty: 0n, amount: 0n };
+    cell.qty += qty;
+    cell.amount += amount;
+    cells.set(ck, cell);
+  }
+  const byAmount = (a: Agg, b: Agg) => (b.amount > a.amount ? 1 : b.amount < a.amount ? -1 : a.label.localeCompare(b.label));
+  const rowList = [...rowAgg.values()].sort(byAmount);
+  const colList = [...colAgg.values()].sort(byAmount);
+  let totalQty = 0n;
+  let totalAmount = 0n;
+  for (const v of rowAgg.values()) {
+    totalQty += v.qty;
+    totalAmount += v.amount;
+  }
+  return {
+    from,
+    to,
+    dateFormat,
+    rowDimension,
+    columns: colList.map((c) => ({
+      key: c.key,
+      label: c.label,
+      qty: fmt(c.qty),
+      amount: fmt(c.amount),
+      sharePct: pct2(c.amount, totalAmount),
+    })),
+    rows: rowList.map((rw) => {
+      const cellOut: Record<string, { qty: string; amount: string }> = {};
+      for (const c of colList) {
+        const cell = cells.get(`${rw.key}\u0000${c.key}`);
+        if (cell) cellOut[c.key] = { qty: fmt(cell.qty), amount: fmt(cell.amount) };
+      }
+      return {
+        key: rw.key,
+        label: rw.label,
+        qty: fmt(rw.qty),
+        amount: fmt(rw.amount),
+        sharePct: pct2(rw.amount, totalAmount),
+        cells: cellOut,
+      };
+    }),
+    totals: { qty: fmt(totalQty), amount: fmt(totalAmount) },
+  };
+}
+
 export async function profitAfterTax(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
   const { from, to } = requireRange(fromRaw, toRaw);
   const dateFormat = await getReportDateFormat(db, companyId);

@@ -1472,6 +1472,7 @@
             <button class="ghost" data-csv="cash-flow-indirect" data-range="1">Arus Kas Tidak Langsung</button>
             <button class="ghost" data-csv="sales-by-customer" data-range="1">Penjualan per Pelanggan</button>
             <button class="ghost" data-csv="sales-by-brand" data-range="1">Penjualan per Merek</button>
+            <button class="ghost" data-csv="sales-matrix" data-range="1">Matriks Penjualan</button>
             <button class="ghost" data-csv="cogs" data-range="1">HPP</button>
             <button class="ghost" data-csv="gross-profit-by-item" data-range="1">Laba Kotor per Barang</button>
             <button class="ghost" data-csv="assets-by-location">Aset per Lokasi</button>
@@ -1487,11 +1488,13 @@
             <label>Pihak<input id="advParty" placeholder="Pelanggan/Pemasok" /></label>
             <label>Tipe<select id="advType"><option value="">Semua</option><option value="SALES">Penjualan</option><option value="PURCHASE">Pembelian</option></select></label>
             <label>Periode<select id="advGran"><option value="month">Bulan</option><option value="quarter">Kuartal</option><option value="year">Tahun</option></select></label>
+            <label>Baris<select id="advRows"><option value="item">Barang</option><option value="customer">Pelanggan</option></select></label>
             <label>Rekening<select id="advBank"><option value="">Semua</option></select></label>
             <button class="ghost" data-adv="bank-history">Histori Bank</button>
             <button class="ghost" data-adv="purchases-by-supplier">Pembelian per Pemasok</button>
             <button class="ghost" data-adv="gross-profit-by-category">Laba per Kategori</button>
             <button class="ghost" data-adv="sales-by-brand">Penjualan per Merek</button>
+            <button class="ghost" data-adv="sales-matrix">Matriks Penjualan</button>
             <button class="ghost" data-adv="profit-after-tax">Laba Setelah Pajak</button>
             <button class="ghost" data-adv="unprocessed-sales-orders">Pesanan Belum Proses</button>
             <button class="ghost" data-adv="unprocessed-delivery-qty">Qty DO Belum Diproses</button>
@@ -1632,6 +1635,7 @@
               <option value="purchases-by-supplier">Pembelian per Pemasok</option>
               <option value="gross-profit-by-category">Laba per Kategori</option>
               <option value="sales-by-brand">Penjualan per Merek</option>
+              <option value="sales-matrix">Matriks Penjualan</option>
               <option value="profit-after-tax">Laba Setelah Pajak</option>
             </select></label>
             <button id="rfSave">Simpan Format</button>
@@ -6423,7 +6427,11 @@
       function f74Query(name) {
         const q = new URLSearchParams();
         const today = new Date().toISOString().slice(0, 10);
-        if (name === "balance-sheet-skontro" || name === "financial-focus") {
+        if (name === "sales-matrix") {
+          if ($("advFrom").value) q.set("from", $("advFrom").value);
+          if ($("advTo").value) q.set("to", $("advTo").value);
+          q.set("rows", $("advRows") ? $("advRows").value : "item");
+        } else if (name === "balance-sheet-skontro" || name === "financial-focus") {
           q.set("asOf", $("f74AsOf").value || $("advTo").value || today);
         } else if (name === "financial-ratios" || name === "financial-charts") {
           if ($("advFrom").value) q.set("from", $("advFrom").value);
@@ -6571,6 +6579,15 @@
             setMsg("advMsg", `${rows.length} baris`, "ok");
             return;
           }
+          if (name === "sales-matrix") {
+            const cols = r.columns || [];
+            $("nwChart").style.display = "none";
+            $("advHead").innerHTML = `<tr><th>${r.rowDimension === "item" ? "Barang" : "Pelanggan"}</th>${cols.map((c) => `<th class="num">${c.label}</th>`).join("")}<th class="num">Qty</th><th class="num">Nilai</th></tr>`;
+            $("advBody").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.label}</td>${cols.map((c) => `<td class="num">${(x.cells || {})[c.key]?.amount ?? ""}</td>`).join("")}<td class="num">${x.qty}</td><td class="num">${x.amount}</td></tr>`).join("");
+            $("advSummary").innerHTML = `Total qty: <b>${r.totals.qty}</b> · Total nilai: <b>${r.totals.amount}</b> · ${(r.rows || []).length} baris × ${cols.length} kolom`;
+            setMsg("advMsg", `${(r.rows || []).length} baris`, "ok");
+            return;
+          }
           const rows = name === "bank-history" ? (r.entries || []) : (r.rows || []);
           const metaKeys = ["rows","entries","accounts","rows","totals","from","to","dateFormat","lines","taxLines","openingBalance","customer","supplier","byCustomer","bySupplier","applications","refunds","kind","party","type","granularity","columns","compareFrom","compareTo","retainedEarnings","unclosedNetIncome","total"];
           const keys = rows.length ? Object.keys(rows[0]) : Object.keys(r).filter((k) => !metaKeys.includes(k));
@@ -6630,6 +6647,7 @@
         $("advParty").value = c.customer || c.supplier || "";
         $("advType").value = c.type || "";
         if (c.granularity) $("advGran").value = c.granularity;
+        if (c.rows && $("advRows")) $("advRows").value = c.rows;
         const btn = document.querySelector(`[data-adv="${f.report}"]`);
         if (btn) { btn.click(); setMsg("rfMsg", `Format "${f.name}" dimuat`, "ok"); }
         else setMsg("rfMsg", `Tombol laporan ${f.report} tidak tersedia`, "err");
@@ -6645,6 +6663,7 @@
           if (party) config.customer = party;
           if ($("advType").value) config.type = $("advType").value;
           config.granularity = $("advGran").value;
+          if ($("rfReport").value === "sales-matrix" && $("advRows")) config.rows = $("advRows").value;
           try {
             await api("/report-formats", { name, report: $("rfReport").value, config });
             setMsg("rfMsg", `Format "${name}" disimpan`, "ok");

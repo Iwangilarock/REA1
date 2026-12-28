@@ -15,6 +15,7 @@ import {
   grossProfitByItem,
   grossProfitByCategory,
   salesByBrand,
+  salesMatrix,
   profitAfterTax,
   netWorthChart,
   salesVsProfit,
@@ -283,6 +284,7 @@ export class ReportsController {
     @Query("to") to?: string,
     @Query("itemId") itemId?: string,
     @Query("granularity") granularity?: string,
+    @Query("rows") rows?: string,
     @Query("customer") customer?: string,
     @Query("supplier") supplier?: string,
     @Query("kind") kind?: string,
@@ -300,6 +302,7 @@ export class ReportsController {
       to,
       itemId,
       granularity,
+      rows,
       customer,
       supplier,
       kind,
@@ -372,6 +375,17 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return salesByBrand(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/sales-matrix")
+  async salesMatrix(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("rows") rows?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return salesMatrix(db, ctx.companyId, from, to, rows);
   }
 
   @Get("reports/profit-after-tax")
