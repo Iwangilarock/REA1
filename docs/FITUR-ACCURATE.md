@@ -1007,3 +1007,10 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - UI `public/index.html`: tombol "Laba/Rugi Selisih Kurs" + "CSV Laba/Rugi Selisih Kurs" di panel laporan lanjutan (`F76_ADV`, `f76Query` mengirim `from`, `to`, `asOf`).
   - Test `test/f154-fx-gain-loss.test.ts` (3 test): terealisasi 500 USD @15000 dibayar @16000 → gain 500.000, filter tanggal; tidak terealisasi USD 100 @16000 direvaluasi @16500 → gain 50.000, filter `currency`; validasi tanggal 400 + CSV.
   - Docs: `docs/source/riset-laporan.md` baris "Laba/Rugi Terealisasi; Laba/Rugi Tidak Terealisasi" → ADA (F154); `docs/source/riset-pengaturan.md` status F154; `docs/audit/runtime-routes.txt` +1 route.
+- **F155**: Laporan Check In per Karyawan (Tenaga Penjual):
+  - `src/ledger/reports.service.ts`: `salesCheckinsReport(db, companyId, from?, to?, sales?)` — query `sales_checkins` + agregat `checkin_transactions`, `rows` per check-in (sales, waktu, pelanggan, cabang, kontak, jumlah & nilai transaksi, catatan), `bySales` per sales (check-ins, pelanggan unik, transaksi, nilai, periode pertama/terakhir), `totals`.
+  - `src/ledger/reports.controller.ts`: `GET /api/v1/reports/sales-checkins`; param `sales` ditambah ke `GET /reports/export`.
+  - `src/ledger/report-csv.ts`: kasus `sales-checkins` (8 kolom + baris Jumlah).
+  - `public/index.html`: tombol "Check In per Karyawan" + CSV di Laporan Lanjutan (filter `sales` lewat input pihak).
+  - `test/f155-sales-checkins.test.ts`: 2 test (rekap per sales 3 check-in/2 karyawan/nilai 225000; filter nama, rentang kosong, validasi 400, CSV).
+  - Docs: `docs/source/riset-laporan.md` baris "Check In per Karyawan" → ADA (F155); `docs/source/riset-pengaturan.md` status F155; `docs/audit/runtime-routes.txt` +1 route.

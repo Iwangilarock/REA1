@@ -764,3 +764,4 @@ GET /api/v1/work-order-stages
 POST /api/v1/work-orders/:id/stages
 PUT /api/v1/work-order-stages/:id
 DELETE /api/v1/work-order-stages/:id
+GET /api/v1/reports/sales-checkins

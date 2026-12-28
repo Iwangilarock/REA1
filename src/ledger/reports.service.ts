@@ -5230,3 +5230,105 @@ export async function fxGainLossReport(
     },
   };
 }
+
+// F155: Laporan Check In per Karyawan (tenaga penjual) — riwayat kunjungan sales_checkins.
+export async function salesCheckinsReport(
+  db: Queryable,
+  companyId: string,
+  fromInput?: string,
+  toInput?: string,
+  salesInput?: string,
+) {
+  const from = fromInput && fromInput !== "" ? fromInput : undefined;
+  const to = toInput && toInput !== "" ? toInput : undefined;
+  if (from && !isValidDate(from)) throw new LedgerError("Invalid date", 400);
+  if (to && !isValidDate(to)) throw new LedgerError("Invalid date", 400);
+  if (from && to && from > to) throw new LedgerError("from must be <= to", 400);
+  const sales = salesInput && salesInput.trim() !== "" ? salesInput.trim() : undefined;
+
+  const params: unknown[] = [companyId];
+  let sql = `SELECT sc.id, sc.sales_id, sc.sales_name, sc.customer_id, sc.customer_name,
+                    sc.branch, sc.contact_name, sc.note, sc.checked_at::text AS checked_at,
+                    COALESCE(tx.cnt, 0) AS tx_count, COALESCE(tx.total, 0) AS tx_amount
+               FROM sales_checkins sc
+               LEFT JOIN (SELECT checkin_id, COUNT(*) AS cnt, SUM(amount) AS total
+                            FROM checkin_transactions WHERE company_id = $1 GROUP BY checkin_id) tx
+                 ON tx.checkin_id = sc.id
+              WHERE sc.company_id = $1`;
+  if (from) { params.push(from); sql += ` AND sc.checked_at >= $${params.length}::date`; }
+  if (to) { params.push(to); sql += ` AND sc.checked_at < ($${params.length}::date + interval '1 day')`; }
+  if (sales) {
+    params.push(sales);
+    const p1 = params.length;
+    params.push(`%${sales}%`);
+    const p2 = params.length;
+    sql += ` AND (sc.sales_name ILIKE $${p2} OR sc.sales_id::text = $${p1})`;
+  }
+  sql += ` ORDER BY sc.sales_name, sc.checked_at, sc.id`;
+  const q = await db.query<{
+    id: string; sales_id: string | null; sales_name: string; customer_id: string | null;
+    customer_name: string; branch: string; contact_name: string; note: string;
+    checked_at: string; tx_count: number | string; tx_amount: string;
+  }>(sql, params);
+
+  const rows = q.rows.map((r) => ({
+    salesName: r.sales_name,
+    checkedAt: r.checked_at,
+    customerName: r.customer_name,
+    branch: r.branch,
+    contactName: r.contact_name,
+    transactions: Number(r.tx_count),
+    amount: fmt(dec(r.tx_amount)),
+    note: r.note,
+  }));
+
+  type Agg = {
+    salesId: string | null; salesName: string; checkins: number;
+    customers: Set<string>; transactions: number; amount: bigint;
+    firstCheckin: string; lastCheckin: string;
+  };
+  const byKey = new Map<string, Agg>();
+  for (const r of q.rows) {
+    const key = r.sales_id ?? `name:${r.sales_name}`;
+    let a = byKey.get(key);
+    const at = String(r.checked_at).slice(0, 19).replace(" ", "T");
+    if (!a) {
+      a = { salesId: r.sales_id, salesName: r.sales_name, checkins: 0, customers: new Set(), transactions: 0, amount: 0n, firstCheckin: at, lastCheckin: at };
+      byKey.set(key, a);
+    }
+    a.checkins += 1;
+    a.customers.add(r.customer_id ?? `name:${r.customer_name}`);
+    a.transactions += Number(r.tx_count);
+    a.amount += dec(r.tx_amount);
+    if (at < a.firstCheckin) a.firstCheckin = at;
+    if (at > a.lastCheckin) a.lastCheckin = at;
+  }
+  const bySales = [...byKey.values()]
+    .map((a) => ({
+      salesId: a.salesId, salesName: a.salesName, checkins: a.checkins,
+      customers: a.customers.size, transactions: a.transactions, amount: fmt(a.amount),
+      firstCheckin: a.firstCheckin, lastCheckin: a.lastCheckin,
+    }))
+    .sort((a, b) => b.checkins - a.checkins || a.salesName.localeCompare(b.salesName));
+
+  const allCustomers = new Set<string>();
+  for (const r of q.rows) allCustomers.add(r.customer_id ?? `name:${r.customer_name}`);
+  const totalCheckins = q.rows.length;
+  const totalTx = q.rows.reduce((s, r) => s + Number(r.tx_count), 0);
+  const totalAmount = q.rows.reduce((s, r) => s + dec(r.tx_amount), 0n);
+
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    sales: sales ?? null,
+    rows,
+    bySales,
+    totals: {
+      employees: bySales.length,
+      checkins: totalCheckins,
+      customers: allCustomers.size,
+      transactions: totalTx,
+      amount: fmt(totalAmount),
+    },
+  };
+}

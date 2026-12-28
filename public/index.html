@@ -1556,6 +1556,8 @@
             <button class="ghost" data-advcsv="work-order-stages">CSV Tahapan per Perintah Kerja</button>
             <button class="ghost" data-adv="fx-gain-loss">Laba/Rugi Selisih Kurs</button>
             <button class="ghost" data-advcsv="fx-gain-loss">CSV Laba/Rugi Selisih Kurs</button>
+            <button class="ghost" data-adv="sales-checkins">Check In per Karyawan</button>
+            <button class="ghost" data-advcsv="sales-checkins">CSV Check In per Karyawan</button>
             <button class="ghost" data-adv="assets-by-category">Aset Tetap per Kategori</button>
             <button class="ghost" data-advcsv="assets-by-category">CSV Aset Tetap per Kategori</button>
             <button class="ghost" data-adv="fixed-asset-changes">Histori Perubahan Aset</button>
@@ -6599,6 +6601,7 @@
               if (name === "item-bundles" && $("advItem") && $("advItem").value) q.set("itemId", $("advItem").value);
               if (name === "sales-detail-by-item" && $("advItem") && $("advItem").value) q.set("itemId", $("advItem").value);
               if (name === "sales-detail-by-customer" && $("advParty").value.trim()) q.set("customer", $("advParty").value.trim());
+              if (name === "sales-checkins" && $("advParty").value.trim()) q.set("sales", $("advParty").value.trim());
               if (name === "aging-receivable-chart" || name === "aging-payable-chart") {
                 q.delete("from"); q.delete("to");
                 q.set("asOf", $("advTo").value || $("advFrom").value || new Date().toISOString().slice(0, 10));
@@ -6703,6 +6706,7 @@
           if ($("advType").value) q.set("type", $("advType").value);
           if (name === "sales-detail-by-item" && $("advItem") && $("advItem").value) q.set("itemId", $("advItem").value);
           if (name === "sales-detail-by-customer" && party) { q.delete("party"); q.set("customer", party); }
+          if (name === "sales-checkins" && party) { q.delete("party"); q.set("sales", party); }
           if (name === "sales-share" && b.dataset.groupby) q.set("groupBy", b.dataset.groupby);
           if (name === "price-adjustments") {
             if ($("advSalesCategory") && $("advSalesCategory").value) q.set("salesCategoryId", $("advSalesCategory").value);

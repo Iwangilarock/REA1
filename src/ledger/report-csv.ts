@@ -8,6 +8,7 @@ import {
   fixedAssetChangesReport,
   fixedAssetDetailReport,
   fxGainLossReport,
+  salesCheckinsReport,
   installmentScheduleReport,
   balanceSheet,
   balanceSheetMulti,
@@ -130,6 +131,7 @@ export async function buildReportCsv(
     assetId?: string;
     processType?: string;
     currency?: string;
+    sales?: string;
   },
 ): Promise<Table> {
   const asOf = optDate(q.asOf);
@@ -510,6 +512,19 @@ export async function buildReportCsv(
         filename: `alokasi-overhead-manufaktur${suffix([from, to])}.csv`,
         header: ["No Alokasi", "Tanggal", "No Perintah Kerja", "Kode Barang", "Nama Barang", "Jenis", "Pemasok", "Akun Kredit", "Nilai", "Memo"],
         rows: r.rows.map((x) => [x.number, x.date, x.woNumber, x.itemCode, x.itemName, x.kind, x.vendorName, `${x.accountCode} ${x.accountName}`.trim(), x.amount, x.memo]),
+      };
+    }
+    case "sales-checkins": {
+      const r = await salesCheckinsReport(db, companyId, q.from, q.to, q.sales);
+      const rows: Cell[][] = r.rows.map((x) => [
+        x.salesName, x.checkedAt, x.customerName, x.branch, x.contactName,
+        x.transactions, x.amount, x.note,
+      ]);
+      rows.push(["Jumlah", "", "", "", "", r.totals.transactions, r.totals.amount, `${r.totals.checkins} check-in`]);
+      return {
+        filename: `check-in-per-karyawan${suffix([from, to])}.csv`,
+        header: ["Karyawan", "Waktu Check In", "Pelanggan", "Cabang", "Kontak", "Jumlah Transaksi", "Nilai Transaksi", "Catatan"],
+        rows,
       };
     }
     case "fx-gain-loss": {

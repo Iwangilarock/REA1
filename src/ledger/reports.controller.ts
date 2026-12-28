@@ -13,6 +13,7 @@ import {
   fixedAssetChangesReport,
   fixedAssetDetailReport,
   fxGainLossReport,
+  salesCheckinsReport,
   installmentScheduleReport,
   pph23PaymentReport,
   cashFlow,
@@ -356,6 +357,17 @@ export class ReportsController {
     return fixedAssetChangesReport(db, ctx.companyId, assetId, from, to);
   }
 
+  @Get("reports/sales-checkins")
+  async salesCheckins(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("sales") sales?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return salesCheckinsReport(db, ctx.companyId, from, to, sales);
+  }
+
   @Get("reports/fx-gain-loss")
   async fxGainLoss(
     @Req() req: Request,
@@ -456,6 +468,7 @@ export class ReportsController {
     @Query("bomId") bomId?: string,
     @Query("processType") processType?: string,
     @Query("currency") currency?: string,
+    @Query("sales") sales?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     const table = await buildReportCsv(db, ctx.companyId, report, {
@@ -464,6 +477,7 @@ export class ReportsController {
       bomId,
       processType,
       currency,
+      sales,
       asOf,
       from,
       to,
