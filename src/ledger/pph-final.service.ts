@@ -405,3 +405,90 @@ export async function pphFinalBupot(db: Queryable, companyId: string, month?: st
   });
   return { month: m, rows, total: { baseAmount: fmt(base), amount: fmt(amount) } };
 }
+
+// PPh 15 (pelayaran/penerbangan dalam negeri): norma atas peredaran bruto.
+export const PPH15_NORMA = [
+  { code: "PENERBANGAN_DALAM_NEGERI", label: "Penerbangan dalam negeri", rate: "1.2" },
+  { code: "PELAYARAN_DALAM_NEGERI", label: "Pelayaran dalam negeri", rate: "1.8" },
+] as const;
+
+function monthOrCurrent(month?: string): string {
+  const m = month && month !== "" ? month : new Date().toISOString().slice(0, 7);
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)) throw new LedgerError("month must be YYYY-MM", 400);
+  return m;
+}
+
+export async function pph15Return(db: Queryable, companyId: string, month?: string) {
+  const m = monthOrCurrent(month);
+  const r = await db.query<{
+    counterpart_name: string; tax_object: string; type: string; count: number;
+    base_amount: string; amount: string;
+  }>(
+    `SELECT counterpart_name, tax_object, type, count(*)::int AS count,
+            COALESCE(sum(base_amount),0) AS base_amount, COALESCE(sum(amount),0) AS amount
+       FROM pph_final_withholdings
+      WHERE company_id = $1 AND status = 'POSTED' AND tax_kind = 'PPH_15'
+        AND to_char(date,'YYYY-MM') = $2
+      GROUP BY counterpart_name, tax_object, type
+      ORDER BY counterpart_name, tax_object`,
+    [companyId, m],
+  );
+  let base = 0n;
+  let amount = 0n;
+  const rows = r.rows.map((row) => {
+    base += dec(row.base_amount);
+    amount += dec(row.amount);
+    const norma = PPH15_NORMA.find((n) => n.code === row.tax_object);
+    return {
+      counterpartName: row.counterpart_name,
+      taxObject: row.tax_object,
+      normaLabel: norma ? norma.label : row.tax_object,
+      normaRate: norma ? norma.rate : null,
+      type: row.type,
+      count: row.count,
+      baseAmount: fmt(dec(row.base_amount)),
+      amount: fmt(dec(row.amount)),
+    };
+  });
+  return {
+    month: m,
+    norma: PPH15_NORMA,
+    rows,
+    total: {
+      count: rows.reduce((n, x) => n + x.count, 0),
+      baseAmount: fmt(base),
+      amount: fmt(amount),
+    },
+  };
+}
+
+export async function pph15ReturnCsv(db: Queryable, companyId: string, month?: string) {
+  const rep = await pph15Return(db, companyId, month);
+  return {
+    filename: `spt-pph15-${rep.month}.csv`,
+    header: ["Masa", "Pihak", "Objek Pajak", "Tipe", "Jumlah", "DPP", "PPh 15"],
+    rows: rep.rows.map((row) => [
+      rep.month, row.counterpartName, row.taxObject, row.type,
+      String(row.count), row.baseAmount, row.amount,
+    ]),
+  };
+}
+
+export async function pph15Bupot(db: Queryable, companyId: string, month?: string) {
+  const m = monthOrCurrent(month);
+  const r = await db.query<Row>(
+    `${SELECT_BASE} WHERE w.company_id = $1 AND w.status = 'POSTED' AND w.tax_kind = 'PPH_15'
+       AND to_char(w.date,'YYYY-MM') = $2
+     ORDER BY w.date, w.number`,
+    [companyId, m],
+  );
+  let base = 0n;
+  let amount = 0n;
+  const rows = r.rows.map((row) => {
+    base += dec(row.base_amount);
+    amount += dec(row.amount);
+    const norma = PPH15_NORMA.find((n) => n.code === row.tax_object);
+    return { ...toJson(row), normaLabel: norma ? norma.label : row.tax_object, normaRate: norma ? norma.rate : null };
+  });
+  return { month: m, rows, total: { count: rows.length, baseAmount: fmt(base), amount: fmt(amount) } };
+}

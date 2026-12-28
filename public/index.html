@@ -2353,6 +2353,19 @@
           <p id="pfRepSummary"></p>
           <table><thead><tr><th>Jenis Pajak</th><th>Jenis</th><th>Lawan</th><th>Objek</th><th class="num">Jml</th><th class="num">Dasar</th><th class="num">PPh Final</th></tr></thead><tbody id="pfRepBody"></tbody></table>
 
+          <h4 style="font-size:13px;color:var(--mut);margin-top:14px">SPT Masa PPh 15 (Pelayaran / Penerbangan)</h4>
+          <div class="row" style="margin-bottom:8px">
+            <label>Bulan (YYYY-MM)<input id="p15Month" placeholder="2026-01" /></label>
+            <button id="p15Load">Tampilkan SPT PPh 15</button>
+            <button id="p15Csv" class="ghost">CSV SPT PPh 15</button>
+            <button id="p15Bupot" class="ghost">Bukti Potong PPh 15</button>
+          </div>
+          <p id="p15Msg" class="msg"></p>
+          <p id="p15Summary"></p>
+          <table><thead><tr><th>Pihak</th><th>Objek</th><th>Norma</th><th>Jenis</th><th class="num">Jml</th><th class="num">DPP</th><th class="num">PPh 15</th></tr></thead><tbody id="p15Body"></tbody></table>
+          <p id="p15BupotSummary" style="margin-top:10px"></p>
+          <table><thead><tr><th>Nomor</th><th>Tanggal</th><th>Pihak</th><th>Objek</th><th class="num">DPP</th><th class="num">Tarif %</th><th class="num">PPh 15</th></tr></thead><tbody id="p15BupotBody"></tbody></table>
+
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">e-Bupot PPh 21/26 Non-Pegawai (Bukti Potong Selain Payroll)</h3>
           <div class="row" style="margin-bottom:8px">
             <label>Jenis Pajak<select id="p21Kind"><option value="PPH_21">PPh 21</option><option value="PPH_26">PPh 26</option></select></label>
@@ -7491,6 +7504,7 @@
           $("tpayBank").innerHTML = bankOptions($("tpayBank").value, true);
         } catch (e) { setMsg("prMsg", e.message, "err"); }
         if (!$("tpayDate").value) $("tpayDate").value = today;
+        if (!$("p15Month").value) $("p15Month").value = today.slice(0, 7);
         if (!$("tpayPeriod").value) $("tpayPeriod").value = today.slice(0, 7);
         if (!$("p23Date").value) $("p23Date").value = today;
         if (!$("p21Date").value) $("p21Date").value = today;
@@ -8358,6 +8372,23 @@
         } catch (e) { setMsg("pfRepMsg", e.message, "err"); }
       };
       $("pfRepCsv").onclick = () => downloadAuthed(`/reports/pph-final-return.csv?month=${encodeURIComponent($("pfMonth").value)}`, "pfRepMsg");
+      $("p15Load").onclick = async () => {
+        try {
+          const r = await api(`/reports/pph15-return?month=${encodeURIComponent($("p15Month").value)}`);
+          $("p15Summary").innerHTML = `SPT Masa PPh 15 ${r.month} · ${r.total.count} bukti potong · Dasar <b>${money(r.total.baseAmount)}</b> · PPh 15 <b>${money(r.total.amount)}</b>`;
+          $("p15Body").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.counterpartName}</td><td>${x.taxObject}</td><td>${x.normaLabel}${x.normaRate ? ` (${x.normaRate}%)` : ""}</td><td>${x.type === "WITHHELD" ? "Dipotong" : "Dikenakan"}</td><td class="num">${x.count}</td><td class="num">${money(x.baseAmount)}</td><td class="num">${money(x.amount)}</td></tr>`).join("");
+          setMsg("p15Msg", "Laporan dimuat", "ok");
+        } catch (e) { setMsg("p15Msg", e.message, "err"); }
+      };
+      $("p15Csv").onclick = () => downloadAuthed(`/reports/pph15-return.csv?month=${encodeURIComponent($("p15Month").value)}`, "p15Msg");
+      $("p15Bupot").onclick = async () => {
+        try {
+          const r = await api(`/reports/pph15-bupot?month=${encodeURIComponent($("p15Month").value)}`);
+          $("p15BupotSummary").innerHTML = `Bukti potong PPh 15 ${r.month} · ${r.total.count} dokumen · Dasar <b>${money(r.total.baseAmount)}</b> · PPh 15 <b>${money(r.total.amount)}</b>`;
+          $("p15BupotBody").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.number}</td><td>${x.date}</td><td>${x.counterpartName}</td><td>${x.taxObject}</td><td class="num">${money(x.baseAmount)}</td><td class="num">${x.rate}</td><td class="num">${money(x.amount)}</td></tr>`).join("");
+          setMsg("p15Msg", "Bukti potong dimuat", "ok");
+        } catch (e) { setMsg("p15Msg", e.message, "err"); }
+      };
       $("p21Save").onclick = async () => {
         try {
           const body = {

@@ -63,6 +63,9 @@ import {
   pphFinalBupot,
   pphFinalReturn,
   pphFinalReturnCsv,
+  pph15Bupot,
+  pph15Return,
+  pph15ReturnCsv,
   voidPphFinalWithholding,
 } from "./pph-final.service.js";
 import { spt1771Return, spt1771ReturnCsv } from "./spt1771.service.js";
@@ -970,6 +973,34 @@ export class TaxController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
     return pphFinalBupot(db, ctx.companyId, month);
+  }
+
+  @Get("reports/pph15-return")
+  async pph15ReturnReport(@Req() req: Request, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return pph15Return(db, ctx.companyId, month);
+  }
+
+  @Get("reports/pph15-return.csv")
+  async pph15ReturnReportCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("month") month?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await pph15ReturnCsv(db, ctx.companyId, month);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("reports/pph15-bupot")
+  async pph15BupotReport(@Req() req: Request, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return pph15Bupot(db, ctx.companyId, month);
   }
 
   @Get("reports/pph-body-return")

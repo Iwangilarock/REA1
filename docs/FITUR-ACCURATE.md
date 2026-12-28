@@ -1031,3 +1031,9 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - `public/index.html`: tombol "Progres Proyek" & "Survei Proyek" di Laporan Lanjutan.
   - `test/f158-project-progress-report.test.ts`: 4 test (agregat & filter proyek; filter rentang tanggal + validasi 400; rincian survei + 404; tiga ekspor CSV).
   - Docs: `docs/source/riset-laporan.md` baris "Progres Proyek; Daftar Survei Proyek; Rincian Survei Proyek" → ADA (F158).
+- **F159**: SPT Masa PPh 15 + Bukti Potong PPh 15:
+  - `src/ledger/pph-final.service.ts`: `PPH15_NORMA` (`PENERBANGAN_DALAM_NEGERI` 1,2%, `PELAYARAN_DALAM_NEGERI` 1,8%), `pph15Return` (agregasi `pph_final_withholdings` `tax_kind = PPH_15` status POSTED per masa: pihak, objek, norma, jumlah, DPP, PPh 15 + total), `pph15ReturnCsv`, `pph15Bupot` (daftar dokumen bukti potong per masa + total).
+  - `src/ledger/tax.controller.ts`: `GET reports/pph15-return`, `GET reports/pph15-return.csv`, `GET reports/pph15-bupot` (guard modul `tax`).
+  - `public/index.html`: blok "SPT Masa PPh 15 (Pelayaran / Penerbangan)" di tab Pajak — tombol Tampilkan SPT, CSV SPT, Bukti Potong (tabel agregat + tabel bukti potong).
+  - `test/f159-pph15-return.test.ts`: 1 test (dua pemotongan BP15 pelayaran/penerbangan, bulan lain & void dikecualikan, norma pada baris, total 150.000.000 / 2.400.000, CSV, bukti potong, bulan tidak valid 400).
+  - Docs: `docs/source/riset-pajak.md` §2.20 → ADA (F159) + dua baris tabel ringkasan.

@@ -521,7 +521,7 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
 - **Output/laporan**: SPT Ps.15 dan bukti potong Ps.15.
 - **Aturan penting**: PPh 15 final atas peredaran usaha penerbangan/pelayaran tertentu; bukti potong diterbitkan
   untuk tiap transaksi; nilai PPh = tarif norma × peredaran bruto sesuai ketentuan.
-- **Status di accurate-replica**: **BELUM**.
+- **Status di accurate-replica**: **ADA** (F159) — pemotongan PPh 15 lewat `pph-final-withholdings` (`tax_kind = PPH_15`, nomor `BP15-YYYY-NNNNNN`), laporan SPT Masa PPh 15 `GET /reports/pph15-return` (+`.csv`) dengan norma `PENERBANGAN_DALAM_NEGERI` 1,2% dan `PELAYARAN_DALAM_NEGERI` 1,8%, bukti potong `GET /reports/pph15-bupot`; UI tab Pajak bagian "SPT Masa PPh 15".
 
 ### 2.21 Laporan PPN Masukan & Keluaran (daftar laporan pajak)
 
@@ -563,9 +563,9 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
 | Rekonsiliasi PPN lebih/kurang bayar | BELUM | **ADA** — `reports/vat-return` (+`.csv`), `reports/spt-ppn-1111`, `tax-payments` (4 route) |
 | Pencatatan gaji + PPh 21 | BELUM | **ADA** — `payrolls`, `employees` 24 kolom, `src/ledger/pph21.ts` (`PTKP`, `PTKP_STATUSES`, `TER_TABLE_A/B/C`, `pph21Annual`, `pph21Ter`), test `test/f67-payroll-complete.test.ts` |
 | SPT PPh 21 / 1721 / 1721-A1 / 1721-VI / bukti potong / e-PPh 2126 | BELUM | **ADA** — `reports/spt-1721` (+ 5 CSV), `reports/form-1721-vi`, `reports/pph21-1721`, `reports/pph21-1721-a1`, `reports/pph21-spt`, `reports/pph21-summary`, `reports/epph-2326` (+`.csv`) |
-| SPT PPh 23 / 15 / ePPh 2326 / 1771 | BELUM | **ADA (SEBAGIAN)** — `reports/pph23-return`, `reports/pph23-bupot`, `reports/pph-final-return`, `reports/pph-final-bupot`, `reports/pph-unifikasi`, `reports/pph-unifikasi-bupot`, `reports/epph-1771` (+`.csv`), `reports/epph-2326`; PPh 15 belum ada route pemotongan tersendiri |
+| SPT PPh 23 / 15 / ePPh 2326 / 1771 | BELUM | **ADA (SEBAGIAN)** — `reports/pph23-return`, `reports/pph23-bupot`, `reports/pph-final-return`, `reports/pph-final-bupot`, `reports/pph-unifikasi`, `reports/pph-unifikasi-bupot`, `reports/epph-1771` (+`.csv`), `reports/epph-2326`, `reports/pph15-return` (+`.csv`), `reports/pph15-bupot` (F159) |
 | PPh Final UMKM 0,5%, PPh 22, PPh 26, PPh 4(2) | BELUM | **SEBAGIAN** — master pajak 9 jenis termasuk `PPH_FINAL`, `PPH_22`, `PPH_24`, `PPH_4_2`; pemotongan `pph-final-withholdings` (`PPH_FINAL`); PPh 22 impor via `purchase-import-vats`; belum kalkulator UMKM 0,5% dan pemotongan PPh 15/22/26 otomatis |
-| SPT PPh 23 / 15 / ePPh 2326 / 1771 | BELUM | **SEBAGIAN** — PPh 23 ADA (F55: ekspor CSV ePPh 2326 PPh 23/26 + ePPh 1771 Lampiran III PPh 23, `src/ledger/epph.service.ts`); PPh 15 belum |
+| SPT PPh 23 / 15 / ePPh 2326 / 1771 | BELUM | **ADA** — PPh 23 (F55: ekspor CSV ePPh 2326 PPh 23/26 + ePPh 1771 Lampiran III PPh 23, `src/ledger/epph.service.ts`); PPh 15 (F159: `reports/pph15-return` + `.csv`, `reports/pph15-bupot`) |
 | PPh Final UMKM 0,5%, PPh 22, PPh 26, PPh 4(2) | BELUM | **BELUM** |
 
 Catatan: `docs/FITUR-ACCURATE.md` perlu diperbarui agar status Pajak/Pencatatan Gaji/SmartLink tidak lagi
