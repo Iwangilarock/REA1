@@ -1664,6 +1664,7 @@
             <label>Tarif Default PPh 21 (%)<input id="setDefaultPph21Rate" type="number" step="0.01" /></label>
             <label>Tarif Default PPh 26 (%)<input id="setDefaultPph26Rate" type="number" step="0.01" /></label>
             <label><input id="setIsPkp" type="checkbox" /> Perusahaan PKP</label>
+            <div id="taxProfileCompleteness" class="msg" style="flex:1 1 100%;padding:8px;border:1px solid var(--line);border-radius:6px">Status profil pajak: belum dimuat <button id="reloadTaxProfileCompleteness" class="ghost" type="button">Muat Ulang Status Pajak</button></div>
             <label>Tanggal Pengukuhan PKP<input id="setPkpDate" type="date" /></label>
             <label>Nomor Pengukuhan PKP<input id="setPkpNumber" /></label>
             <label>KLU<input id="setKluCode" /></label>
@@ -6841,6 +6842,18 @@
         } catch (e) { setMsg("flMsg", e.message, "err"); }
       };
 
+      async function loadTaxProfileCompleteness() {
+        try {
+          const r = await api("/settings/tax-profile-completeness");
+          const el = $("taxProfileCompleteness");
+          el.className = "msg " + (r.complete ? "ok" : "err");
+          el.innerHTML = `Status profil pajak: <b>${r.complete ? "LENGKAP" : "BELUM LENGKAP"}</b>` +
+            (r.missing?.length ? ` — kurang: ${r.missing.join(", ")}` : "") +
+            ` <button id="reloadTaxProfileCompleteness" class="ghost" type="button">Muat Ulang Status Pajak</button>`;
+          $("reloadTaxProfileCompleteness").onclick = loadTaxProfileCompleteness;
+        } catch (e) { setMsg("taxProfileCompleteness", e.message, "err"); }
+      }
+
       async function loadSettingsTab() {
         loadCustomAttributesTab();
         if (!$("setFyMonth").options.length) {
@@ -6906,6 +6919,7 @@
         await loadUnits();
         await loadBrands();
         await loadModulePrefs();
+        await loadTaxProfileCompleteness();
       }
       let mpCache = null;
       function mpControl(f, v) {

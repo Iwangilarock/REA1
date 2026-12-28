@@ -566,3 +566,8 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - Test `test/f97-tax-profile-completeness.test.ts` memverifikasi profil tidak lengkap terdeteksi dan menjadi lengkap setelah field diisi.
   - Test `test/f95-tax-profile-print-vars.test.ts` memverifikasi profil pajak tampil pada output HTML cetakan.
 
+- **F98**: Indikator kelengkapan profil pajak di UI Pengaturan:
+  - `public/index.html` menampilkan status **LENGKAP/BELUM LENGKAP** serta daftar field yang kurang pada form Pengaturan.
+  - Status dimuat dari `GET /settings/tax-profile-completeness` dan dapat dimuat ulang setelah perubahan profil.
+  - Test `test/f98-tax-profile-ui.test.ts` memverifikasi indikator, endpoint, dan tombol reload tersedia.
+
