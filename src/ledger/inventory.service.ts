@@ -587,8 +587,10 @@ export async function createItemAdjustment(
   let journalId: string | null = null;
   let journalNumber: string | null = null;
   if (absAmount > 0n) {
-    const invAccount = await accountIdByCode(db, ctx.companyId, "1300");
-    const diffAccount = await accountIdByCode(db, ctx.companyId, "5990");
+    const invPref = await getModulePreferenceValues(db, ctx.companyId, "inventory");
+    const accPref = await getModulePreferenceValues(db, ctx.companyId, "accounting");
+    const invAccount = await accountIdByCode(db, ctx.companyId, String(invPref.inventoryAccount || "1300"));
+    const diffAccount = await accountIdByCode(db, ctx.companyId, String(accPref.roundingDifferenceAccount || "5990"));
     const journal = await postJournal(db, {
       companyId: ctx.companyId,
       date: body.date,
@@ -1333,8 +1335,10 @@ export async function postStockOpname(
     throw new LedgerError("All lines must be counted before posting", 400);
   }
   const date = dateStr(o.date);
-  const invAccount = await accountIdByCode(db, ctx.companyId, "1300");
-  const diffAccount = await accountIdByCode(db, ctx.companyId, "5990");
+  const invPref = await getModulePreferenceValues(db, ctx.companyId, "inventory");
+  const accPref = await getModulePreferenceValues(db, ctx.companyId, "accounting");
+  const invAccount = await accountIdByCode(db, ctx.companyId, String(invPref.inventoryAccount || "1300"));
+  const diffAccount = await accountIdByCode(db, ctx.companyId, String(accPref.roundingDifferenceAccount || "5990"));
   const journals: { id: string; number: string }[] = [];
   const adjustments: { itemId: string; delta: string; amount: string }[] = [];
   for (const l of lines.rows) {

@@ -98,7 +98,7 @@ Legenda status (dicek ke kode `src/ledger`, `src/auth`, `db/migrations`, `docs/F
 
 **Aturan penting.** Semua akun harus sudah ada di CoA; akun default bisa diubah ke akun yang lebih spesifik; salah pilih menggeser seluruh jurnal modul tsb.
 
-**Status.** **BELUM** — tidak ada tabel pemetaan akun default (`company_settings` tidak punya kolom akun). Service saat ini memakai kode akun hardcoded (`accountByCode` di payroll/tax). *Cek kode* per modul.
+**Status.** **ADA** — `module_preferences` 17 modul. F113: akun Persediaan (`inventory.inventoryAccount`, default `1300`), HPP (`accounting.cogsAccount`, default `5100`), dan Selisih Persediaan/Stok (`accounting.roundingDifferenceAccount`, default `5990`) sekarang benar-benar dipakai pada jurnal penyesuaian persediaan, stok opname, dan jurnal HPP pengiriman barang (kode default tetap bila preferensi tidak diubah). Sisa kode akun hardcoded (mis. `1190`, `1200`, `2100`, `2110`) masih di service transaksi.
 
 ---
 
@@ -571,7 +571,7 @@ Dump `vendor-kat.txt` adalah halaman "Page Not Found", jadi tidak ada uraian fit
 | 1.1 | Tab Fitur (Perusahaan/Penjualan/Pembelian/Persediaan) | ADA | `module_preferences.general`: `salesEnabled`/`purchaseEnabled`/`inventoryEnabled`/`payrollEnabled`/`taxEnabled` (F91) + penegakan `assertModuleEnabled` 403 di service penjualan, pembelian, persediaan, gaji, pajak (F105) | — |
 | 1.2 | Preferensi Penjualan (nilai retur, termasuk pajak) | ADA | `module_preferences.sales.salesReturnTaxMode` (`EXCLUDE|INCLUDE`); retur tanpa `taxAmount` menghitung pajak proporsional dari faktur saat INCLUDE | nilai eksplisit tetap dipakai |
 | 1.3 | Preferensi Pembelian (akun selisih, update stok) | SEBAGIAN | `module_preferences.purchase`: `defaultPurchaseAccount`, `purchaseInvoiceMemo`, `purchaseOrderMemo`, `receiptMemo`, `defaultPaymentTermDays` | toggle update harga/qty penerimaan & akun selisih belum |
-| 1.4 | Preferensi Akun (akun default) | ADA | `MODULE_SPECS` 17 modul: `bank`, `accounting`, `manufacturing`, `projects`, `fixed-assets`, `shipping`, `expense`, `inventory`, dll. | sisa akun hardcoded `accountByCode` di payroll/tax |
+| 1.4 | Preferensi Akun (akun default) | ADA | `MODULE_SPECS` 17 modul: `bank`, `accounting`, `manufacturing`, `projects`, `fixed-assets`, `shipping`, `expense`, `inventory`, dll.; `inventory.inventoryAccount` (1300), `accounting.cogsAccount` (5100), `accounting.roundingDifferenceAccount` (5990) dipakai di penyesuaian persediaan, stok opname, dan HPP pengiriman (F113); `defaultSalesAccount` (4100) dipakai jurnal penjualan | sisa akun hardcoded `accountByCode` di payroll/tax dan kode `1190`/`1200`/`2100`/`2110` di penjualan/pembelian |
 | 1.5 | Preferensi Pajak (NPWP, PKP, DPP 11/12) | SEBAGIAN | `company_settings.npwp`, `tax_enabled`, `tax_rate`, `default_pph21_rate`, `default_pph26_rate`; `module_preferences.tax` | PKP, pengukuhan, KLU, NITKU, alamat pajak, DPP 11/12 belum |
 | 1.6 | Preferensi Persetujuan (toggle) | SEBAGIAN | `module_preferences.approval` (`requireApproval`, `allowOverBudget`, `emailNotification`); `approval_settings` | toggle per jenis transaksi via `entity_types` (lihat baris 3) |
 | 1.7 | Preferensi Lain-lain (format, umur, komisi, email) | SEBAGIAN | `company_settings.date_format`; `module_preferences.general`/`reports`/`email`; F103-F104 menerapkan format angka/tanggal pada UI utama | umur piutang/persediaan default & dasar komisi belum |

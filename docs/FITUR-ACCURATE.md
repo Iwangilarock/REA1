@@ -653,3 +653,10 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - Ganti nama merek memperbarui teks `brand` barang yang tertaut (via `brand_id` atau teks lama bila belum tertaut); hapus merek ditolak 400 `Brand is used by items` bila ada barang tertaut.
   - UI Persediaan: pilihan Merek saat buat barang, kolom Merek di tabel, edit merek lewat prompt (mencocokkan nama master).
   - Test `test/f112-item-brand.test.ts` memverifikasi pengisian `brandId`/`brandName`, penolakan brand id asing, auto-link teks merek, ganti/hapus tautan saat update, filter `brandId`, serta rename/hapus merek.
+
+- **F113**: Preferensi Akun Persediaan, HPP & Selisih Stok dipakai di jurnal:
+  - `module-preferences.service.ts`: modul `inventory` menambah field `inventoryAccount` ("Akun Persediaan", kind `account`, default `"1300"`), muncul otomatis di `GET/PUT /api/v1/module-preferences/inventory` dan UI preferensi modul.
+  - `inventory.service.ts`: `adjustStock` (penyesuaian persediaan) memakai `inventory.inventoryAccount` untuk akun persediaan dan `accounting.roundingDifferenceAccount` (default `"5990"`) untuk akun selisih; `postStockOpname` memakai dua preferensi yang sama.
+  - `sales.service.ts`: `createDelivery` memakai `accounting.cogsAccount` (default `"5100"`) untuk HPP dan `inventory.inventoryAccount` (default `"1300"`) untuk kredit persediaan (sebelumnya `"5100"`/`"1300"` hardcoded).
+  - Nilai akun tetap divalidasi ada di CoA perusahaan; kode yang tidak ada → 400 `Account code not found: <kode>`. Bila preferensi tidak diubah, perilaku jurnal sama persis seperti sebelumnya.
+  - Test `test/f113-preference-accounts.test.ts` memverifikasi ekspos field + validasi akun, akun kustom pada penyesuaian persediaan, stok opname, dan jurnal HPP pengiriman.

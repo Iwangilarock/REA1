@@ -76,6 +76,7 @@ export const MODULE_SPECS: Record<string, ModuleSpec> = {
       costMethod: { label: "Metode Harga Pokok", kind: "enum", default: "AVG", options: ["AVG", "FIFO"] },
       negativeStockAllowed: { label: "Stok Negatif Diizinkan", kind: "bool", default: false, column: "negative_stock_allowed" },
       quantityDecimals: { label: "Desimal Kuantitas", kind: "int", default: 4, min: 0, max: 6, column: "quantity_decimals" },
+      inventoryAccount: { label: "Akun Persediaan", kind: "account", default: "1300" },
     },
   },
   "fixed-assets": {

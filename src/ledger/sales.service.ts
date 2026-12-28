@@ -538,8 +538,10 @@ export async function createDelivery(
     { accountId: revenueAccount, credit: fmt(total) },
   ];
   if (totalHpp > 0n) {
-    const cogsAccount = await accountIdByCode(db, ctx.companyId, "5100");
-    const invAccount = await accountIdByCode(db, ctx.companyId, "1300");
+    const invPref = await getModulePreferenceValues(db, ctx.companyId, "inventory");
+    const accPref = await getModulePreferenceValues(db, ctx.companyId, "accounting");
+    const cogsAccount = await accountIdByCode(db, ctx.companyId, String(accPref.cogsAccount || "5100"));
+    const invAccount = await accountIdByCode(db, ctx.companyId, String(invPref.inventoryAccount || "1300"));
     journalLines.push({ accountId: cogsAccount, debit: fmt(totalHpp) });
     journalLines.push({ accountId: invAccount, credit: fmt(totalHpp) });
   }
