@@ -888,6 +888,14 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - Test `test/f139-fixed-asset-detail.test.ts` (1 test): komponen biaya + penyesuaian + akumulasi/penyusutan berjalan, total agregat, filter `asOf`, `asOf` invalid 400, ekspor CSV.
   - Docs: `docs/source/riset-laporan.md` baris "Detail Aset Tetap" menjadi ADA (F139); `docs/audit/runtime-routes.txt` ditambah 1 route.
 
+- **F141**: Pembayaran PPh Penjualan & Pembelian (PPh 23 dipotong vs setor):
+  - `src/ledger/reports.service.ts`: `pph23PaymentReport(db, companyId, month?, type?)` — `type=PURCHASE` (default) ambil `pph23_withholdings` `WITHHELD` POSTED per masa (`to_char(date,'YYYY-MM')`), `type=SALES` ambil `RECEIVED`; join `contacts.npwp`; `totals` (`count`, `baseAmount`, `amount`, `deposited`, `outstanding`, `status`): untuk PURCHASE `deposited` = `SUM(tax_payments)` `tax_kind='PPH_23'` `period=month` POSTED, `outstanding = amount − deposited`, status `LUNAS`/`KURANG SETOR`; untuk SALES `deposited = amount` (dipotong pelanggan), status `DIPOTONG PELANGGAN`; `month` tidak valid / `type` asing → 400.
+  - `src/ledger/reports.controller.ts`: `GET /api/v1/reports/pph23-payments` (`month`, `from` alias → bulan, `type`); `GET /api/v1/reports/export` menerima `month`.
+  - `src/ledger/report-csv.ts`: kasus `pph23-payments` (9 kolom + baris Jumlah), nama file `pph23-penjualan|pembelian-<YYYY-MM>.csv`.
+  - UI `public/index.html`: tombol "Pembayaran PPh Pembelian" + "CSV Pembayaran PPh" di panel laporan lanjutan.
+  - Test `test/f141-pph23-payments.test.ts` (1 test): withhold 10.000.000×2% → outstanding 200.000 `KURANG SETOR`, setoran SSP 200.000 → `LUNAS`, bupot RECEIVED type SALES, bulan kosong, validasi 400, CSV.
+  - Docs: `docs/source/riset-laporan.md` baris "Pembayaran PPh Penjualan"/"Pembayaran PPh Pembelian" → ADA (F141); `docs/source/riset-pengaturan.md` §9; `docs/audit/runtime-routes.txt` +1 route.
+
 - **F140**: Jadwal Pembayaran per Termin (Syarat Pembayaran Cicilan):
   - `src/ledger/reports.service.ts`: `installmentScheduleReport(db, companyId, asOf?, customer?)` — ambil faktur penjualan ber-status `POSTED`/`PAID` dengan `payment_term_id` (tanggal ≤ `asOf`), pecah nilai piutang (`total + tax − withholding`) ke tiap `payment_term_installments` (`percent`, termin terakhir menyerap sisa pembulatan; syarat tanpa cicilan jadi 1 termin 100%), jatuh tempo `date + days`, alokasi kredit (`sales_receipts` POSTED + `sales_returns` POSTED + `down_payment_applications` SALES POSTED) berurutan per termin (FIFO), status `LUNAS` / `JATUH TEMPO` / `BELUM`; `totals` (`invoiceCount`, `installmentCount`, `overdueCount`, `amount`, `paid`, `outstanding`, `overdueAmount`); `asOf` tidak valid → 400.
   - `src/ledger/reports.controller.ts`: `GET /api/v1/reports/installment-schedule` (`asOf`, `customer`, alias `party`).

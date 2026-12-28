@@ -3717,3 +3717,70 @@ export async function installmentScheduleReport(
     },
   };
 }
+
+export async function pph23PaymentReport(
+  db: Queryable,
+  companyId: string,
+  monthRaw?: string,
+  typeRaw?: string,
+) {
+  const month = monthRaw && monthRaw !== "" ? monthRaw : new Date().toISOString().slice(0, 7);
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new LedgerError("month must be YYYY-MM", 400);
+  const type = (typeRaw && typeRaw !== "" ? typeRaw : "PURCHASE").toUpperCase();
+  if (type !== "PURCHASE" && type !== "SALES") throw new LedgerError("type must be PURCHASE or SALES", 400);
+  const wt = type === "PURCHASE" ? "WITHHELD" : "RECEIVED";
+  const r = await db.query<{
+    number: string; date: string | Date; counterpart_name: string; npwp: string;
+    tax_object: string; base_amount: string; rate: string; amount: string;
+  }>(
+    `SELECT w.number, w.date, w.counterpart_name, COALESCE(c.npwp, '') AS npwp,
+            w.tax_object, w.base_amount, w.rate, w.amount
+       FROM pph23_withholdings w
+       LEFT JOIN contacts c ON c.id = w.contact_id
+      WHERE w.company_id = $1 AND w.type = $2 AND w.status = 'POSTED'
+        AND to_char(w.date, 'YYYY-MM') = $3
+      ORDER BY w.date, w.number`,
+    [companyId, wt, month],
+  );
+  let tBase = 0n, tAmount = 0n;
+  const rows = r.rows.map((x) => {
+    const base = dec(x.base_amount);
+    const amount = dec(x.amount);
+    tBase += base; tAmount += amount;
+    return {
+      number: x.number,
+      date: x.date instanceof Date ? x.date.toISOString().slice(0, 10) : String(x.date).slice(0, 10),
+      counterpartName: x.counterpart_name,
+      npwp: x.npwp,
+      taxObject: x.tax_object,
+      baseAmount: fmt(base),
+      rate: fmt(dec(x.rate)),
+      amount: fmt(amount),
+    };
+  });
+  // PENJUALAN: PPh dipotong & disetor pelanggan. PEMBELIAN: setoran kita sendiri lewat tax_payments (SSP).
+  let deposited = tAmount;
+  if (type === "PURCHASE") {
+    const p = await db.query<{ total: string }>(
+      `SELECT COALESCE(SUM(amount),0) AS total FROM tax_payments
+        WHERE company_id = $1 AND tax_kind = 'PPH_23' AND period = $2 AND status = 'POSTED'`,
+      [companyId, month],
+    );
+    deposited = dec(p.rows[0]?.total ?? "0");
+  }
+  const outstanding = type === "PURCHASE" && tAmount > deposited ? tAmount - deposited : 0n;
+  return {
+    month,
+    type,
+    label: type === "PURCHASE" ? "Pembayaran PPh Pembelian" : "Pembayaran PPh Penjualan",
+    rows,
+    totals: {
+      count: rows.length,
+      baseAmount: fmt(tBase),
+      amount: fmt(tAmount),
+      deposited: fmt(deposited),
+      outstanding: fmt(outstanding),
+      status: outstanding > 0n ? "KURANG SETOR" : type === "SALES" ? "DIPOTONG PELANGGAN" : "LUNAS",
+    },
+  };
+}

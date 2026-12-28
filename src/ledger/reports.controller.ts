@@ -10,6 +10,7 @@ import {
   assetsByLocation,
   fixedAssetDetailReport,
   installmentScheduleReport,
+  pph23PaymentReport,
   cashFlow,
   cashFlowDetail,
   cashFlowIndirect,
@@ -283,6 +284,17 @@ export class ReportsController {
     return installmentScheduleReport(db, ctx.companyId, asOf, customer || party);
   }
 
+  @Get("reports/pph23-payments")
+  async pph23Payments(
+    @Req() req: Request,
+    @Query("month") month?: string,
+    @Query("from") from?: string,
+    @Query("type") type?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return pph23PaymentReport(db, ctx.companyId, month || (from ? from.slice(0, 7) : undefined), type);
+  }
+
   @Get("report-formats")
   async listReportFormats(@Req() req: Request, @Query("report") report?: string) {
     const { db, ctx } = await ctxOf(req);
@@ -333,6 +345,7 @@ export class ReportsController {
     @Query("branchId") branchId?: string,
     @Query("departmentId") departmentId?: string,
     @Query("projectId") projectId?: string,
+    @Query("month") month?: string,
     @Query("salesCategoryId") salesCategoryId?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
@@ -340,6 +353,7 @@ export class ReportsController {
       asOf,
       from,
       to,
+      month,
       itemId,
       granularity,
       rows,

@@ -84,7 +84,7 @@ Status di `accurate-replica` dinilai dari endpoint runtime (`docs/audit/runtime-
 | Piutang | Buku Besar Pembantu Piutang; Rincian Buku Besar Pembantu Piutang; Histori | Bisa ditelusuri manual lewat `reports/ledger` per akun | ADA (F77) — `reports/ar-ledger`; `reports/customer-dso` (+`.csv`) |
 | Piutang | Pernyataan Piutang | BELUM | ADA (F77) — `reports/customer-statement` (+`.csv`) |
 | Piutang | Pembayaran Faktur; Penerimaan Penjualan; Rincian Penerimaan Penjualan | Dokumen transaksi ada, laporannya belum | ADA (F77) — `reports/invoice-payments` (+`.csv`), `reports/payments-receipts` (+`.csv`) |
-| Piutang | Pembayaran PPh Penjualan | PPh yang dipotong pelanggan dan disetor | BELUM |
+| Piutang | Pembayaran PPh Penjualan | PPh yang dipotong pelanggan dan disetor | ADA (F141) — `reports/pph23-payments?type=SALES` (+`.csv`) |
 | Piutang | Rata-rata Pembayaran Pelanggan dan grafiknya | Rata-rata hari pelunasan (DSO) per pelanggan | ADA (F77) — `reports/customer-dso` (+`.csv`) |
 | Piutang | Limit Piutang Pelanggan; Sisa Kredit Pelanggan | BELUM | ADA (F77) — `reports/receivable-credit-limits` (+`.csv`), `customers.credit_limit` (`0072_f75_credit_limit.sql`) |
 | Piutang | Daftar Pelanggan | Master pelanggan | ADA — master pelanggan (bukan endpoint laporan) |
@@ -100,7 +100,7 @@ Status di `accurate-replica` dinilai dari endpoint runtime (`docs/audit/runtime-
 | Utang | Pernyataan Utang | BELUM | ADA (F77) — `reports/supplier-statement` (+`.csv`) |
 | Utang | Utang per Bulan | BELUM | ADA (F77) — `reports/payables-by-month` (+`.csv`) |
 | Utang | Pembayaran Faktur; Pembayaran Pembelian; Rincian Pembayaran Pembelian | Dokumen transaksi ada, laporan belum | ADA (F77) — `reports/invoice-payments` (+`.csv`), `reports/payments-receipts` (+`.csv`) |
-| Utang | Pembayaran PPh Pembelian | PPh 23 yang dipotong untuk disetor/dilaporkan | BELUM |
+| Utang | Pembayaran PPh Pembelian | PPh 23 yang dipotong untuk disetor/dilaporkan | ADA (F141) — `reports/pph23-payments` (+`.csv`), `totals.deposited` dari `tax_payments` PPH_23 |
 | Utang | Daftar Pemasok | Master pemasok: kota, termin, saldo | ADA — master pemasok (bukan endpoint laporan) |
 
 ### 2.6 Penjualan

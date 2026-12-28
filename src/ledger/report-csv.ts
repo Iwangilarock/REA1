@@ -48,6 +48,7 @@ import {
   optDate,
   productionCost,
   productionSummary,
+  pph23PaymentReport,
   salesByCustomer,
   trialBalance,
 } from "./reports.service.js";
@@ -98,6 +99,7 @@ export async function buildReportCsv(
     kind?: string;
     type?: string;
     bankAccountId?: string;
+    month?: string;
     accountId?: string;
     branchId?: string;
     departmentId?: string;
@@ -386,6 +388,18 @@ export async function buildReportCsv(
       return {
         filename: `fixed-asset-detail${suffix([asOf])}.csv`,
         header: ["Nomor", "Nama", "Kategori", "Lokasi", "Tanggal Perolehan", "Metode", "Umur (Bulan)", "Bulan Disusutkan", "Harga Perolehan", "Penyesuaian Biaya", "Total Biaya", "Nilai Residu", "Akumulasi Penyusutan", "Nilai Buku", "Status"],
+        rows,
+      };
+    }
+    case "pph23-payments": {
+      const r = await pph23PaymentReport(db, companyId, q.month || (q.from ? q.from.slice(0, 7) : undefined), q.type);
+      const rows: Cell[][] = r.rows.map((x) => [
+        r.month, x.number, x.date, x.counterpartName, x.npwp, x.taxObject, x.baseAmount, x.rate, x.amount,
+      ]);
+      rows.push(["Jumlah", "", "", "", "", "", r.totals.baseAmount, "", r.totals.amount]);
+      return {
+        filename: `pph23-${r.type === "SALES" ? "penjualan" : "pembelian"}-${r.month}.csv`,
+        header: ["Masa Pajak", "Nomor", "Tanggal", "Lawan", "NPWP", "Objek Pajak", "Dasar Pemotongan", "Tarif %", "PPh 23"],
         rows,
       };
     }

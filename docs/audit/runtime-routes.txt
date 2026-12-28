@@ -441,6 +441,8 @@ GET /api/v1/reports/pph21-spt
 GET /api/v1/reports/pph21-spt.csv
 GET /api/v1/reports/pph23-bupot
 GET /api/v1/reports/pph23-bupot.csv
+GET /api/v1/reports/pph23-payments
+GET /api/v1/reports/pph23-payments.csv
 GET /api/v1/reports/epph-2326
 GET /api/v1/reports/epph-2326.csv
 GET /api/v1/reports/epph-1771
