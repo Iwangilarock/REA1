@@ -7,6 +7,7 @@ import {
   assetsByCategoryReport,
   fixedAssetChangesReport,
   fixedAssetDetailReport,
+  fxGainLossReport,
   installmentScheduleReport,
   balanceSheet,
   balanceSheetMulti,
@@ -128,6 +129,7 @@ export async function buildReportCsv(
     bomId?: string;
     assetId?: string;
     processType?: string;
+    currency?: string;
   },
 ): Promise<Table> {
   const asOf = optDate(q.asOf);
@@ -508,6 +510,20 @@ export async function buildReportCsv(
         filename: `alokasi-overhead-manufaktur${suffix([from, to])}.csv`,
         header: ["No Alokasi", "Tanggal", "No Perintah Kerja", "Kode Barang", "Nama Barang", "Jenis", "Pemasok", "Akun Kredit", "Nilai", "Memo"],
         rows: r.rows.map((x) => [x.number, x.date, x.woNumber, x.itemCode, x.itemName, x.kind, x.vendorName, `${x.accountCode} ${x.accountName}`.trim(), x.amount, x.memo]),
+      };
+    }
+    case "fx-gain-loss": {
+      const r = await fxGainLossReport(db, companyId, q.from, q.to, q.asOf, q.currency);
+      const rows: Cell[][] = r.rows.map((x) => [
+        x.kind, x.date, x.document, x.reference, x.currency, x.foreignAmount,
+        x.initialRate, x.finalRate, x.baseAmount, x.revaluedAmount, x.gainLoss,
+      ]);
+      rows.push(["Jumlah", "", "", "Terealisasi", "", "", "", "", "", "", r.realized.totals.net]);
+      rows.push(["Jumlah", "", "", "Tidak Terealisasi", "", "", "", "", "", "", r.unrealized.totals.net]);
+      return {
+        filename: `laba-rugi-selisih-kurs${suffix([from, to])}.csv`,
+        header: ["Jenis", "Tanggal", "Nomor", "Referensi", "Mata Uang", "Nilai Valas", "Kurs Awal", "Kurs Akhir", "Nilai Dasar", "Nilai Revaluasi", "Laba/Rugi"],
+        rows,
       };
     }
     case "work-order-stages": {

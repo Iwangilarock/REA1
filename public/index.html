@@ -1554,6 +1554,8 @@
             <button class="ghost" data-advcsv="standard-cost">CSV Standar Biaya Produksi</button>
             <button class="ghost" data-adv="work-order-stages">Tahapan per Perintah Kerja</button>
             <button class="ghost" data-advcsv="work-order-stages">CSV Tahapan per Perintah Kerja</button>
+            <button class="ghost" data-adv="fx-gain-loss">Laba/Rugi Selisih Kurs</button>
+            <button class="ghost" data-advcsv="fx-gain-loss">CSV Laba/Rugi Selisih Kurs</button>
             <button class="ghost" data-adv="assets-by-category">Aset Tetap per Kategori</button>
             <button class="ghost" data-advcsv="assets-by-category">CSV Aset Tetap per Kategori</button>
             <button class="ghost" data-adv="fixed-asset-changes">Histori Perubahan Aset</button>
@@ -6432,7 +6434,7 @@
 
       const F74_ADV = ["balance-sheet-skontro", "financial-ratios", "cash-projection", "financial-focus", "income-statement-budget", "financial-charts"];
       const F75_ADV = ["unpaid-invoices", "customer-statement", "supplier-statement", "customer-dso", "receivable-credit-limits", "payables-by-month", "invoice-payments", "withholding-tax"];
-      const F76_ADV = ["cash-list", "bank-statement", "cash-flow-by-account", "bank-reconciliation", "bank-transaction-status", "postdated-cheques", "cash-summary", "cash-activity", "stock-card", "inventory-value", "inventory-value-detail", "inventory-aging", "inventory-aging-detail", "stock-availability"];
+      const F76_ADV = ["fx-gain-loss", "cash-list", "bank-statement", "cash-flow-by-account", "bank-reconciliation", "bank-transaction-status", "postdated-cheques", "cash-summary", "cash-activity", "stock-card", "inventory-value", "inventory-value-detail", "inventory-aging", "inventory-aging-detail", "stock-availability"];
       async function loadF76Lists() {
         try {
           const [b, i, w, sc] = await Promise.all([api("/bank-accounts"), api("/items"), api("/warehouses"), api("/sales-categories")]);
@@ -6457,6 +6459,12 @@
         const status = $("f76Status") ? $("f76Status").value : "";
         const bucket = $("f76Bucket") ? $("f76Bucket").value : "";
         const kind = $("f76Kind") ? $("f76Kind").value : "";
+        if (name === "fx-gain-loss") {
+          if (from) q.set("from", from);
+          if (to) q.set("to", to);
+          q.set("asOf", asOf);
+          return q;
+        }
         if (name === "cash-list" || name === "cash-flow-by-account") {
           if (from) q.set("from", from);
           if (to) q.set("to", to);

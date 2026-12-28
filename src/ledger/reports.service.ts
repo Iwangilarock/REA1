@@ -3,6 +3,7 @@ import { dec, fmt, LedgerError, type AccountType } from "../ledger.js";
 import { divAmount, mulAmount } from "./inventory.service.js";
 import { getModulePreferenceValues } from "./module-preferences.service.js";
 import { addDaysUtc } from "./terms.js";
+import { latestRate } from "./multicurrency.service.js";
 
 function isValidDate(s: string | undefined): s is string {
   if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
@@ -5080,5 +5081,152 @@ export async function salesMonthlyChart(
     to: to ?? `${year}-12-31`,
     months,
     totals: { invoices: allInvoices.size, qty: fmt(tQty), amount: fmt(tAmount) },
+  };
+}
+
+// F154: Laporan Laba/Rugi Selisih Kurs Terealisasi & Tidak Terealisasi.
+// Terealisasi: selisih kurs penerimaan faktur penjualan valas terhadap kurs faktur (FIFO per faktur).
+// Tidak terealisasi: selisih kurs saldo akun valas (fx_accounts) terhadap kurs pada tanggal asOf.
+export async function fxGainLossReport(
+  db: Queryable,
+  companyId: string,
+  fromInput?: string,
+  toInput?: string,
+  asOfInput?: string,
+  currencyInput?: string,
+) {
+  const from = fromInput && fromInput !== "" ? fromInput : undefined;
+  const to = toInput && toInput !== "" ? toInput : undefined;
+  const asOf = asOfInput && asOfInput !== "" ? asOfInput : new Date().toISOString().slice(0, 10);
+  if (from && !isValidDate(from)) throw new LedgerError("Invalid date", 400);
+  if (to && !isValidDate(to)) throw new LedgerError("Invalid date", 400);
+  if (!isValidDate(asOf)) throw new LedgerError("Invalid date", 400);
+  if (from && to && from > to) throw new LedgerError("from must be <= to", 400);
+  const currency = currencyInput && currencyInput.trim() !== "" ? currencyInput.trim().toUpperCase() : undefined;
+
+  // --- Realized: alokasikan penerimaan valas ke sisa piutang faktur valas (FIFO), urut kronologis.
+  const rParams: unknown[] = [companyId];
+  let rSql = `SELECT sr.id, sr.number, sr.date::text AS date, sr.currency_code, sr.exchange_rate AS receipt_rate,
+                     sr.amount, sr.withholding_amount, sr.invoice_id,
+                     si.number AS invoice_number, si.exchange_rate AS invoice_rate,
+                     si.foreign_total, si.foreign_tax_amount, si.foreign_withholding_amount
+                FROM sales_receipts sr
+                JOIN sales_invoices si ON si.id = sr.invoice_id
+               WHERE sr.company_id = $1 AND sr.status = 'POSTED' AND si.status <> 'VOID'
+                 AND sr.currency_code <> 'IDR' AND si.currency_code = sr.currency_code`;
+  if (currency) { rParams.push(currency); rSql += ` AND sr.currency_code = $${rParams.length}`; }
+  rSql += ` ORDER BY sr.date, sr.created_at, sr.number`;
+  const recQ = await db.query<{
+    id: string; number: string; date: string; currency_code: string; receipt_rate: string;
+    amount: string; withholding_amount: string; invoice_id: string; invoice_number: string;
+    invoice_rate: string; foreign_total: string; foreign_tax_amount: string; foreign_withholding_amount: string;
+  }>(rSql, rParams);
+
+  type FxRow = {
+    kind: string; date: string; document: string; reference: string; currency: string;
+    foreignAmount: string; initialRate: string; finalRate: string;
+    baseAmount: string; revaluedAmount: string; gainLoss: string;
+  };
+  const realizedRows: FxRow[] = [];
+  const remaining = new Map<string, bigint>();
+  const invRate = new Map<string, bigint>();
+  for (const r of recQ.rows) {
+    if (!remaining.has(r.invoice_id)) {
+      remaining.set(
+        r.invoice_id,
+        dec(r.foreign_total) + dec(r.foreign_tax_amount) - dec(r.foreign_withholding_amount),
+      );
+      invRate.set(r.invoice_id, dec(r.invoice_rate));
+    }
+    const rem = remaining.get(r.invoice_id) ?? 0n;
+    const settled = dec(r.amount) + dec(r.withholding_amount);
+    const applied = rem <= 0n ? 0n : settled > rem ? rem : settled;
+    remaining.set(r.invoice_id, rem - applied);
+    if (applied <= 0n) continue;
+    const date = String(r.date).slice(0, 10);
+    if ((from && date < from) || (to && date > to)) continue;
+    const ir = invRate.get(r.invoice_id) ?? 0n;
+    const rr = dec(r.receipt_rate);
+    const baseAtInvoice = mulAmount(applied, ir);
+    const baseAtReceipt = mulAmount(applied, rr);
+    realizedRows.push({
+      kind: "TEREALISASI", date, document: r.number, reference: r.invoice_number,
+      currency: r.currency_code, foreignAmount: fmt(applied),
+      initialRate: fmt(ir), finalRate: fmt(rr),
+      baseAmount: fmt(baseAtInvoice), revaluedAmount: fmt(baseAtReceipt),
+      gainLoss: fmt(baseAtReceipt - baseAtInvoice),
+    });
+  }
+
+  // --- Unrealized: revaluasi saldo akun valas pada kurs asOf.
+  const uParams: unknown[] = [companyId];
+  let uSql = `SELECT fa.id, fa.currency_code, ba.name AS bank_name
+                FROM fx_accounts fa JOIN bank_accounts ba ON ba.id = fa.bank_account_id
+               WHERE fa.company_id = $1`;
+  if (currency) { uParams.push(currency); uSql += ` AND fa.currency_code = $${uParams.length}`; }
+  uSql += ` ORDER BY fa.currency_code, ba.name`;
+  const acctQ = await db.query<{ id: string; currency_code: string; bank_name: string }>(uSql, uParams);
+  const unrealizedRows: FxRow[] = [];
+  for (const a of acctQ.rows) {
+    const agg = await db.query<{ qty: string; book: string }>(
+      `SELECT
+         COALESCE((SELECT SUM(CASE WHEN type = 'IN' THEN qty ELSE -qty END)
+                     FROM fx_transactions
+                    WHERE company_id = $1 AND fx_account_id = $2 AND status = 'POSTED'),0) AS qty,
+         COALESCE((SELECT SUM(CASE WHEN type = 'IN' THEN amount ELSE -amount END)
+                     FROM fx_transactions
+                    WHERE company_id = $1 AND fx_account_id = $2 AND status = 'POSTED'),0)
+         + COALESCE((SELECT SUM(l.diff)
+                       FROM fx_revaluation_lines l
+                       JOIN fx_revaluations rv ON rv.id = l.revaluation_id
+                      WHERE l.company_id = $1 AND l.fx_account_id = $2 AND rv.status = 'POSTED'
+                        AND rv.date <= $3),0) AS book`,
+      [companyId, a.id, asOf],
+    );
+    const qty = dec(agg.rows[0]?.qty ?? "0");
+    const book = dec(agg.rows[0]?.book ?? "0");
+    if (qty === 0n && book === 0n) continue;
+    const rate = await latestRate(db, companyId, a.currency_code, asOf);
+    const revalued = mulAmount(qty, rate);
+    const diff = revalued - book;
+    unrealizedRows.push({
+      kind: "TIDAK TEREALISASI", date: asOf, document: "", reference: a.bank_name,
+      currency: a.currency_code, foreignAmount: fmt(qty),
+      initialRate: "", finalRate: fmt(rate),
+      baseAmount: fmt(book), revaluedAmount: fmt(revalued),
+      gainLoss: fmt(diff),
+    });
+  }
+
+  let rGain = 0n, rLoss = 0n;
+  for (const x of realizedRows) {
+    const d = dec(x.gainLoss);
+    if (d > 0n) rGain += d; else if (d < 0n) rLoss += -d;
+  }
+  let uGain = 0n, uLoss = 0n;
+  for (const x of unrealizedRows) {
+    const d = dec(x.gainLoss);
+    if (d > 0n) uGain += d; else if (d < 0n) uLoss += -d;
+  }
+
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    asOf,
+    currency: currency ?? null,
+    rows: [...realizedRows, ...unrealizedRows],
+    realized: {
+      rows: realizedRows,
+      totals: { receipts: realizedRows.length, gain: fmt(rGain), loss: fmt(rLoss), net: fmt(rGain - rLoss) },
+    },
+    unrealized: {
+      rows: unrealizedRows,
+      totals: { accounts: unrealizedRows.length, gain: fmt(uGain), loss: fmt(uLoss), net: fmt(uGain - uLoss) },
+    },
+    totals: {
+      realizedGain: fmt(rGain), realizedLoss: fmt(rLoss), realizedNet: fmt(rGain - rLoss),
+      unrealizedGain: fmt(uGain), unrealizedLoss: fmt(uLoss), unrealizedNet: fmt(uGain - uLoss),
+      net: fmt(rGain - rLoss + uGain - uLoss),
+    },
   };
 }
