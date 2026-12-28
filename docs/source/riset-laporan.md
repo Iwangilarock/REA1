@@ -117,7 +117,7 @@ Status di `accurate-replica` dinilai dari endpoint runtime (`docs/audit/runtime-
 | Penjualan | Daftar dan Rincian Penawaran Penjualan | Daftar quotation beserta item | ADA (F77) — `quotations` 7 route (`POST`, `GET`, `GET :id`, `PATCH`, `accept`, `void`, `convert`) |
 | Penjualan | Daftar dan Rincian Pesanan Penjualan | Sales order dan itemnya | SEBAGIAN — dokumen SO ada, laporan khusus belum |
 | Penjualan | Daftar/Rincian Pengiriman Pesanan; Status Pengiriman Pesanan | Surat jalan, item, dan hubungan DO ke faktur | SEBAGIAN — DO ada, laporan status belum |
-| Penjualan | Daftar dan Rincian Faktur Penjualan | Faktur dan item harga jual | SEBAGIAN — dokumen faktur ada, laporan rinci belum |
+| Penjualan | Daftar dan Rincian Faktur Penjualan | Faktur dan item harga jual | ADA (F128) — `reports/sales-invoices` (daftar per faktur + diskon/voucher/pajak/PPh 23) & `reports/sales-invoices-detail` (rincian per baris + item), filter `from`/`to`, CSV via `reports/export?report=sales-invoices[-detail]` |
 | Penjualan | Daftar/Rincian Retur Penjualan; Retur Penjualan per Barang | Fitur retur belum ada | ADA (F77) — retur penjualan ada (F5/F39) + `reports/returns-by-item` |
 | Penjualan | Uang Muka Penjualan; Penggunaan Uang Muka; Pembayaran Cicilan; Cicilan | BELUM | ADA (F77) — `reports/down-payment-card`, down-payments 14 route (`down-payments.service.ts`) |
 | Penjualan | Target Penjualan (Barang, Kategori, Penjual, Bulan) | BELUM | ADA (F77) — `reports/sales-targets` |

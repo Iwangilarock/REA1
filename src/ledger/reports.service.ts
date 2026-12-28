@@ -2384,6 +2384,154 @@ export async function goodsReceiptsDetail(db: Queryable, companyId: string, from
   };
 }
 
+// -------------------------------------------------- F128 Daftar & Rincian Faktur Penjualan
+export async function salesInvoicesReport(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["si.company_id = $1"];
+  if (from) { params.push(from); cond.push(`si.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`si.date <= $${params.length}`); }
+  const r = await db.query<{
+    id: string; number: string; date: string | Date; customer_name: string; status: string;
+    so_number: string | null; salesperson_name: string | null; due_date: string | Date | null;
+    currency_code: string; total: string; discount_amount: string; gift_voucher_amount: string;
+    tax_amount: string; withholding_amount: string; line_count: string; memo: string;
+  }>(
+    `SELECT si.id, si.number, si.date, si.customer_name, si.status,
+            so.number AS so_number, sp.name AS salesperson_name, si.due_date,
+            si.currency_code, si.total, si.discount_amount, si.gift_voucher_amount,
+            si.tax_amount, si.withholding_amount, si.memo,
+            COALESCE((SELECT COUNT(*) FROM sales_invoice_lines sil WHERE sil.invoice_id = si.id),0) AS line_count
+       FROM sales_invoices si
+       LEFT JOIN sales_orders so ON so.id = si.so_id AND so.company_id = si.company_id
+       LEFT JOIN salespersons sp ON sp.id = si.salesperson_id AND sp.company_id = si.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY si.date, si.number`,
+    params,
+  );
+  let tSubtotal = 0n, tDiscount = 0n, tVoucher = 0n, tTax = 0n, tWithholding = 0n, tTotal = 0n, tLines = 0;
+  const rows = r.rows.map((x) => {
+    const subtotal = dec(x.total);
+    const discount = dec(x.discount_amount);
+    const voucher = dec(x.gift_voucher_amount);
+    const tax = dec(x.tax_amount);
+    const withholding = dec(x.withholding_amount);
+    const grand = subtotal + tax - withholding;
+    tSubtotal += subtotal; tDiscount += discount; tVoucher += voucher;
+    tTax += tax; tWithholding += withholding; tTotal += grand;
+    tLines += Number(x.line_count);
+    const d = x.date instanceof Date ? x.date.toISOString().slice(0, 10) : String(x.date).slice(0, 10);
+    const due = x.due_date
+      ? (x.due_date instanceof Date ? x.due_date.toISOString().slice(0, 10) : String(x.due_date).slice(0, 10))
+      : "";
+    return {
+      id: x.id,
+      number: x.number,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      customer: x.customer_name,
+      status: x.status,
+      soNumber: x.so_number ?? "",
+      salesperson: x.salesperson_name ?? "",
+      dueDate: due,
+      dueDateDisplay: due ? formatReportDate(due, dateFormat) : "",
+      currencyCode: x.currency_code || "IDR",
+      lineCount: Number(x.line_count),
+      discount: fmt(discount),
+      giftVoucher: fmt(voucher),
+      subtotal: fmt(subtotal),
+      tax: fmt(tax),
+      withholding: fmt(withholding),
+      total: fmt(grand),
+      memo: x.memo,
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    dateFormat,
+    rows,
+    totals: {
+      invoices: rows.length,
+      lines: tLines,
+      discount: fmt(tDiscount),
+      giftVoucher: fmt(tVoucher),
+      subtotal: fmt(tSubtotal),
+      tax: fmt(tTax),
+      withholding: fmt(tWithholding),
+      total: fmt(tTotal),
+    },
+  };
+}
+
+export async function salesInvoicesDetail(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["si.company_id = $1"];
+  if (from) { params.push(from); cond.push(`si.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`si.date <= $${params.length}`); }
+  const r = await db.query<{
+    invoice_id: string; invoice_number: string; date: string | Date; customer_name: string;
+    status: string; line_id: string; item_id: string | null; item_code: string | null;
+    item_name: string | null; description: string; qty: string; unit_price: string;
+    discount: string; amount: string;
+  }>(
+    `SELECT si.id AS invoice_id, si.number AS invoice_number, si.date, si.customer_name, si.status,
+            sil.id AS line_id, sil.item_id, i.code AS item_code, i.name AS item_name,
+            sil.description, sil.qty, sil.unit_price, sil.discount, sil.amount
+       FROM sales_invoices si
+       JOIN sales_invoice_lines sil ON sil.invoice_id = si.id AND sil.company_id = si.company_id
+       LEFT JOIN items i ON i.id = sil.item_id AND i.company_id = si.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY si.date, si.number, sil.id`,
+    params,
+  );
+  let tQty = 0n, tDiscount = 0n, tAmount = 0n;
+  const invoiceIds = new Set<string>();
+  const rows = r.rows.map((x) => {
+    const qty = dec(x.qty);
+    const discount = dec(x.discount);
+    const amount = dec(x.amount);
+    tQty += qty; tDiscount += discount; tAmount += amount;
+    invoiceIds.add(x.invoice_id);
+    const d = x.date instanceof Date ? x.date.toISOString().slice(0, 10) : String(x.date).slice(0, 10);
+    return {
+      invoiceId: x.invoice_id,
+      invoiceNumber: x.invoice_number,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      customer: x.customer_name,
+      status: x.status,
+      lineId: x.line_id,
+      itemId: x.item_id,
+      itemCode: x.item_code ?? "",
+      itemName: x.item_name ?? x.description,
+      description: x.description,
+      qty: fmt(qty),
+      unitPrice: fmt(dec(x.unit_price)),
+      discount: fmt(discount),
+      amount: fmt(amount),
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    dateFormat,
+    rows,
+    totals: {
+      invoices: invoiceIds.size,
+      lines: rows.length,
+      qty: fmt(tQty),
+      discount: fmt(tDiscount),
+      amount: fmt(tAmount),
+    },
+  };
+}
+
 export async function projectProfitLoss(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
   const from = optDate(fromRaw);
   const to = optDate(toRaw);
