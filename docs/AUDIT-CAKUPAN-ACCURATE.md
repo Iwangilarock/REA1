@@ -125,7 +125,7 @@ Status riset lama → status aktual (bukti kode/migrasi):
 | SmartLink VA | Belum | **ADA** | `integrations/va/bills`, `integrations/va/notify`, `va_bills` |
 | SmartLink e-Payment | Belum | **ADA** | `integrations/epayment/links` (+ `:id/pay`, `epayment/public/:token`), `epayment_links` |
 | Accurate Store / add-on | Belum | **SEBAGIAN** | `addons` 3 route (`GET addons`, `GET addons/store`, `PUT addons/:code`), `src/ledger/addons.ts` (8 add-on bawaan), `0025_addon_gating.sql`; belum: marketplace add-on eksternal |
-| API publik (token) | Belum | **ADA (SEBAGIAN)** | `api-tokens` 3 route, `api_tokens` (scopes, `last_used_at`), auth token di `src/auth/auth.service.ts:154-162`; belum: OAuth |
+| API publik (token) | Belum | **ADA (SEBAGIAN)** | `api-tokens` 3 route, `api_tokens` (scopes, `last_used_at`), auth token di `src/auth/auth.service.ts:154-162`; F134: OAuth 2.0 client credentials (`oauth_clients`, `oauth_access_tokens`, `oauth-clients` 3 route, `oauth/token`, `oauth/revoke`); belum: rate limit |
 | Faktur Proforma | Belum | **ADA** | `proforma-invoices` 6 route (termasuk `:id/convert`, `:id/void`), `proforma_invoices` (`0021_contractor_integrations.sql`) |
 | PSAK 118 | Belum | **ADA** | `financial-categories` 4 route + `accounts/:accountId/financial-category`, `settings/psak118`, `reports/income-statement-psak118`, kolom `company_settings.psak118_enabled` |
 | Multi-user / hak akses | Parsial (3 peran) | **ADA** | `access_groups`, `group_permissions` (18 permission), `user_groups`, `user_branches` |
@@ -184,7 +184,7 @@ Daftar lengkap 168 route laporan ada di `docs/audit/runtime-routes.txt`.
 | Editor layout visual desain cetakan | `riset-pengaturan.md` §6 | SEBAGIAN |
 | Akun penjualan/pembelian terpisah per master pajak | `riset-pengaturan.md` §9 | SEBAGIAN |
 | Marketplace add-on eksternal (Accurate Store) | `riset-integrasi.md` | SEBAGIAN |
-| OAuth API publik | `riset-integrasi.md` | BELUM (token API ADA) |
+| OAuth API publik | `riset-integrasi.md` | SELESAI (F134 — OAuth 2.0 client credentials; rate limit belum) |
 | Aplikasi mobile | `riset-integrasi.md` | BELUM |
 
 Celah di luar tabel di atas yang masih berstatus BELUM per riset (`riset-pajak.md` §2.1, `riset-pengaturan.md` §1.8) belum diimplementasikan dan tidak diklaim ADA.

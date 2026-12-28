@@ -257,7 +257,29 @@ export async function authenticate(db: Queryable, bearer: string | undefined, co
       [hashToken(token)],
     );
     const apiToken = apiRows.rows[0];
-    if (!apiToken) throw new LedgerError("Invalid token", 401);
+    if (!apiToken) {
+      const oauthRows = await db.query<{ id: string; scopes: string; company_id: string; client_name: string; created_by: string | null }>(
+        `SELECT t.id, t.scopes, t.company_id, c.name AS client_name, c.created_by
+           FROM oauth_access_tokens t
+           JOIN oauth_clients c ON c.id = t.oauth_client_id
+          WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND t.expires_at > now() AND c.is_active = true`,
+        [hashToken(token)],
+      );
+      const oauthToken = oauthRows.rows[0];
+      if (!oauthToken) throw new LedgerError("Invalid token", 401);
+      if (!companyId) throw new LedgerError("Missing X-Company-Id header", 400);
+      if (oauthToken.company_id !== companyId) throw new LedgerError("Token not valid for company", 403);
+      await db.query(`UPDATE oauth_access_tokens SET last_used_at = now() WHERE id = $1`, [oauthToken.id]);
+      const scopes = oauthToken.scopes.split(/\s+/);
+      const role: Role = scopes.includes("write") || scopes.includes("*") ? "ADMIN" : "VIEWER";
+      return {
+        userId: (oauthToken.created_by ?? (null as unknown as string)),
+        email: `oauth:${oauthToken.client_name}`,
+        companyId,
+        role,
+        groupId: null,
+      };
+    }
     if (!companyId) throw new LedgerError("Missing X-Company-Id header", 400);
     if (apiToken.company_id !== companyId) throw new LedgerError("Token not valid for company", 403);
     await db.query(`UPDATE api_tokens SET last_used_at = now() WHERE id = $1`, [apiToken.id]);

@@ -724,3 +724,9 @@ GET /api/v1/reports/sales-orders-detail
 GET /api/v1/reports/purchase-returns
 GET /api/v1/reports/purchase-returns-detail
 GET /api/v1/reports/purchase-returns-by-item
+
+GET /api/v1/oauth-clients
+POST /api/v1/oauth-clients
+DELETE /api/v1/oauth-clients/:id
+POST /api/v1/oauth/token
+POST /api/v1/oauth/revoke

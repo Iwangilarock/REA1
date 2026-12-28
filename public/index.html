@@ -2816,6 +2816,15 @@
           </div>
           <p id="tkMsg" class="msg"></p>
           <table><thead><tr><th>Nama</th><th>Prefix</th><th>Scopes</th><th>Status</th><th></th></tr></thead><tbody id="tkBody"></tbody></table>
+
+          <h3 style="font-size:14px;color:var(--mut);margin-top:20px">OAuth 2.0 Client (Client Credentials)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Nama<input id="ocName" placeholder="Integrasi Akuntan" /></label>
+            <label>Scopes<input id="ocScopes" placeholder="read atau read write" /></label>
+            <button id="ocSave">Buat Client</button>
+          </div>
+          <p id="ocMsg" class="msg"></p>
+          <table><thead><tr><th>Nama</th><th>Client ID</th><th>Scopes</th><th>Status</th><th></th></tr></thead><tbody id="ocBody"></tbody></table>
         </section>
 
         <section id="tab-lain" class="card hidden">
@@ -9169,9 +9178,16 @@
         if (!$("psFrom").value) $("psFrom").value = todayStr().slice(0, 8) + "01";
         if (!$("psTo").value) $("psTo").value = todayStr();
         try {
-          const [fc, ad, st, tk, pf, ps] = await Promise.all([
-            api("/financial-categories"), api("/addons"), api("/addons/store"), api("/api-tokens"), api("/proforma-invoices"), api("/settings/psak118"),
+          const [fc, ad, st, tk, pf, ps, oc] = await Promise.all([
+            api("/financial-categories"), api("/addons"), api("/addons/store"), api("/api-tokens"), api("/proforma-invoices"), api("/settings/psak118"), api("/oauth-clients"),
           ]);
+          f23.oauthClients = oc.data || [];
+          $("ocBody").innerHTML = f23.oauthClients.map((c) => `<tr><td>${c.name}</td><td>${c.clientId}</td><td>${c.scopes}</td>
+            <td>${c.isActive ? "Aktif" : "Dicabut"}</td><td><button class="ghost ocDel" data-id="${c.id}">Cabut</button></td></tr>`).join("");
+          $("ocBody").querySelectorAll(".ocDel").forEach((b) => b.onclick = async () => {
+            try { await api("/oauth-clients/" + b.dataset.id, { method: "DELETE" }); setMsg("ocMsg", "OAuth client dicabut", "ok"); await loadIntegrasiTab(); }
+            catch (e) { setMsg("ocMsg", e.message, "err"); }
+          });
           f23.categories = fc.data || [];
           f23.addons = ad.data || [];
           $("storeMsg").textContent = st.message || "Katalog Accurate Store belum tersedia (placeholder).";
@@ -9239,6 +9255,13 @@
           const r = await api("/proforma-invoices", { method: "POST", body: JSON.stringify({ date: $("pfDate").value, customerName: $("pfCustomer").value, memo: $("pfMemo").value, lines }) });
           setMsg("pfMsg", `Proforma ${r.number} total ${money(r.total)}`, "ok"); $("pfLines").value = ""; await loadIntegrasiTab();
         } catch (e) { setMsg("pfMsg", e.message, "err"); }
+      };
+      $("ocSave").onclick = async () => {
+        try {
+          const r = await api("/oauth-clients", { method: "POST", body: JSON.stringify({ name: $("ocName").value, scopes: $("ocScopes").value }) });
+          setMsg("ocMsg", `Client dibuat — client_id: ${r.clientId} | client_secret: ${r.clientSecret} (simpan sekarang, tidak ditampilkan lagi)`, "ok");
+          $("ocName").value = ""; $("ocScopes").value = ""; await loadIntegrasiTab();
+        } catch (e) { setMsg("ocMsg", e.message, "err"); }
       };
       $("tkSave").onclick = async () => {
         try {

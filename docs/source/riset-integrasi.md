@@ -431,7 +431,7 @@ pengaturan kolom tampilan belum ada.
 | SmartLink VA | ADA | `POST/GET integrations/va/bills`, `POST integrations/va/notify`, tabel `va_bills` |
 | SmartLink e-Payment | ADA | `POST/GET integrations/epayment/links`, `GET .../:token`, `POST .../:id/pay`, `GET epayment/public/:token`, tabel `epayment_links` |
 | Accurate Store/add-on | SEBAGIAN | `addons` 3 route (`GET addons`, `GET addons/store`, `PUT addons/:code`), `src/ledger/addons.ts` (8 add-on bawaan), `0025_addon_gating.sql` |
-| API publik (OAuth, scope, limit) | SEBAGIAN | `api-tokens` 3 route (`POST`, `GET`, `DELETE`), tabel `api_tokens` (`scopes`, `last_used_at`), auth token `src/auth/auth.service.ts:154-162`; OAuth & rate limit belum |
+| API publik (OAuth, scope, limit) | ADA (SEBAGIAN) | `api-tokens` 3 route (`POST`, `GET`, `DELETE`), tabel `api_tokens` (`scopes`, `last_used_at`), auth token `src/auth/auth.service.ts:154-162`; F134: OAuth 2.0 client credentials (`oauth-clients` 3 route, `POST oauth/token`, `POST oauth/revoke`, tabel `oauth_clients`/`oauth_access_tokens`, scope `read`/`write`); rate limit belum |
 | Faktur Proforma | ADA | `proforma-invoices` 6 route (list, create, detail, void, convert, delete), tabel `proforma_invoices` (`0021_contractor_integrations.sql`) |
 | PSAK 118 | ADA | `financial-categories` 4 route, `accounts/:accountId/financial-category`, `GET/PUT settings/psak118`, `reports/income-statement-psak118`, kolom `company_settings.psak118_enabled` |
 | Multi-user/hak akses | ADA | `access_groups`, `group_permissions` (18 permission), `user_groups`, `user_branches`; `/auth/*` (register, login, me); `access-groups` 6 route (`0020_dimensions_groups.sql`) |
