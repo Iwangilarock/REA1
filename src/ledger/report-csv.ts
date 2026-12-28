@@ -40,6 +40,9 @@ import {
   purchaseReturnsReport,
   purchaseReturnsDetail,
   purchaseReturnsByItem,
+  purchaseRequisitionsReport,
+  purchaseRequisitionsDetail,
+  purchaseRequisitionsUnprocessed,
   purchasesBySupplierDetail,
   purchasesByItem,
   purchasePriceHistory,
@@ -98,6 +101,7 @@ export async function buildReportCsv(
     supplier?: string;
     kind?: string;
     type?: string;
+    status?: string;
     bankAccountId?: string;
     month?: string;
     accountId?: string;
@@ -669,6 +673,30 @@ export async function buildReportCsv(
         filename: `goods-receipts-detail${suffix([from, to])}.csv`,
         header: ["Nomor Penerimaan", "Tanggal", "No PO", "Pemasok", "Status", "Kode Item", "Nama Item", "Qty", "Harga Satuan", "Jumlah"],
         rows: r.rows.map((x) => [x.receiptNumber, x.dateDisplay, x.poNumber, x.supplier, x.status, x.itemCode, x.itemName, x.qty, x.unitPrice, x.amount]),
+      };
+    }
+    case "purchase-requisitions": {
+      const r = await purchaseRequisitionsReport(db, companyId, q.from, q.to, q.status);
+      return {
+        filename: `purchase-requisitions${suffix([from, to])}.csv`,
+        header: ["Nomor", "Tanggal", "Pemohon", "Butuh", "Status", "No PO", "Jumlah Baris", "Total", "Memo"],
+        rows: r.rows.map((x) => [x.number, x.dateDisplay, x.requestor, x.neededDate, x.status, x.poNumber, x.lineCount, x.total, x.memo]),
+      };
+    }
+    case "purchase-requisitions-detail": {
+      const r = await purchaseRequisitionsDetail(db, companyId, q.from, q.to, q.status);
+      return {
+        filename: `purchase-requisitions-detail${suffix([from, to])}.csv`,
+        header: ["Nomor", "Tanggal", "Pemohon", "Status", "No PO", "Kode Item", "Nama Item", "Deskripsi", "Qty", "Harga Satuan", "Jumlah"],
+        rows: r.rows.map((x) => [x.number, x.dateDisplay, x.requestor, x.status, x.poNumber, x.itemCode, x.itemName, x.description, x.qty, x.unitPrice, x.amount]),
+      };
+    }
+    case "purchase-requisition-unprocessed": {
+      const r = await purchaseRequisitionsUnprocessed(db, companyId, q.from, q.to);
+      return {
+        filename: `purchase-requisition-unprocessed${suffix([from, to])}.csv`,
+        header: ["Kode Item", "Nama Item", "Deskripsi", "Jumlah Permintaan", "Qty", "Jumlah"],
+        rows: r.rows.map((x) => [x.itemCode, x.itemName, x.description, x.requisitions, x.qty, x.amount]),
       };
     }
     case "unprocessed-delivery-qty": {

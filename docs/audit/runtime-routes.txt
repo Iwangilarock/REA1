@@ -735,3 +735,6 @@ POST /api/v1/oauth/token
 POST /api/v1/oauth/revoke
 GET /api/v1/reports/fixed-asset-detail
 GET /api/v1/reports/installment-schedule
+GET /api/v1/reports/purchase-requisitions
+GET /api/v1/reports/purchase-requisitions-detail
+GET /api/v1/reports/purchase-requisition-unprocessed

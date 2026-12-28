@@ -3784,3 +3784,197 @@ export async function pph23PaymentReport(
     },
   };
 }
+
+// -------------------------------------------------- F142 Laporan Permintaan Barang
+const PRQ_STATUSES = ["DRAFT", "CONFIRMED", "PROCESSED", "VOID"];
+
+function prqStatus(v: string | undefined): string | undefined {
+  if (v === undefined || v === "") return undefined;
+  if (!PRQ_STATUSES.includes(v)) throw new LedgerError("Invalid status", 400);
+  return v;
+}
+
+export async function purchaseRequisitionsReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  statusRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const status = prqStatus(statusRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["pr.company_id = $1"];
+  if (from) { params.push(from); cond.push(`pr.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`pr.date <= $${params.length}`); }
+  if (status) { params.push(status); cond.push(`pr.status = $${params.length}`); }
+  const r = await db.query<{
+    id: string; number: string; date: string | Date; requestor: string;
+    needed_date: string | Date | null; status: string; po_number: string | null;
+    total: string; memo: string; line_count: string;
+  }>(
+    `SELECT pr.id, pr.number, pr.date, pr.requestor, pr.needed_date, pr.status,
+            po.number AS po_number, pr.total, pr.memo,
+            COALESCE((SELECT COUNT(*) FROM purchase_requisition_lines l WHERE l.requisition_id = pr.id), 0) AS line_count
+       FROM purchase_requisitions pr
+       LEFT JOIN purchase_orders po ON po.id = pr.po_id AND po.company_id = pr.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY pr.date, pr.number`,
+    params,
+  );
+  let tTotal = 0n;
+  const rows = r.rows.map((x) => {
+    const total = dec(x.total);
+    tTotal += total;
+    const d = x.date instanceof Date ? x.date.toISOString().slice(0, 10) : String(x.date).slice(0, 10);
+    const nd = x.needed_date
+      ? (x.needed_date instanceof Date ? x.needed_date.toISOString().slice(0, 10) : String(x.needed_date).slice(0, 10))
+      : "";
+    return {
+      id: x.id,
+      number: x.number,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      requestor: x.requestor,
+      neededDate: nd,
+      status: x.status,
+      poNumber: x.po_number ?? "",
+      lineCount: Number(x.line_count),
+      total: fmt(total),
+      memo: x.memo,
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    status: status ?? null,
+    dateFormat,
+    rows,
+    totals: { requisitions: rows.length, total: fmt(tTotal) },
+  };
+}
+
+export async function purchaseRequisitionsDetail(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  statusRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const status = prqStatus(statusRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["pr.company_id = $1"];
+  if (from) { params.push(from); cond.push(`pr.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`pr.date <= $${params.length}`); }
+  if (status) { params.push(status); cond.push(`pr.status = $${params.length}`); }
+  const r = await db.query<{
+    id: string; number: string; date: string | Date; requestor: string; status: string;
+    po_number: string | null; line_id: string; item_id: string | null;
+    item_code: string | null; item_name: string | null; description: string;
+    qty: string; unit_price: string; amount: string;
+  }>(
+    `SELECT pr.id, pr.number, pr.date, pr.requestor, pr.status,
+            po.number AS po_number, l.id AS line_id, l.item_id,
+            i.code AS item_code, i.name AS item_name,
+            l.description, l.qty, l.unit_price, l.amount
+       FROM purchase_requisitions pr
+       JOIN purchase_requisition_lines l ON l.requisition_id = pr.id AND l.company_id = pr.company_id
+       LEFT JOIN purchase_orders po ON po.id = pr.po_id AND po.company_id = pr.company_id
+       LEFT JOIN items i ON i.id = l.item_id AND i.company_id = pr.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY pr.date, pr.number, l.description, l.id`,
+    params,
+  );
+  let tQty = 0n, tAmount = 0n;
+  const ids = new Set<string>();
+  const rows = r.rows.map((x) => {
+    const qty = dec(x.qty);
+    const amount = dec(x.amount);
+    tQty += qty;
+    tAmount += amount;
+    ids.add(x.id);
+    const d = x.date instanceof Date ? x.date.toISOString().slice(0, 10) : String(x.date).slice(0, 10);
+    return {
+      requisitionId: x.id,
+      number: x.number,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      requestor: x.requestor,
+      status: x.status,
+      poNumber: x.po_number ?? "",
+      lineId: x.line_id,
+      itemId: x.item_id,
+      itemCode: x.item_code ?? "",
+      itemName: x.item_name ?? x.description,
+      description: x.description,
+      qty: fmt(qty),
+      unitPrice: fmt(dec(x.unit_price)),
+      amount: fmt(amount),
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    status: status ?? null,
+    dateFormat,
+    rows,
+    totals: { requisitions: ids.size, lines: rows.length, qty: fmt(tQty), amount: fmt(tAmount) },
+  };
+}
+
+export async function purchaseRequisitionsUnprocessed(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const params: unknown[] = [companyId];
+  const cond = ["pr.company_id = $1", "pr.status IN ('DRAFT','CONFIRMED')"];
+  if (from) { params.push(from); cond.push(`pr.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`pr.date <= $${params.length}`); }
+  const r = await db.query<{
+    item_id: string | null; item_code: string | null; item_name: string | null;
+    description: string; requisitions: string; qty: string; amount: string;
+  }>(
+    `SELECT l.item_id, i.code AS item_code, i.name AS item_name, l.description,
+            COUNT(DISTINCT pr.id) AS requisitions,
+            COALESCE(SUM(l.qty), 0) AS qty,
+            COALESCE(SUM(l.amount), 0) AS amount
+       FROM purchase_requisitions pr
+       JOIN purchase_requisition_lines l ON l.requisition_id = pr.id AND l.company_id = pr.company_id
+       LEFT JOIN items i ON i.id = l.item_id AND i.company_id = pr.company_id
+      WHERE ${cond.join(" AND ")}
+      GROUP BY l.item_id, i.code, i.name, l.description
+      ORDER BY i.code NULLS LAST, l.description`,
+    params,
+  );
+  let tQty = 0n, tAmount = 0n;
+  const rows = r.rows.map((x) => {
+    const qty = dec(x.qty);
+    const amount = dec(x.amount);
+    tQty += qty;
+    tAmount += amount;
+    return {
+      itemId: x.item_id,
+      itemCode: x.item_code ?? "",
+      itemName: x.item_name ?? x.description,
+      description: x.description,
+      requisitions: Number(x.requisitions),
+      qty: fmt(qty),
+      amount: fmt(amount),
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    rows,
+    totals: { items: rows.length, qty: fmt(tQty), amount: fmt(tAmount) },
+  };
+}

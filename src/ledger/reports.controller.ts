@@ -46,6 +46,9 @@ import {
   purchaseReturnsReport,
   purchaseReturnsDetail,
   purchaseReturnsByItem,
+  purchaseRequisitionsReport,
+  purchaseRequisitionsDetail,
+  purchaseRequisitionsUnprocessed,
   balanceSheetMulti,
   chartReport,
   incomeStatementMulti,
@@ -347,6 +350,7 @@ export class ReportsController {
     @Query("projectId") projectId?: string,
     @Query("month") month?: string,
     @Query("salesCategoryId") salesCategoryId?: string,
+    @Query("status") status?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     const table = await buildReportCsv(db, ctx.companyId, report, {
@@ -361,6 +365,7 @@ export class ReportsController {
       supplier,
       kind,
       type,
+      status,
       bankAccountId,
       accountId,
       branchId,
@@ -584,6 +589,38 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return goodsReceiptsDetail(db, ctx.companyId, from, to);
+  }
+
+  @Get("reports/purchase-requisitions")
+  async purchaseRequisitions(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("status") status?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return purchaseRequisitionsReport(db, ctx.companyId, from, to, status);
+  }
+
+  @Get("reports/purchase-requisitions-detail")
+  async purchaseRequisitionsDetailReport(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("status") status?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return purchaseRequisitionsDetail(db, ctx.companyId, from, to, status);
+  }
+
+  @Get("reports/purchase-requisition-unprocessed")
+  async purchaseRequisitionsUnprocessedReport(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return purchaseRequisitionsUnprocessed(db, ctx.companyId, from, to);
   }
 
   @Get("reports/purchases-by-supplier-detail")

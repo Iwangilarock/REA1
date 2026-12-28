@@ -150,7 +150,7 @@ Status di `accurate-replica` dinilai dari endpoint runtime (`docs/audit/runtime-
 | Persediaan | Umur Persediaan; Rincian Umur Persediaan | BELUM | ADA (F77) — `reports/inventory-aging` (+`.csv`), `reports/inventory-aging-detail` (+`.csv`) |
 | Persediaan | Ketersediaan Stok Penjualan; Rinciannya | BELUM | ADA (F77) — `reports/stock-availability` (+`.csv`) |
 | Persediaan | Kartu Stok Persediaan | Stok per gudang ada, kartu mutasi lengkap belum | ADA (F77) — `reports/stock-card` (+`.csv`) |
-| Persediaan | Permintaan Barang: per Barang (Belum Proses), Daftar, Rincian, Status Pesanan | Permintaan internal dan realisasinya ke PO | BELUM — fitur permintaan barang belum ada |
+| Persediaan | Permintaan Barang: per Barang (Belum Proses), Daftar, Rincian, Status Pesanan | Permintaan internal dan realisasinya ke PO | ADA (F25.1 fitur) + laporan ADA (F142) — `reports/purchase-requisitions`, `reports/purchase-requisitions-detail`, `reports/purchase-requisition-unprocessed` (+ CSV) |
 | Persediaan | Daftar Barang dan Jasa | Katalog barang: kode, harga, stok | ADA — master barang |
 | Persediaan | Barang Grup | Komponen penyusun barang paket/bundling | BELUM |
 | Persediaan | Penyesuaian Stok Barang | Dokumen koreksi stok hasil opname | SEBAGIAN — penyesuaian persediaan ada (F5), laporan belum |
