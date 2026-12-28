@@ -237,7 +237,7 @@ Legenda status (dicek ke kode `src/ledger`, `src/auth`, `db/migrations`, `docs/F
 
 **Aturan penting.** Hanya Administrator yang bisa menambah pengguna; admin otomatis punya akses semua cabang; email/HP harus aktif.
 
-**Status.** **SEBAGIAN** — `users` + `memberships` (role OWNER/ADMIN/VIEWER) + `sessions` ada; belum ada level Operator dengan grup, penugasan cabang, atau undangan via email/HP. *Cek kode* di `src/auth` untuk alur tambah pengguna.
+**Status.** **SEBAGIAN** — `users` + `memberships` (role OWNER/ADMIN/VIEWER) + `sessions` ada; level Operator dengan grup & penugasan cabang ada; **undangan pengguna via email sudah ada (F109)**: tabel `user_invitations`, endpoint `GET/POST/DELETE /api/v1/companies/:companyId/user-invitations`, `POST /api/v1/auth/accept-invitation`, email berisi tautan `?invite=<token>` (berlaku 7 hari), UI "Undangan Pengguna" di tab Dimensi + form "Terima Undangan Pengguna" di halaman masuk. Belum ada undangan via nomor HP/WhatsApp. *Cek kode* di `src/ledger/access.service.ts` (`createUserInvitation`, `listUserInvitations`, `revokeUserInvitation`) dan `src/auth/auth.service.ts` (`acceptInvitation`), test `test/f109-user-invitations.test.ts`.
 
 ---
 

@@ -6,12 +6,15 @@ import { header } from "../auth/auth.controller.js";
 import {
   createAccessGroup,
   createCompanyUser,
+  createUserInvitation,
   deleteAccessGroup,
   deleteCompanyUser,
   getGroupPermissions,
   listAccessGroups,
   listCompanyUsers,
+  listUserInvitations,
   requireAdmin,
+  revokeUserInvitation,
   setGroupPermissions,
   updateAccessGroup,
   updateCompanyUser,
@@ -122,5 +125,35 @@ export class AccessController {
     const { db, ctx } = await ctxOf(req);
     requireWrite(ctx);
     return deleteCompanyUser(db, ctx, companyId, userId);
+  }
+
+  // ---------------------------------------------------------- User invitations
+
+  @Get("companies/:companyId/user-invitations")
+  async listInvitations(@Req() req: Request, @Param("companyId") companyId: string) {
+    const { db, ctx } = await ctxOf(req);
+    return listUserInvitations(db, ctx, companyId);
+  }
+
+  @Post("companies/:companyId/user-invitations")
+  async createInvitation(
+    @Req() req: Request,
+    @Param("companyId") companyId: string,
+    @Body() body: { email?: string; role?: string; groupId?: string | null; branchIds?: string[] },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return createUserInvitation(db, ctx, companyId, body ?? {});
+  }
+
+  @Delete("companies/:companyId/user-invitations/:invitationId")
+  async revokeInvitation(
+    @Req() req: Request,
+    @Param("companyId") companyId: string,
+    @Param("invitationId") invitationId: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return revokeUserInvitation(db, ctx, companyId, invitationId);
   }
 }

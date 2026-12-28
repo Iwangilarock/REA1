@@ -3,6 +3,7 @@ import type { Request } from "express";
 import { getDb } from "../db.js";
 import { requireAddon } from "../ledger/addons.js";
 import {
+  acceptInvitation,
   authenticate,
   disable2fa,
   enable2fa,
@@ -22,6 +23,11 @@ export class AuthController {
   @Post("login")
   async login(@Body() body: { email: string; password: string; companyId?: string; code?: string; totp?: string }) {
     return login(await getDb(), body);
+  }
+
+  @Post("accept-invitation")
+  async acceptInvite(@Body() body: { token?: string; password?: string }) {
+    return acceptInvitation(await getDb(), body ?? {});
   }
 
   @Get("me")

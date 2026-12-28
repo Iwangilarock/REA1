@@ -1,7 +1,7 @@
 import { randomUUID, scrypt as scryptCb, createHash, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import type { Queryable } from "../db.js";
-import { LedgerError, seedDefaultBankAccounts, seedDefaultCoa } from "../ledger.js";
+import { LedgerError, audit, seedDefaultBankAccounts, seedDefaultCoa } from "../ledger.js";
 import { seedDefaultAddons } from "../ledger/addons.js";
 import { generateTotpSecret, otpauthUri, verifyTotp } from "./totp.js";
 
@@ -17,7 +17,7 @@ export function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
-async function hashPassword(password: string): Promise<string> {
+export async function hashPassword(password: string): Promise<string> {
   const salt = randomUUID().replace(/-/g, "");
   const derived = await scrypt(password, Buffer.from(salt), 64);
   return `scrypt$${salt}$${derived.toString("hex")}`;
@@ -125,6 +125,105 @@ export async function login(
     user: { id: user.id, email: user.email },
     company: { id: membership.company_id, name: membership.name },
     role: membership.role,
+  };
+}
+
+export async function acceptInvitation(
+  db: Queryable,
+  input: { token?: string; password?: string },
+): Promise<AuthResult> {
+  const token = typeof input?.token === "string" ? input.token.trim() : "";
+  if (!token) throw new LedgerError("token required", 400);
+  const inv = await db.query<{
+    id: string;
+    company_id: string;
+    email: string;
+    role: Role;
+    group_id: string | null;
+    branch_ids: string[] | null;
+    status: string;
+    expires_at: string | Date;
+  }>(
+    `SELECT id, company_id, email, role, group_id, branch_ids, status, expires_at
+       FROM user_invitations WHERE token_hash = $1`,
+    [hashToken(token)],
+  );
+  const row = inv.rows[0];
+  if (!row) throw new LedgerError("Invitation not found", 404);
+  if (row.status !== "PENDING") throw new LedgerError("Invitation is no longer valid", 409);
+  if (new Date(row.expires_at).getTime() <= Date.now()) {
+    throw new LedgerError("Invitation expired", 410);
+  }
+
+  const u = await db.query<{ id: string }>(`SELECT id FROM users WHERE email = $1`, [row.email]);
+  let userId: string;
+  if (u.rows.length) {
+    userId = u.rows[0].id;
+  } else {
+    const password = typeof input?.password === "string" ? input.password : "";
+    if (!password) throw new LedgerError("Password required", 400);
+    userId = randomUUID();
+    await db.query(`INSERT INTO users (id, email, password_hash) VALUES ($1,$2,$3)`, [
+      userId,
+      row.email,
+      await hashPassword(password),
+    ]);
+  }
+
+  const existing = await db.query(`SELECT 1 FROM memberships WHERE company_id = $1 AND user_id = $2`, [
+    row.company_id,
+    userId,
+  ]);
+  if (existing.rows.length) throw new LedgerError("User is already a member", 409);
+
+  const branchIds = Array.isArray(row.branch_ids) ? row.branch_ids : [];
+  await db.query(
+    `INSERT INTO memberships (company_id, user_id, role, group_id) VALUES ($1,$2,$3,$4)`,
+    [row.company_id, userId, row.role, row.group_id ?? null],
+  );
+  if (row.group_id) {
+    await db.query(
+      `INSERT INTO user_groups (company_id, user_id, group_id) VALUES ($1,$2,$3)
+       ON CONFLICT (company_id, user_id, group_id) DO NOTHING`,
+      [row.company_id, userId, row.group_id],
+    );
+  }
+  for (const branchId of branchIds) {
+    await db.query(`INSERT INTO user_branches (company_id, user_id, branch_id) VALUES ($1,$2,$3)`, [
+      row.company_id,
+      userId,
+      branchId,
+    ]);
+  }
+  await db.query(
+    `UPDATE user_invitations SET status = 'ACCEPTED', accepted_at = now() WHERE id = $1`,
+    [row.id],
+  );
+  await audit(db, {
+    companyId: row.company_id,
+    userId,
+    action: "ACCEPT",
+    entity: "user_invitation",
+    entityId: row.id,
+    detail: { email: row.email, role: row.role },
+  });
+
+  const sessionToken = randomUUID().replace(/-/g, "") + randomUUID().replace(/-/g, "");
+  await db.query(`INSERT INTO sessions (id, user_id, token_hash) VALUES ($1,$2,$3)`, [
+    randomUUID(),
+    userId,
+    hashToken(sessionToken),
+  ]);
+
+  const c = await db.query<{ id: string; name: string }>(
+    `SELECT id, name FROM companies WHERE id = $1`,
+    [row.company_id],
+  );
+  return {
+    token: sessionToken,
+    user: { id: userId, email: row.email },
+    company: { id: row.company_id, name: c.rows[0]?.name ?? "" },
+    role: row.role,
   };
 }
 

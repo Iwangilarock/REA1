@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
-import type { AuthContext, Role } from "../auth/auth.service.js";
+import { hashToken, type AuthContext, type Role } from "../auth/auth.service.js";
 import { audit, dec, LedgerError } from "../ledger.js";
+import { isValidEmail, MailerError, sendMail } from "../mailer.js";
+import { getModulePreferenceValues } from "./module-preferences.service.js";
 
 export const PERMISSIONS = [
   "journals",
@@ -574,6 +576,202 @@ export async function deleteCompanyUser(
     detail: {},
   });
   return { deleted: true };
+}
+
+// ------------------------------------------------------------ User invitations
+
+interface UserInvitationRow {
+  id: string;
+  email: string;
+  role: "ADMIN" | "OPERATOR" | "VIEWER";
+  group_id: string | null;
+  branch_ids: string[] | null;
+  status: "PENDING" | "ACCEPTED" | "REVOKED";
+  invited_by: string | null;
+  expires_at: string | Date;
+  accepted_at: string | Date | null;
+  created_at: string | Date;
+}
+
+function invitationView(r: UserInvitationRow) {
+  return {
+    id: r.id,
+    email: r.email,
+    role: r.role,
+    groupId: r.group_id ?? null,
+    branchIds: r.branch_ids ?? [],
+    status: r.status,
+    invitedBy: r.invited_by ?? null,
+    expiresAt: r.expires_at,
+    acceptedAt: r.accepted_at ?? null,
+    createdAt: r.created_at,
+  };
+}
+
+function escapeInviteHtml(v: unknown): string {
+  return String(v ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+export async function listUserInvitations(
+  db: Queryable,
+  ctx: AuthContext,
+  companyId: string | undefined,
+) {
+  requireAdmin(ctx);
+  assertCompanyPath(ctx, companyId);
+  const r = await db.query<UserInvitationRow>(
+    `SELECT id, email, role, group_id, branch_ids, status, invited_by, expires_at, accepted_at, created_at
+       FROM user_invitations
+      WHERE company_id = $1
+      ORDER BY created_at DESC`,
+    [ctx.companyId],
+  );
+  return { data: r.rows.map(invitationView) };
+}
+
+export async function createUserInvitation(
+  db: Queryable,
+  ctx: AuthContext,
+  companyId: string | undefined,
+  body: { email?: string; role?: string; groupId?: string | null; branchIds?: string[] },
+) {
+  requireAdmin(ctx);
+  assertCompanyPath(ctx, companyId);
+  const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+  if (!email) throw new LedgerError("email required", 400);
+  if (!isValidEmail(email)) throw new LedgerError("Invalid email", 400);
+  const role = body?.role;
+  if (role !== "ADMIN" && role !== "OPERATOR" && role !== "VIEWER") {
+    throw new LedgerError("Invalid role", 400);
+  }
+
+  const user = await db.query<{ id: string }>(`SELECT id FROM users WHERE email = $1`, [email]);
+  if (user.rows.length) {
+    const existing = await db.query(`SELECT 1 FROM memberships WHERE company_id = $1 AND user_id = $2`, [
+      ctx.companyId,
+      user.rows[0].id,
+    ]);
+    if (existing.rows.length) throw new LedgerError("User is already a member", 409);
+  }
+
+  const pending = await db.query(
+    `SELECT 1 FROM user_invitations
+      WHERE company_id = $1 AND email = $2 AND status = 'PENDING' AND expires_at > now()`,
+    [ctx.companyId, email],
+  );
+  if (pending.rows.length) throw new LedgerError("Invitation already pending", 409);
+
+  const groupId = await validateGroupId(db, ctx.companyId, body?.groupId);
+  const branchIds = await validateBranchIds(db, ctx.companyId, body?.branchIds);
+
+  const st = await db.query<{
+    company_name: string;
+    smtp_host: string;
+    smtp_port: number;
+    smtp_secure: boolean;
+    smtp_user: string;
+    smtp_pass: string;
+    smtp_from: string;
+  }>(
+    `SELECT c.name AS company_name, s.smtp_host, s.smtp_port, s.smtp_secure, s.smtp_user, s.smtp_pass, s.smtp_from
+       FROM companies c LEFT JOIN company_settings s ON s.company_id = c.id
+      WHERE c.id = $1`,
+    [ctx.companyId],
+  );
+  const cfgRow = st.rows[0];
+  if (!cfgRow?.smtp_host) throw new LedgerError("SMTP not configured", 400);
+  const emailPrefs = await getModulePreferenceValues(db, ctx.companyId, "email");
+  const from = String(emailPrefs.smtpFrom || cfgRow.smtp_from || "").trim();
+  if (!from) throw new LedgerError("SMTP from address not configured", 400);
+
+  const companyName = cfgRow.company_name ?? "";
+  const token = randomUUID().replace(/-/g, "") + randomUUID().replace(/-/g, "");
+  const id = randomUUID();
+  const ins = await db.query<UserInvitationRow>(
+    `INSERT INTO user_invitations
+       (id, company_id, email, role, group_id, branch_ids, token_hash, status, invited_by, expires_at)
+     VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,'PENDING',$8, now() + interval '7 days')
+     RETURNING id, email, role, group_id, branch_ids, status, invited_by, expires_at, accepted_at, created_at`,
+    [id, ctx.companyId, email, role, groupId, JSON.stringify(branchIds), hashToken(token), ctx.userId],
+  );
+  const row = ins.rows[0];
+
+  const appUrl = (process.env.APP_BASE_URL || "http://localhost:3000").replace(/\/+$/, "");
+  const inviteUrl = `${appUrl}/?invite=${token}`;
+  const subject = `Undangan Bergabung dengan ${companyName || "Perusahaan"}`;
+  const text = [
+    `Anda diundang bergabung dengan ${companyName || "Perusahaan"} sebagai ${role}.`,
+    "Buka tautan berikut untuk menerima undangan (berlaku 7 hari):",
+    inviteUrl,
+  ].join("\n");
+  const html = `<p>Anda diundang bergabung dengan <b>${escapeInviteHtml(companyName || "Perusahaan")}</b> sebagai <b>${escapeInviteHtml(role)}</b>.</p>
+<p>Buka tautan berikut untuk menerima undangan (berlaku 7 hari):<br/><a href="${escapeInviteHtml(inviteUrl)}">${escapeInviteHtml(inviteUrl)}</a></p>`;
+
+  try {
+    await sendMail(
+      {
+        host: cfgRow.smtp_host,
+        port: Number(cfgRow.smtp_port ?? 587),
+        secure: Boolean(cfgRow.smtp_secure),
+        user: cfgRow.smtp_user ?? "",
+        pass: cfgRow.smtp_pass ?? "",
+        from,
+      },
+      { to: email, subject, text, html },
+    );
+  } catch (e) {
+    await db.query(`DELETE FROM user_invitations WHERE id = $1 AND company_id = $2`, [id, ctx.companyId]);
+    if (e instanceof MailerError) throw new LedgerError(`Failed to send email: ${e.message}`, 400);
+    throw e;
+  }
+
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "INVITE",
+    entity: "user_invitation",
+    entityId: id,
+    detail: { email, role, groupId, branchIds },
+  });
+
+  return { ...invitationView(row), token, inviteUrl };
+}
+
+export async function revokeUserInvitation(
+  db: Queryable,
+  ctx: AuthContext,
+  companyId: string | undefined,
+  invitationId: string,
+) {
+  requireAdmin(ctx);
+  assertCompanyPath(ctx, companyId);
+  const r = await db.query<UserInvitationRow>(
+    `SELECT id, email, role, group_id, branch_ids, status, invited_by, expires_at, accepted_at, created_at
+       FROM user_invitations WHERE id = $1 AND company_id = $2`,
+    [invitationId, ctx.companyId],
+  );
+  const cur = r.rows[0];
+  if (!cur) throw new LedgerError("Invitation not found", 404);
+  if (cur.status !== "PENDING") throw new LedgerError("Invitation is not pending", 409);
+  const upd = await db.query<UserInvitationRow>(
+    `UPDATE user_invitations SET status = 'REVOKED'
+      WHERE id = $1 AND company_id = $2
+      RETURNING id, email, role, group_id, branch_ids, status, invited_by, expires_at, accepted_at, created_at`,
+    [invitationId, ctx.companyId],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "REVOKE",
+    entity: "user_invitation",
+    entityId: invitationId,
+    detail: { email: cur.email },
+  });
+  return invitationView(upd.rows[0]);
 }
 
 // ------------------------------------------------------------ Operator scoping
