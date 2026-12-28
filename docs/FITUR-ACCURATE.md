@@ -571,3 +571,8 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - Status dimuat dari `GET /settings/tax-profile-completeness` dan dapat dimuat ulang setelah perubahan profil.
   - Test `test/f98-tax-profile-ui.test.ts` memverifikasi indikator, endpoint, dan tombol reload tersedia.
 
+- **F99**: Tanggal pengukuhan PKP pada pemeriksaan kelengkapan profil pajak:
+  - Endpoint `GET /api/v1/settings/tax-profile-completeness` kini mewajibkan `pkpRegistrationDate` ketika perusahaan ditandai PKP, bersama nomor PKP, KLU, NITKU, dan alamat pajak.
+  - Field tanggal pengukuhan hilang dari `missing` setelah diisi melalui `PUT /api/v1/settings`.
+  - Test `test/f99-tax-profile-registration-date.test.ts` memverifikasi status belum lengkap dan lengkap.
+
