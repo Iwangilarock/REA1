@@ -2805,9 +2805,19 @@
         </section>
 
     <script>
-      const state = { token: localStorage.getItem("token") || "", companies: [], companyId: localStorage.getItem("companyId") || "", accounts: [] };
+      const state = { token: localStorage.getItem("token") || "", companies: [], companyId: localStorage.getItem("companyId") || "", accounts: [], settings: { decimalFormat: "ID", dateFormat: "YYYY-MM-DD" } };
       const $ = (id) => document.getElementById(id);
-      const money = (v) => Number(v || 0).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+      function formatNumber(v) {
+        const locale = state.settings.decimalFormat === "EN" ? "en-US" : "id-ID";
+        return Number(v || 0).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+      }
+      function formatDate(v) {
+        const value = String(v || "").slice(0, 10);
+        if (!value || state.settings.dateFormat !== "DD/MM/YYYY") return value;
+        const [year, month, day] = value.split("-");
+        return year && month && day ? `${day}/${month}/${year}` : value;
+      }
+      const money = (v) => formatNumber(v);
 
       async function api(path, opts = {}) {
         const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
@@ -2911,6 +2921,9 @@
         try {
           const company = me?.company;
           if (company) { $("companySel").innerHTML = `<option value="${company.id}">${company.name}</option>`; }
+          const settings = await api("/settings");
+          state.settings.decimalFormat = settings.decimalFormat || "ID";
+          state.settings.dateFormat = settings.dateFormat || "YYYY-MM-DD";
           await loadAccounts();
           await loadJournals();
         } catch (e) { setMsg("authMsg", e.message, "err"); }
@@ -3211,7 +3224,7 @@
       async function loadJournals() {
         const res = await api("/journals");
         const rows = res.data || res;
-        $("jBody").innerHTML = rows.map((j) => `<tr><td>${j.number}</td><td>${String(j.date).slice(0, 10)}</td><td>${j.memo}</td><td>${j.status}</td>
+        $("jBody").innerHTML = rows.map((j) => `<tr><td>${j.number}</td><td>${formatDate(j.date)}</td><td>${j.memo}</td><td>${j.status}</td>
           <td><button class="ghost" data-det="${j.id}">Detail</button>
           ${j.status === "POSTED" ? `<button class="ghost" data-rev="${j.id}">Batalkan</button>` : ""}</td></tr>`).join("");
         $("jBody").querySelectorAll("[data-det]").forEach((b) => b.onclick = () => showJournalDetail(b.dataset.det));
@@ -3225,7 +3238,7 @@
         try {
           const j = await api("/journals/" + id);
           const lines = j.lines.map((l) => `<tr><td>${l.code} ${l.name}</td><td>${dimSummary(l)}</td><td class="num">${money(l.debit)}</td><td class="num">${money(l.credit)}</td></tr>`).join("");
-          $("jDetail").innerHTML = `<h3 style="font-size:14px;color:var(--mut)">${j.number} · ${String(j.date).slice(0, 10)} · ${j.status}</h3>
+          $("jDetail").innerHTML = `<h3 style="font-size:14px;color:var(--mut)">${j.number} · ${formatDate(j.date)} · ${j.status}</h3>
             <table><thead><tr><th>Akun</th><th>Dimensi</th><th class="num">Debit</th><th class="num">Kredit</th></tr></thead>
             <tbody>${lines}</tbody>
             <tfoot><tr><th>Total</th><th class="num">${money(j.totalDebit)}</th><th class="num">${money(j.totalCredit)}</th></tr></tfoot></table>`;

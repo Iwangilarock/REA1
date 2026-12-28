@@ -590,3 +590,8 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - Variabel dapat dipakai pada elemen teks, QR, dan barcode di semua placement desain cetakan.
   - Test `test/f101-tax-profile-complete-print.test.ts` memverifikasi status berubah dari belum lengkap menjadi lengkap setelah profil diperbarui.
 
+- **F103**: Format angka dan tanggal pada UI mengikuti preferensi perusahaan:
+  - `public/index.html` memuat `decimalFormat` dan `dateFormat` dari `/settings` setelah login.
+  - Helper `formatNumber` memakai locale `id-ID`/`en-US`; helper `formatDate` mengubah tanggal ke `DD/MM/YYYY` bila dipilih. Helper diterapkan pada seluruh formatter angka UI melalui `money` serta daftar/detail jurnal.
+  - Test `test/f103-ui-number-date-format.test.ts` memverifikasi helper, pemuatan preferensi, dan pemakaian formatter.
+
