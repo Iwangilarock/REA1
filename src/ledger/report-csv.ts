@@ -35,6 +35,9 @@ import {
   paymentOrdersDetail,
   salesOrdersReport,
   salesOrdersDetail,
+  purchaseReturnsReport,
+  purchaseReturnsDetail,
+  purchaseReturnsByItem,
   purchasesBySupplierDetail,
   purchasesByItem,
   purchasesByExpense,
@@ -567,6 +570,30 @@ export async function buildReportCsv(
         filename: `sales-orders-detail${suffix([from, to])}.csv`,
         header: ["Nomor SO", "Tanggal", "Pelanggan", "Status", "Kode Item", "Nama Item", "Deskripsi", "Qty", "Qty Terkirim", "Harga Satuan", "Diskon", "Jumlah"],
         rows: r.rows.map((x) => [x.orderNumber, x.dateDisplay, x.customer, x.status, x.itemCode, x.itemName, x.description, x.qty, x.deliveredQty, x.unitPrice, x.discount, x.amount]),
+      };
+    }
+    case "purchase-returns": {
+      const r = await purchaseReturnsReport(db, companyId, q.from, q.to);
+      return {
+        filename: `purchase-returns${suffix([from, to])}.csv`,
+        header: ["Nomor", "Tanggal", "No Faktur", "Pemasok", "Status", "Ref", "Jumlah Baris", "Total", "Pajak", "Tukar Total", "Tipe Penyelesaian", "Nilai Penyelesaian", "Memo"],
+        rows: r.rows.map((x) => [x.number, x.dateDisplay, x.invoiceNumber, x.supplierName, x.status, x.refNo, x.lineCount, x.total, x.taxAmount, x.exchangeTotal, x.settlementType, x.settlementAmount, x.memo]),
+      };
+    }
+    case "purchase-returns-detail": {
+      const r = await purchaseReturnsDetail(db, companyId, q.from, q.to);
+      return {
+        filename: `purchase-returns-detail${suffix([from, to])}.csv`,
+        header: ["Nomor Retur", "Tanggal", "No Faktur", "Pemasok", "Status", "Deskripsi", "Akun", "Qty", "Harga Satuan", "Jumlah"],
+        rows: r.rows.map((x) => [x.returnNumber, x.dateDisplay, x.invoiceNumber, x.supplierName, x.status, x.description, x.accountCode ? `${x.accountCode} ${x.accountName}` : "", x.qty, x.unitPrice, x.amount]),
+      };
+    }
+    case "purchase-returns-by-item": {
+      const r = await purchaseReturnsByItem(db, companyId, q.from, q.to);
+      return {
+        filename: `purchase-returns-by-item${suffix([from, to])}.csv`,
+        header: ["Deskripsi", "Akun", "Jumlah Retur", "Jumlah Baris", "Qty", "Total"],
+        rows: r.rows.map((x) => [x.description, x.accountCode ? `${x.accountCode} ${x.accountName}` : "", x.returns, x.lines, x.qty, x.amount]),
       };
     }
     case "goods-receipts": {

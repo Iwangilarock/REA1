@@ -3284,3 +3284,162 @@ export async function salesOrdersDetail(db: Queryable, companyId: string, fromRa
     },
   };
 }
+
+// -------------------------------------------- F133 Daftar, Rincian & per Barang Retur Pembelian
+export async function purchaseReturnsReport(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["r.company_id = $1"];
+  if (from) { params.push(from); cond.push(`r.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`r.date <= $${params.length}`); }
+  const r = await db.query<{
+    id: string; number: string; date: string | Date; supplier_name: string; status: string;
+    invoice_number: string | null; ref_no: string; total: string; tax_amount: string;
+    exchange_total: string; settlement_type: string; settlement_amount: string; memo: string; line_count: string;
+  }>(
+    `SELECT r.id, r.number, r.date, r.supplier_name, r.status, i.number AS invoice_number,
+            r.ref_no, r.total, r.tax_amount, r.exchange_total, r.settlement_type, r.settlement_amount, r.memo,
+            (SELECT COUNT(*) FROM purchase_return_lines l WHERE l.return_id = r.id AND l.company_id = r.company_id) AS line_count
+       FROM purchase_returns r
+       LEFT JOIN purchase_invoices i ON i.id = r.invoice_id AND i.company_id = r.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY r.date, r.number`,
+    params,
+  );
+  let tTotal = 0n, tTax = 0n, tLines = 0;
+  const rows = r.rows.map((x) => {
+    const total = dec(x.total);
+    const tax = dec(x.tax_amount);
+    tTotal += total; tTax += tax; tLines += Number(x.line_count);
+    const d = docDate(x.date);
+    return {
+      id: x.id,
+      number: x.number,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      invoiceNumber: x.invoice_number ?? "",
+      supplierName: x.supplier_name,
+      status: x.status,
+      refNo: x.ref_no,
+      lineCount: Number(x.line_count),
+      total: fmt(total),
+      taxAmount: fmt(tax),
+      exchangeTotal: fmt(dec(x.exchange_total)),
+      settlementType: x.settlement_type,
+      settlementAmount: fmt(dec(x.settlement_amount)),
+      memo: x.memo,
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    dateFormat,
+    rows,
+    totals: { returns: rows.length, lines: tLines, total: fmt(tTotal), taxAmount: fmt(tTax) },
+  };
+}
+
+export async function purchaseReturnsDetail(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["r.company_id = $1"];
+  if (from) { params.push(from); cond.push(`r.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`r.date <= $${params.length}`); }
+  const r = await db.query<{
+    return_id: string; return_number: string; date: string | Date; supplier_name: string; status: string;
+    invoice_number: string | null; line_id: string; description: string; account_id: string | null;
+    account_code: string | null; account_name: string | null; qty: string; unit_price: string; amount: string;
+  }>(
+    `SELECT r.id AS return_id, r.number AS return_number, r.date, r.supplier_name, r.status,
+            i.number AS invoice_number, l.id AS line_id, l.description, l.account_id,
+            a.code AS account_code, a.name AS account_name, l.qty, l.unit_price, l.amount
+       FROM purchase_returns r
+       JOIN purchase_return_lines l ON l.return_id = r.id AND l.company_id = r.company_id
+       LEFT JOIN purchase_invoices i ON i.id = r.invoice_id AND i.company_id = r.company_id
+       LEFT JOIN accounts a ON a.id = l.account_id AND a.company_id = r.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY r.date, r.number, l.id`,
+    params,
+  );
+  let tQty = 0n, tAmount = 0n;
+  const returnIds = new Set<string>();
+  const rows = r.rows.map((x) => {
+    const qty = dec(x.qty);
+    const amount = dec(x.amount);
+    tQty += qty; tAmount += amount;
+    returnIds.add(x.return_id);
+    const d = docDate(x.date);
+    return {
+      returnId: x.return_id,
+      returnNumber: x.return_number,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      invoiceNumber: x.invoice_number ?? "",
+      supplierName: x.supplier_name,
+      status: x.status,
+      lineId: x.line_id,
+      description: x.description,
+      accountId: x.account_id,
+      accountCode: x.account_code ?? "",
+      accountName: x.account_name ?? "",
+      qty: fmt(qty),
+      unitPrice: fmt(dec(x.unit_price)),
+      amount: fmt(amount),
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    dateFormat,
+    rows,
+    totals: { returns: returnIds.size, lines: rows.length, qty: fmt(tQty), amount: fmt(tAmount) },
+  };
+}
+
+export async function purchaseReturnsByItem(db: Queryable, companyId: string, fromRaw?: string, toRaw?: string) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const params: unknown[] = [companyId];
+  const cond = ["r.company_id = $1", "r.status = 'POSTED'"];
+  if (from) { params.push(from); cond.push(`r.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`r.date <= $${params.length}`); }
+  const r = await db.query<{
+    description: string; returns: string; lines: string; qty: string; amount: string; account_code: string | null; account_name: string | null;
+  }>(
+    `SELECT l.description, COUNT(DISTINCT r.id) AS returns, COUNT(*) AS lines,
+            COALESCE(SUM(l.qty),0) AS qty, COALESCE(SUM(l.amount),0) AS amount,
+            MAX(a.code) AS account_code, MAX(a.name) AS account_name
+       FROM purchase_returns r
+       JOIN purchase_return_lines l ON l.return_id = r.id AND l.company_id = r.company_id
+       LEFT JOIN accounts a ON a.id = l.account_id AND a.company_id = r.company_id
+      WHERE ${cond.join(" AND ")}
+      GROUP BY l.description
+      ORDER BY COALESCE(SUM(l.amount),0) DESC, l.description`,
+    params,
+  );
+  let tQty = 0n, tAmount = 0n, tLines = 0;
+  const rows = r.rows.map((x) => {
+    const qty = dec(x.qty);
+    const amount = dec(x.amount);
+    tQty += qty; tAmount += amount; tLines += Number(x.lines);
+    return {
+      description: x.description,
+      accountCode: x.account_code ?? "",
+      accountName: x.account_name ?? "",
+      returns: Number(x.returns),
+      lines: Number(x.lines),
+      qty: fmt(qty),
+      amount: fmt(amount),
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    rows,
+    totals: { items: rows.length, lines: tLines, qty: fmt(tQty), amount: fmt(tAmount) },
+  };
+}
