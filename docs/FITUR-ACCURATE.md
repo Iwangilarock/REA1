@@ -920,3 +920,14 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - Test `test/f143-sales-unprocessed-history.test.ts` (1 test): penawaran ACCEPTED→CONVERTED→SO→DO→faktur keluar dari daftar belum proses; SO DRAFT + penawaran DRAFT tersisa 2 dokumen total 850; filter `customer`; per pelanggan; per barang (A1 qty 5 SO2, B1 qty 7 QT2); histori: SO1 `DIFAKTURKAN` dengan `quotationNumber`, SO2 `PESANAN`, QT2 `PENAWARAN`; 4 CSV via ekspor.
   - Docs: `docs/source/riset-laporan.md` baris "Penawaran dan Pesanan Belum Proses ...; Histori Proses Penjualan" → ADA (F143); `docs/source/riset-pengaturan.md` §17 Pencatatan Beban diperbaiki dari BELUM → ADA (F77) karena `expense_accruals` sudah ada; `docs/audit/runtime-routes.txt` +4 route.
 
+
+- **F144**: Barang Grup — komponen penyusun barang paket/bundling + laporan:
+  - Migrasi `db/migrations/0096_f144_item_bundles.sql`: tabel `item_bundles` (`id`, `company_id`, `item_id`, `component_item_id`, `qty` > 0, `description`, unique `(company_id, item_id, component_item_id)` + indeks).
+  - `src/ledger/item-bundles.service.ts`: `listItemBundles` (komponen per barang, join `items`), `setItemBundles` (ganti seluruh komponen: wajib array tidak kosong, tolak komponen diri sendiri 400 `Item cannot be its own component`, duplikat 400 `Duplicate component`, qty ≤ 0 400 `qty must be positive`, item/komponen tidak ada 404 via `getItemRow`, audit `item_bundle`), `deleteItemBundleComponent` (404 bila tidak ada).
+  - `src/ledger/inventory.controller.ts`: `GET /api/v1/items/:id/bundles`, `PUT /api/v1/items/:id/bundles` body `{components:[{componentItemId, qty, description?}]}`, `DELETE /api/v1/items/:id/bundles/:componentId` (permission modul `inventory` + `requireWrite`).
+  - `src/ledger/reports.service.ts`: `itemBundlesReport(db, companyId, itemId?)` — satu baris per komponen (kode/nama/satuan/harga jual grup, kode/nama/satuan komponen, qty, harga jual komponen, nilai komponen, harga beli terakhir, nilai harga beli, deskripsi), `bundles` ringkasan per grup (`componentValue`, `marginPrice` = harga jual grup − nilai komponen), `totals` (`bundles`, `components`, `bundleValue`, `componentValue`, `componentLastCost`); `itemId` tak ada → 404.
+  - `src/ledger/reports.controller.ts`: `GET /api/v1/reports/item-bundles?itemId=`.
+  - `src/ledger/report-csv.ts`: kasus `item-bundles` (13 kolom) lewat `GET /api/v1/reports/export?report=item-bundles`.
+  - UI `public/index.html`: tombol "Barang Grup" + "CSV Barang Grup" di panel laporan lanjutan (filter Barang mengirim `itemId`).
+  - Test `test/f144-item-bundles.test.ts` (1 test): 2 komponen paket → laporan 2 baris totals bundleValue 200/componentValue 250, validasi semua kasus, filter `itemId`, CSV, hapus komponen lalu 404.
+  - Docs: `docs/source/riset-laporan.md` baris "Barang Grup" → ADA (F144); `docs/audit/runtime-routes.txt` +4 route.

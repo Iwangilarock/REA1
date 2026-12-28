@@ -53,6 +53,7 @@ import {
   salesUnprocessedByCustomer,
   salesUnprocessedByItem,
   salesProcessHistory,
+  itemBundlesReport,
   balanceSheetMulti,
   chartReport,
   incomeStatementMulti,
@@ -667,6 +668,15 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return salesProcessHistory(db, ctx.companyId, from, to, customer);
+  }
+
+  @Get("reports/item-bundles")
+  async itemBundles(
+    @Req() req: Request,
+    @Query("itemId") itemId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return itemBundlesReport(db, ctx.companyId, itemId);
   }
 
   @Get("reports/purchases-by-supplier-detail")

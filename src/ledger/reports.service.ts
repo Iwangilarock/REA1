@@ -1,6 +1,6 @@
 import type { Queryable } from "../db.js";
 import { dec, fmt, LedgerError, type AccountType } from "../ledger.js";
-import { divAmount } from "./inventory.service.js";
+import { divAmount, mulAmount } from "./inventory.service.js";
 import { getModulePreferenceValues } from "./module-preferences.service.js";
 import { addDaysUtc } from "./terms.js";
 
@@ -4358,4 +4358,105 @@ export async function salesProcessHistory(
       delivered: rows.filter((x) => x.deliveryCount > 0 && x.invoiceCount === 0).length,
     },
   };
+}
+
+// F144: Laporan Barang Grup — komponen penyusun barang paket/bundling.
+export async function itemBundlesReport(db: Queryable, companyId: string, itemId?: string) {
+  if (itemId) {
+    const chk = await db.query(`SELECT 1 FROM items WHERE id = $1 AND company_id = $2`, [itemId, companyId]);
+    if (!chk.rows.length) throw new LedgerError("Item not found", 404);
+  }
+  const params: unknown[] = [companyId];
+  let where = `b.company_id = $1`;
+  if (itemId) {
+    params.push(itemId);
+    where += ` AND b.item_id = $2`;
+  }
+  const r = await db.query<{
+    bundle_item_id: string;
+    bundle_code: string;
+    bundle_name: string;
+    bundle_unit: string;
+    bundle_price: string;
+    component_item_id: string;
+    component_code: string;
+    component_name: string;
+    component_unit: string;
+    component_price: string;
+    component_last_cost: string;
+    qty: string;
+    description: string;
+  }>(
+    `SELECT b.item_id AS bundle_item_id, bi.code AS bundle_code, bi.name AS bundle_name,
+            bi.unit AS bundle_unit, bi.selling_price AS bundle_price,
+            b.component_item_id, ci.code AS component_code, ci.name AS component_name,
+            ci.unit AS component_unit, ci.selling_price AS component_price,
+            COALESCE(ci.last_purchase_price, 0) AS component_last_cost,
+            b.qty, b.description
+       FROM item_bundles b
+       JOIN items bi ON bi.id = b.item_id AND bi.company_id = b.company_id
+       JOIN items ci ON ci.id = b.component_item_id AND ci.company_id = b.company_id
+      WHERE ${where}
+      ORDER BY bi.code, ci.code`,
+    params,
+  );
+
+  const perBundle = new Map<
+    string,
+    { bundleCode: string; bundleName: string; bundlePrice: bigint; componentValue: bigint; componentCost: bigint; components: number }
+  >();
+  const rows = r.rows.map((x) => {
+    const qty = dec(x.qty);
+    const componentPrice = dec(x.component_price);
+    const componentAmount = mulAmount(qty, componentPrice);
+    const lastCost = dec(x.component_last_cost);
+    const costAmount = mulAmount(qty, lastCost);
+    const cur = perBundle.get(x.bundle_item_id) ?? {
+      bundleCode: x.bundle_code,
+      bundleName: x.bundle_name,
+      bundlePrice: dec(x.bundle_price),
+      componentValue: 0n,
+      componentCost: 0n,
+      components: 0,
+    };
+    cur.componentValue += componentAmount;
+    cur.componentCost += costAmount;
+    cur.components += 1;
+    perBundle.set(x.bundle_item_id, cur);
+    return {
+      bundleItemId: x.bundle_item_id,
+      bundleCode: x.bundle_code,
+      bundleName: x.bundle_name,
+      bundleUnit: x.bundle_unit,
+      bundlePrice: fmt(dec(x.bundle_price)),
+      componentItemId: x.component_item_id,
+      componentCode: x.component_code,
+      componentName: x.component_name,
+      componentUnit: x.component_unit,
+      qty: fmt(qty),
+      componentPrice: fmt(componentPrice),
+      componentAmount: fmt(componentAmount),
+      componentLastCost: fmt(lastCost),
+      componentCostAmount: fmt(costAmount),
+      description: x.description,
+    };
+  });
+
+  const bundles = [...perBundle.values()].map((b) => ({
+    bundleCode: b.bundleCode,
+    bundleName: b.bundleName,
+    bundlePrice: fmt(b.bundlePrice),
+    componentValue: fmt(b.componentValue),
+    componentLastCost: fmt(b.componentCost),
+    marginPrice: fmt(b.bundlePrice - b.componentValue),
+    componentCount: b.components,
+  }));
+  const totals = {
+    bundles: perBundle.size,
+    components: rows.length,
+    bundleValue: fmt([...perBundle.values()].reduce((s, b) => s + b.bundlePrice, 0n)),
+    componentValue: fmt([...perBundle.values()].reduce((s, b) => s + b.componentValue, 0n)),
+    componentLastCost: fmt([...perBundle.values()].reduce((s, b) => s + b.componentCost, 0n)),
+  };
+  return { itemId: itemId ?? null, rows, bundles, totals };
 }

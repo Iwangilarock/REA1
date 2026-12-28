@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Put, Query, Req } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
@@ -6,6 +6,11 @@ import { header } from "../auth/auth.controller.js";
 import { LedgerError } from "../ledger.js";
 import { createApprovalRequest, needsApproval } from "./approval.service.js";
 import { assertModuleEnabled } from "./module-preferences.service.js";
+import {
+  deleteItemBundleComponent,
+  listItemBundles,
+  setItemBundles,
+} from "./item-bundles.service.js";
 import {
   countStockOpname,
   createItem,
@@ -111,6 +116,37 @@ export class InventoryController {
     await requireModulePermission(db, ctx, "inventory");
     requireWrite(ctx);
     return updateItem(db, ctx, id, body);
+  }
+
+  @Get("items/:id/bundles")
+  async getItemBundles(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
+    return listItemBundles(db, ctx.companyId, id);
+  }
+
+  @Put("items/:id/bundles")
+  async putItemBundles(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() body: { components?: { itemId?: string; componentItemId?: string; qty?: string | number; description?: string }[] },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
+    requireWrite(ctx);
+    return setItemBundles(db, ctx, id, body?.components ?? []);
+  }
+
+  @Delete("items/:id/bundles/:componentId")
+  async deleteItemBundle(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Param("componentId") componentId: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "inventory");
+    requireWrite(ctx);
+    return deleteItemBundleComponent(db, ctx, id, componentId);
   }
 
   @Post("warehouses")

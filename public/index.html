@@ -1530,6 +1530,8 @@
             <button class="ghost" data-advcsv="sales-unprocessed-by-customer">CSV Belum Proses per Pelanggan</button>
             <button class="ghost" data-advcsv="sales-unprocessed-by-item">CSV Belum Proses per Barang</button>
             <button class="ghost" data-advcsv="sales-process-history">CSV Histori Proses Penjualan</button>
+            <button class="ghost" data-adv="item-bundles">Barang Grup</button>
+            <button class="ghost" data-advcsv="item-bundles">CSV Barang Grup</button>
             <button class="ghost" data-adv="sales-invoices">Daftar Faktur Penjualan</button>
             <button class="ghost" data-adv="sales-invoices-detail">Rincian Faktur Penjualan</button>
             <button class="ghost" data-advcsv="sales-invoices">CSV Faktur Penjualan</button>
@@ -6522,6 +6524,8 @@
           if ($("advFrom").value) q.set("from", $("advFrom").value);
           if ($("advTo").value) q.set("to", $("advTo").value);
           q.set("rows", $("advRows") ? $("advRows").value : "item");
+        } else if (name === "item-bundles") {
+          if ($("advItem") && $("advItem").value) q.set("itemId", $("advItem").value);
         } else if (name === "price-adjustments") {
           if ($("advFrom").value) q.set("from", $("advFrom").value);
           if ($("advTo").value) q.set("to", $("advTo").value);
@@ -6558,6 +6562,7 @@
               q.set("report", name);
               if ($("advFrom").value) q.set("from", $("advFrom").value);
               if ($("advTo").value) q.set("to", $("advTo").value);
+              if (name === "item-bundles" && $("advItem") && $("advItem").value) q.set("itemId", $("advItem").value);
               csvUrl = `/api/v1/reports/export?${q.toString()}`;
             }
             const res = await fetch(csvUrl, { headers });
