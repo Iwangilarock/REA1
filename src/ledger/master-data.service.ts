@@ -31,13 +31,29 @@ interface CategoryRow {
   parent_id: string | null;
   parent_name: string | null;
   is_default: boolean;
+  sales_account_id: string | null;
+  sales_account_code: string | null;
+  purchase_account_id: string | null;
+  purchase_account_code: string | null;
+  inventory_account_id: string | null;
+  inventory_account_code: string | null;
+  cogs_account_id: string | null;
+  cogs_account_code: string | null;
   created_at: string | Date;
 }
 
 const CATEGORY_SELECT = `SELECT mc.id, mc.company_id, mc.kind, mc.name, mc.is_active,
-            mc.parent_id, p.name AS parent_name, mc.is_default, mc.created_at
+            mc.parent_id, p.name AS parent_name, mc.is_default, mc.created_at,
+            mc.sales_account_id, sa.code AS sales_account_code,
+            mc.purchase_account_id, pa.code AS purchase_account_code,
+            mc.inventory_account_id, ia.code AS inventory_account_code,
+            mc.cogs_account_id, ca.code AS cogs_account_code
        FROM master_categories mc
-       LEFT JOIN master_categories p ON p.id = mc.parent_id`;
+       LEFT JOIN master_categories p ON p.id = mc.parent_id
+       LEFT JOIN accounts sa ON sa.id = mc.sales_account_id
+       LEFT JOIN accounts pa ON pa.id = mc.purchase_account_id
+       LEFT JOIN accounts ia ON ia.id = mc.inventory_account_id
+       LEFT JOIN accounts ca ON ca.id = mc.cogs_account_id`;
 
 function categoryJson(r: CategoryRow) {
   return {
@@ -50,8 +66,109 @@ function categoryJson(r: CategoryRow) {
     parentName: r.parent_name ?? null,
     isDefault: Boolean(r.is_default),
     isSubCategory: Boolean(r.parent_id),
+    salesAccountId: r.sales_account_id ?? null,
+    salesAccountCode: r.sales_account_code ?? null,
+    purchaseAccountId: r.purchase_account_id ?? null,
+    purchaseAccountCode: r.purchase_account_code ?? null,
+    inventoryAccountId: r.inventory_account_id ?? null,
+    inventoryAccountCode: r.inventory_account_code ?? null,
+    cogsAccountId: r.cogs_account_id ?? null,
+    cogsAccountCode: r.cogs_account_code ?? null,
     createdAt: r.created_at,
   };
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface CategoryAccountInput {
+  salesAccountId?: string | null;
+  purchaseAccountId?: string | null;
+  inventoryAccountId?: string | null;
+  cogsAccountId?: string | null;
+}
+
+interface CategoryAccountIds {
+  salesAccountId: string | null;
+  purchaseAccountId: string | null;
+  inventoryAccountId: string | null;
+  cogsAccountId: string | null;
+}
+
+async function resolveCategoryAccountId(
+  db: Queryable,
+  companyId: string,
+  value: unknown,
+): Promise<string | null> {
+  if (value === null || value === "") return null;
+  if (typeof value !== "string" || !UUID_RE.test(value)) {
+    throw new LedgerError("Invalid account", 400);
+  }
+  const r = await db.query<{ id: string }>(
+    `SELECT id FROM accounts WHERE id = $1 AND company_id = $2`,
+    [value, companyId],
+  );
+  if (!r.rows.length) throw new LedgerError("Account not found", 400);
+  return value;
+}
+
+async function resolveCategoryAccounts(
+  db: Queryable,
+  companyId: string,
+  body: CategoryAccountInput,
+  cur?: CategoryAccountIds,
+): Promise<CategoryAccountIds> {
+  return {
+    salesAccountId:
+      body?.salesAccountId === undefined
+        ? (cur?.salesAccountId ?? null)
+        : await resolveCategoryAccountId(db, companyId, body.salesAccountId),
+    purchaseAccountId:
+      body?.purchaseAccountId === undefined
+        ? (cur?.purchaseAccountId ?? null)
+        : await resolveCategoryAccountId(db, companyId, body.purchaseAccountId),
+    inventoryAccountId:
+      body?.inventoryAccountId === undefined
+        ? (cur?.inventoryAccountId ?? null)
+        : await resolveCategoryAccountId(db, companyId, body.inventoryAccountId),
+    cogsAccountId:
+      body?.cogsAccountId === undefined
+        ? (cur?.cogsAccountId ?? null)
+        : await resolveCategoryAccountId(db, companyId, body.cogsAccountId),
+  };
+}
+
+// F120: akun default per kategori barang untuk item-item yang memakai kategori tersebut.
+export async function itemCategoryAccounts(
+  db: Queryable,
+  companyId: string,
+  itemIds: (string | null | undefined)[],
+): Promise<Map<string, CategoryAccountIds>> {
+  const ids = [...new Set(itemIds.filter((x): x is string => typeof x === "string" && x !== ""))];
+  const map = new Map<string, CategoryAccountIds>();
+  if (!ids.length) return map;
+  const r = await db.query<{
+    item_id: string;
+    sales_account_id: string | null;
+    purchase_account_id: string | null;
+    inventory_account_id: string | null;
+    cogs_account_id: string | null;
+  }>(
+    `SELECT i.id AS item_id, mc.sales_account_id, mc.purchase_account_id,
+            mc.inventory_account_id, mc.cogs_account_id
+       FROM items i
+       JOIN master_categories mc ON mc.id = i.category_id
+      WHERE i.company_id = $1 AND i.id = ANY($2::uuid[])`,
+    [companyId, ids],
+  );
+  for (const row of r.rows) {
+    map.set(row.item_id, {
+      salesAccountId: row.sales_account_id ?? null,
+      purchaseAccountId: row.purchase_account_id ?? null,
+      inventoryAccountId: row.inventory_account_id ?? null,
+      cogsAccountId: row.cogs_account_id ?? null,
+    });
+  }
+  return map;
 }
 
 async function getCategoryRow(db: Queryable, companyId: string, id: string): Promise<CategoryRow> {
@@ -114,7 +231,7 @@ export async function listCategories(db: Queryable, companyId: string, kind?: st
 export async function createCategory(
   db: Queryable,
   ctx: { companyId: string; userId: string },
-  body: { kind?: string; name?: string; parentId?: string | null; isDefault?: boolean },
+  body: { kind?: string; name?: string; parentId?: string | null; isDefault?: boolean } & CategoryAccountInput,
 ) {
   const kind = body?.kind;
   if (typeof kind !== "string" || !CATEGORY_KINDS.includes(kind)) {
@@ -125,6 +242,7 @@ export async function createCategory(
   const parentId = await resolveCategoryParent(db, ctx.companyId, kind, body?.parentId);
   const isDefault = body?.isDefault === true;
   if (isDefault && parentId) throw new LedgerError("Sub category cannot be default", 400);
+  const accounts = await resolveCategoryAccounts(db, ctx.companyId, body ?? {});
   const dup = await db.query(
     `SELECT 1 FROM master_categories WHERE company_id = $1 AND kind = $2 AND name = $3`,
     [ctx.companyId, kind, name],
@@ -139,9 +257,15 @@ export async function createCategory(
   }
   const id = randomUUID();
   await db.query(
-    `INSERT INTO master_categories (id, company_id, kind, name, is_active, parent_id, is_default)
-     VALUES ($1,$2,$3,$4,true,$5,$6)`,
-    [id, ctx.companyId, kind, name, parentId, isDefault],
+    `INSERT INTO master_categories
+       (id, company_id, kind, name, is_active, parent_id, is_default,
+        sales_account_id, purchase_account_id, inventory_account_id, cogs_account_id)
+     VALUES ($1,$2,$3,$4,true,$5,$6,$7,$8,$9,$10)`,
+    [
+      id, ctx.companyId, kind, name, parentId, isDefault,
+      accounts.salesAccountId, accounts.purchaseAccountId,
+      accounts.inventoryAccountId, accounts.cogsAccountId,
+    ],
   );
   await audit(db, {
     companyId: ctx.companyId,
@@ -149,7 +273,7 @@ export async function createCategory(
     action: "CREATE",
     entity: "master_category",
     entityId: id,
-    detail: { kind, name, parentId, isDefault },
+    detail: { kind, name, parentId, isDefault, ...accounts },
   });
   return categoryJson(await getCategoryRow(db, ctx.companyId, id));
 }
@@ -158,7 +282,7 @@ export async function updateCategory(
   db: Queryable,
   ctx: { companyId: string; userId: string },
   id: string,
-  body: { name?: string; isActive?: boolean; parentId?: string | null; isDefault?: boolean },
+  body: { name?: string; isActive?: boolean; parentId?: string | null; isDefault?: boolean } & CategoryAccountInput,
 ) {
   const cur = await getCategoryRow(db, ctx.companyId, id);
   let name = cur.name;
@@ -194,10 +318,24 @@ export async function updateCategory(
       [ctx.companyId, cur.kind, id],
     );
   }
+  const accounts = await resolveCategoryAccounts(db, ctx.companyId, body ?? {}, {
+    salesAccountId: cur.sales_account_id ?? null,
+    purchaseAccountId: cur.purchase_account_id ?? null,
+    inventoryAccountId: cur.inventory_account_id ?? null,
+    cogsAccountId: cur.cogs_account_id ?? null,
+  });
   await db.query(
-    `UPDATE master_categories SET name = $1, is_active = $2, parent_id = $3, is_default = $4
-      WHERE id = $5 AND company_id = $6`,
-    [name, isActive, parentId, isDefault, id, ctx.companyId],
+    `UPDATE master_categories
+        SET name = $1, is_active = $2, parent_id = $3, is_default = $4,
+            sales_account_id = $5, purchase_account_id = $6,
+            inventory_account_id = $7, cogs_account_id = $8
+      WHERE id = $9 AND company_id = $10`,
+    [
+      name, isActive, parentId, isDefault,
+      accounts.salesAccountId, accounts.purchaseAccountId,
+      accounts.inventoryAccountId, accounts.cogsAccountId,
+      id, ctx.companyId,
+    ],
   );
   await audit(db, {
     companyId: ctx.companyId,
@@ -205,7 +343,7 @@ export async function updateCategory(
     action: "UPDATE",
     entity: "master_category",
     entityId: id,
-    detail: { name, isActive, parentId, isDefault },
+    detail: { name, isActive, parentId, isDefault, ...accounts },
   });
   return categoryJson(await getCategoryRow(db, ctx.companyId, id));
 }

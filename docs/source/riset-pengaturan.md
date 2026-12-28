@@ -545,7 +545,7 @@ Pemakaian di transaksi (`src/ledger/shipping.service.ts` `resolveFobTerm`): `fob
 **Proses.** Persediaan → Kategori Barang → isi nama → (bila sub) pilih induk → cek tab Akun → Simpan.
 **Output/jurnal.** Tidak ada jurnal; kategori menentukan akun default barang dan filter laporan persediaan/penjualan.
 **Aturan penting.** Hierarki bertingkat; akun kategori diturunkan dari preferensi akun Barang bila tab Akun tidak diubah.
-**Status.** **ADA (F111)** — `master_categories` kind `ITEM` + `items.category_id` (`0017_master_accruals.sql`, dipakai `createItem`/`listItems`); hierarki dua tingkat + default berlaku sama dengan Kategori Pelanggan; default ITEM otomatis dipakai saat buat barang tanpa `categoryId`. Tab Akun per kategori belum ada.
+**Status.** **ADA (F111, F120)** — `master_categories` kind `ITEM` + `items.category_id` (`0017_master_accruals.sql`, dipakai `createItem`/`listItems`); hierarki dua tingkat + default berlaku sama dengan Kategori Pelanggan; default ITEM otomatis dipakai saat buat barang tanpa `categoryId`. Tab Akun per kategori ADA (F120): `sales_account_id`, `purchase_account_id`, `inventory_account_id`, `cogs_account_id` (`0091_f120_item_category_accounts.sql`) dipakai jurnal pengiriman (penjualan + HPP), faktur penjualan (kredit penjualan proporsional), faktur pembelian (debit barang), penyesuaian stok & stok opname; fallback ke preferensi akun modul bila kosong. UI form Kategori Barang menampilkan 4 pilihan akun tersebut.
 
 ---
 
@@ -600,7 +600,7 @@ Dump `vendor-kat.txt` adalah halaman "Page Not Found", jadi tidak ada uraian fit
 | 17 | Pencatatan Beban (akrual) | ADA | `expense_accruals` (`0017_master_accruals.sql`), `accrual_schedules` (`accrual-schedule.service.ts`); 5 route `accruals`, 4 route `accrual-schedules` | — |
 | 18 | Kategori Pelanggan | ADA | `master_categories` kind `CUSTOMER` + `contacts.category_id` (`0017_master_accruals.sql`), `parent_id` + `is_default` (`0087_f111_category_hierarchy.sql`) | F111 |
 | 18 | Kategori Penjualan | ADA | `sales_categories` (`0043_f37_sales_remaining.sql`), `sales_invoices.sales_category_id`, `price_adjustments` (`0071_f70_price_adjustments.sql`) | — |
-| 18 | Kategori Barang | ADA | `master_categories` kind `ITEM` + `items.category_id` (`0017_master_accruals.sql`), `parent_id` + `is_default` (`0087_f111_category_hierarchy.sql`) | F111 |
+| 18 | Kategori Barang | ADA | `master_categories` kind `ITEM` + `items.category_id` (`0017_master_accruals.sql`), `parent_id` + `is_default` (`0087_f111_category_hierarchy.sql`), akun per kategori (`0091_f120_item_category_accounts.sql`) | F111, F120 |
 | 19 | Merek Barang | ADA | `brands` (`0041_f35_units_brands_prefs.sql`), `items.brand` + `items.brand_id` (`0088_f112_item_brand_id.sql`), 4 route `brands`/`units`, filter `GET /items?brandId=` | F112 |
 | 20 | Kategori Pemasok | ADA | `master_categories` kind `SUPPLIER` + `contacts.category_id` (`0017_master_accruals.sql`), `parent_id` + `is_default` (`0087_f111_category_hierarchy.sql`) | sumber dump 404; status dari struktur kode; F111 |
 | 21 | Metode pengiriman pada faktur | ADA | `shipping_methods` + `sales_invoices.shipping_method_id` (`0081_f93_invoice_shipping_method.sql`) | hanya metode aktif satu perusahaan yang dapat dipilih |

@@ -14,7 +14,7 @@ import {
   restoreOutgoingLots,
 } from "./inventory.service.js";
 import { resolveDueDate } from "./terms.js";
-import { resolveContact } from "./master-data.service.js";
+import { itemCategoryAccounts, resolveContact } from "./master-data.service.js";
 import { normalizeFob, resolveDeliveryTerm, resolveFobTerm, resolveShippingMethod } from "./shipping.service.js";
 import { resolveSalesperson } from "./sales-advanced.service.js";
 import { assertModuleEnabled, getModulePreferenceValues } from "./module-preferences.service.js";
@@ -564,17 +564,37 @@ export async function createDelivery(
   const salesPref = await salesPrefs(db, ctx.companyId);
   const accruedAccount = await accountIdByCode(db, ctx.companyId, salesPref.accruedDeliveryAccount);
   const revenueAccount = await accountIdByCode(db, ctx.companyId, salesPref.salesAccount);
+  // F120: akun penjualan/persediaan/HPP per kategori barang (fallback ke preferensi modul)
+  const catAccounts = await itemCategoryAccounts(db, ctx.companyId, prepared.map((l) => l.itemId));
+  const revenueByAccount = new Map<string, bigint>();
+  for (const l of prepared) {
+    const accountId = (l.itemId ? catAccounts.get(l.itemId)?.salesAccountId : null) ?? revenueAccount;
+    revenueByAccount.set(accountId, (revenueByAccount.get(accountId) ?? 0n) + l.amount);
+  }
   const journalLines: { accountId: string; debit?: string; credit?: string }[] = [
     { accountId: accruedAccount, debit: fmt(total) },
-    { accountId: revenueAccount, credit: fmt(total) },
+    ...[...revenueByAccount].map(([accountId, amount]) => ({ accountId, credit: fmt(amount) })),
   ];
   if (totalHpp > 0n) {
     const invPref = await getModulePreferenceValues(db, ctx.companyId, "inventory");
     const accPref = await getModulePreferenceValues(db, ctx.companyId, "accounting");
     const cogsAccount = await accountIdByCode(db, ctx.companyId, String(accPref.cogsAccount || "5100"));
     const invAccount = await accountIdByCode(db, ctx.companyId, String(invPref.inventoryAccount || "1300"));
-    journalLines.push({ accountId: cogsAccount, debit: fmt(totalHpp) });
-    journalLines.push({ accountId: invAccount, credit: fmt(totalHpp) });
+    const cogsByAccount = new Map<string, bigint>();
+    const invByAccount = new Map<string, bigint>();
+    for (const l of prepared) {
+      const cat = l.itemId ? catAccounts.get(l.itemId) : undefined;
+      const cogsAcc = cat?.cogsAccountId ?? cogsAccount;
+      const invAcc = cat?.inventoryAccountId ?? invAccount;
+      cogsByAccount.set(cogsAcc, (cogsByAccount.get(cogsAcc) ?? 0n) + l.costAmount);
+      invByAccount.set(invAcc, (invByAccount.get(invAcc) ?? 0n) + l.costAmount);
+    }
+    for (const [accountId, amount] of cogsByAccount) {
+      if (amount > 0n) journalLines.push({ accountId, debit: fmt(amount) });
+    }
+    for (const [accountId, amount] of invByAccount) {
+      if (amount > 0n) journalLines.push({ accountId, credit: fmt(amount) });
+    }
   }
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
@@ -983,9 +1003,25 @@ export async function createSalesInvoice(
     projectId = body.projectId;
   }
 
+  // F120: kredit penjualan per akun kategori barang (proporsional bila ada diskon/voucher/kurs)
+  const revenueCredits = new Map<string, bigint>();
+  if (!body.soId && baseGross > 0n) {
+    const catAccounts = await itemCategoryAccounts(db, ctx.companyId, lines.map((l) => l.itemId));
+    let allocated = 0n;
+    lines.forEach((l, idx) => {
+      const accountId = (l.itemId ? catAccounts.get(l.itemId)?.salesAccountId : null) ?? revenueAccount;
+      const amount = idx === lines.length - 1
+        ? baseGross - allocated
+        : linesTotal > 0n ? (baseGross * l.amount) / linesTotal : 0n;
+      allocated += amount;
+      revenueCredits.set(accountId, (revenueCredits.get(accountId) ?? 0n) + amount);
+    });
+  } else {
+    revenueCredits.set(creditAccount, baseGross);
+  }
   const baseLines: { accountId: string; debit?: string; credit?: string }[] = [
     { accountId: arAccount, debit: fmt(baseReceivable) },
-    { accountId: creditAccount, credit: fmt(baseGross) },
+    ...[...revenueCredits].map(([accountId, amount]) => ({ accountId, credit: fmt(amount) })),
   ];
   if (baseVoucher > 0n) {
     const voucherAccount = await accountIdByCode(db, ctx.companyId, salesPref.discountAccount);

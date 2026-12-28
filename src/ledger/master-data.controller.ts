@@ -42,7 +42,11 @@ export class MasterDataController {
   @Post("categories")
   async createCategory(
     @Req() req: Request,
-    @Body() body: { kind?: string; name?: string; parentId?: string | null; isDefault?: boolean },
+    @Body() body: {
+      kind?: string; name?: string; parentId?: string | null; isDefault?: boolean;
+      salesAccountId?: string | null; purchaseAccountId?: string | null;
+      inventoryAccountId?: string | null; cogsAccountId?: string | null;
+    },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "masters");
@@ -54,7 +58,11 @@ export class MasterDataController {
   async updateCategory(
     @Req() req: Request,
     @Param("id") id: string,
-    @Body() body: { name?: string; isActive?: boolean; parentId?: string | null; isDefault?: boolean },
+    @Body() body: {
+      name?: string; isActive?: boolean; parentId?: string | null; isDefault?: boolean;
+      salesAccountId?: string | null; purchaseAccountId?: string | null;
+      inventoryAccountId?: string | null; cogsAccountId?: string | null;
+    },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "masters");

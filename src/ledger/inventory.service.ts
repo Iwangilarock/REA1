@@ -3,7 +3,7 @@ import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal, reverseJournal } from "../ledger.js";
 import { readCsvRows, readXlsxRows } from "./xlsx.js";
 import { assertModuleEnabled, getModulePreferenceValues } from "./module-preferences.service.js";
-import { defaultCategoryId } from "./master-data.service.js";
+import { defaultCategoryId, itemCategoryAccounts } from "./master-data.service.js";
 
 const SCALE = 10000n;
 
@@ -668,7 +668,10 @@ export async function createItemAdjustment(
   if (absAmount > 0n) {
     const invPref = await getModulePreferenceValues(db, ctx.companyId, "inventory");
     const accPref = await getModulePreferenceValues(db, ctx.companyId, "accounting");
-    const invAccount = await accountIdByCode(db, ctx.companyId, String(invPref.inventoryAccount || "1300"));
+    const invAccountDefault = await accountIdByCode(db, ctx.companyId, String(invPref.inventoryAccount || "1300"));
+    // F120: akun persediaan per kategori barang (fallback ke preferensi modul)
+    const catAcc = (await itemCategoryAccounts(db, ctx.companyId, [item.id])).get(item.id);
+    const invAccount = catAcc?.inventoryAccountId ?? invAccountDefault;
     const diffAccount = await accountIdByCode(db, ctx.companyId, String(accPref.roundingDifferenceAccount || "5990"));
     const journal = await postJournal(db, {
       companyId: ctx.companyId,
@@ -1418,6 +1421,8 @@ export async function postStockOpname(
   const accPref = await getModulePreferenceValues(db, ctx.companyId, "accounting");
   const invAccount = await accountIdByCode(db, ctx.companyId, String(invPref.inventoryAccount || "1300"));
   const diffAccount = await accountIdByCode(db, ctx.companyId, String(accPref.roundingDifferenceAccount || "5990"));
+  // F120: akun persediaan per kategori barang (fallback ke preferensi modul)
+  const catAccounts = await itemCategoryAccounts(db, ctx.companyId, lines.rows.map((l) => l.item_id));
   const journals: { id: string; number: string }[] = [];
   const adjustments: { itemId: string; delta: string; amount: string }[] = [];
   for (const l of lines.rows) {
@@ -1454,12 +1459,12 @@ export async function postStockOpname(
         lines:
           delta > 0n
             ? [
-                { accountId: invAccount, debit: fmt(absAmount) },
+                { accountId: catAccounts.get(item.id)?.inventoryAccountId ?? invAccount, debit: fmt(absAmount) },
                 { accountId: diffAccount, credit: fmt(absAmount) },
               ]
             : [
                 { accountId: diffAccount, debit: fmt(absAmount) },
-                { accountId: invAccount, credit: fmt(absAmount) },
+                { accountId: catAccounts.get(item.id)?.inventoryAccountId ?? invAccount, credit: fmt(absAmount) },
               ],
       });
       journalId = journal.id;

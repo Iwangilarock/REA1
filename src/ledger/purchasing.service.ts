@@ -12,7 +12,7 @@ import {
   voidIncomingLots,
 } from "./inventory.service.js";
 import { resolveDueDate } from "./terms.js";
-import { resolveContact } from "./master-data.service.js";
+import { itemCategoryAccounts, resolveContact } from "./master-data.service.js";
 import { assertModuleEnabled, getModulePreferenceValues } from "./module-preferences.service.js";
 import { defaultItemTaxId, getTaxRate, resolveTaxAccount, taxFromRate } from "./tax.service.js";
 import { resolveFobTerm } from "./shipping.service.js";
@@ -823,15 +823,33 @@ export async function createPurchaseInvoice(
       }
     }
   } else if (goodsTotal > 0n) {
-    journalLines.push({ accountId: debitAccount, debit: fmt(goodsTotal) });
+    if (debitAccount === inventoryAccount) {
+      // F120: akun pembelian/persediaan per kategori barang (fallback ke preferensi modul)
+      const catAccounts = await itemCategoryAccounts(db, ctx.companyId, lines.map((l) => l.itemId));
+      const goodsByAccount = new Map<string, bigint>();
+      for (const l of lines) {
+        if (l.accountId) continue;
+        const cat = l.itemId ? catAccounts.get(l.itemId) : undefined;
+        const acc = cat?.purchaseAccountId ?? cat?.inventoryAccountId ?? debitAccount;
+        goodsByAccount.set(acc, (goodsByAccount.get(acc) ?? 0n) + l.amount);
+      }
+      for (const [accountId, amount] of goodsByAccount) {
+        if (amount > 0n) journalLines.push({ accountId, debit: fmt(amount) });
+      }
+    } else {
+      journalLines.push({ accountId: debitAccount, debit: fmt(goodsTotal) });
+    }
   }
   for (const [accountId, amount] of expenseByAccount) {
     journalLines.push({ accountId, debit: fmt(amount) });
   }
   if (extraTotal > 0n) {
     // landed cost: biaya tambahan dikapitalisasi ke persediaan (masuk HPP saat barang terjual)
-    if (debitAccount === inventoryAccount && goodsTotal > 0n) journalLines[0].debit = fmt(goodsTotal + extraTotal);
-    else journalLines.push({ accountId: inventoryAccount, debit: fmt(extraTotal) });
+    if (debitAccount === inventoryAccount && goodsTotal > 0n && journalLines[0].accountId === inventoryAccount) {
+      journalLines[0].debit = fmt(dec(journalLines[0].debit as string) + extraTotal);
+    } else {
+      journalLines.push({ accountId: inventoryAccount, debit: fmt(extraTotal) });
+    }
   }
   if (rounding > 0n) journalLines.push({ accountId: roundingAccount, debit: fmt(rounding) });
   if (rounding < 0n) journalLines.push({ accountId: roundingAccount, credit: fmt(-rounding) });

@@ -719,3 +719,13 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - Tidak perlu migrasi DB: nilai tersimpan di JSON `module_preferences.values`.
   - UI: form preferensi modul di `public/index.html` digenerate otomatis dari `GET /module-preferences`, field baru langsung muncul.
   - Test `test/f119-module-account-preferences.test.ts` (3 test): ubah akun uang muka penjualan/pembelian + ekuitas saldo awal lalu buat uang muka saldo awal (saldo akun kustom benar, akun lama 0) + validasi kode akun tak ada (400); voucher penjualan + PPh 23 memakai akun kustom 4200/1170; kelebihan pembayaran faktur masuk akun uang muka penjualan kustom 2200.
+
+- **F120**: Akun Default per Kategori Barang (Penjualan, Pembelian, Persediaan, HPP):
+  - Migrasi `db/migrations/0091_f120_item_category_accounts.sql`: `master_categories.sales_account_id`, `purchase_account_id`, `inventory_account_id`, `cogs_account_id` (UUID REFERENCES accounts ON ... nullable).
+  - `master-data.service.ts`: `CATEGORY_SELECT` join `accounts` untuk kode akun; `categoryJson` mengembalikan `salesAccountId/Code`, `purchaseAccountId/Code`, `inventoryAccountId/Code`, `cogsAccountId/Code`. `createCategory`/`updateCategory` menerima keempat field (null/"" mengosongkan, undefined mempertahankan); validasi `Invalid account` (400, bukan UUID) dan `Account not found` (400, akun beda perusahaan). Helper baru `itemCategoryAccounts(db, companyId, itemIds)` mengembalikan map itemId → 4 akun kategori dalam satu query batch (`ANY($2::uuid[])`).
+  - `master-data.controller.ts`: tipe body `POST/PUT /categories` menambah 4 field akun.
+  - `sales.service.ts`: `createDelivery` mengkredit akun penjualan per kategori serta mendebit/mengkredit akun HPP/persediaan per kategori (fallback preferensi modul); `createSalesInvoice` membagi kredit penjualan proporsional terhadap nilai baris setelah diskon/voucher/kurs (baris terakhir menyerap pembulatan), kecuali faktur dari pesanan penjualan yang tetap ke akun barang terkirim.
+  - `purchasing.service.ts`: `createPurchaseInvoice` mendebit akun pembelian kategori (fallback akun persediaan) untuk baris barang; landed cost tetap ke akun persediaan modul.
+  - `inventory.service.ts`: `adjustStock` dan `postStockOpname` memakai akun persediaan kategori item.
+  - UI `public/index.html`: form Kategori (khusus jenis Barang) menambah 4 select akun; tabel kategori menampilkan kode akun terpasang.
+  - Test `test/f120-item-category-accounts.test.ts` (4 test): simpan/ubah/kosongkan 4 akun + validasi akun; penyesuaian & pengiriman campuran kategori/non-kategori (penjualan, HPP, persediaan terpisah); faktur penjualan proporsional setelah diskon; faktur pembelian per kategori dengan fallback.
