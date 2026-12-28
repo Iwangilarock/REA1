@@ -175,7 +175,7 @@ Status di `accurate-replica` dinilai dari endpoint runtime (`docs/audit/runtime-
 | Kategori | Nama laporan | Isi/kegunaan | Status |
 |---|---|---|---|
 | Manufaktur | Daftar Formula Produksi; Rincian Formula Produksi | Daftar BOM ada (F6); rincian berbiaya SEBAGIAN | SEBAGIAN (F77) — `production-cost` ada; rincian BOM per komponen belum |
-| Manufaktur | Rincian Standar Biaya Produksi | Kamus harga standar bahan & overhead | BELUM |
+| Manufaktur | Rincian Standar Biaya Produksi | Kamus harga standar bahan & overhead | ADA (F152) |
 | Manufaktur | Rincian Rencana Produksi per Tanggal / per Barang | Rencana produksi ada, laporan rekap belum | ADA (F77) — `reports/production-schedule` |
 | Manufaktur | Daftar Perintah Kerja; Rincian Perintah Kerja; Rincian Perintah Kerja | WO dan histori WO ada; laporan variance per komponen/tahap belum | ADA (F77) — `/work-orders` 7 route, `reports/work-order-monitor`, `reports/production-variance` |
 | Manufaktur | Daftar/Rincian Pengambilan Bahan Baku (per Bulan) | Bahan yang keluar gudang untuk produksi | SEBAGIAN — dokumen pengambilan bahan ada, laporan per bulan belum |

@@ -25,6 +25,7 @@ import {
   listWorkOrders,
   materialFulfillment,
   overheadAllocationReport,
+  standardCostReport,
   productionScheduleReport,
   productionVarianceReport,
   setBomStandardCost,
@@ -357,5 +358,15 @@ export class ManufacturingController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "manufacturing");
     return wipMaterialReport(db, ctx.companyId, from, to, woId);
+  }
+
+  @Get("reports/standard-cost")
+  async standardCost(
+    @Req() req: Request,
+    @Query("bomId") bomId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
+    return standardCostReport(db, ctx.companyId, bomId);
   }
 }

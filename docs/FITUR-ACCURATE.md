@@ -985,3 +985,10 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - UI `public/index.html`: tombol "Bahan Dalam Proses per WO" + "CSV Bahan Dalam Proses per WO" di panel laporan lanjutan.
   - Test `test/f151-wip-materials.test.ts` (1 test): pengambilan bahan 400 + alokasi 150 + barang jadi → 1 baris bahan, `byWorkOrder` material 400 / alokasi 150 / WIP = 550 − barang jadi, saldo akun WIP sama, filter tanggal & `woId`, 400 tanggal invalid / `from > to`, CSV 10 kolom.
   - Docs: `docs/source/riset-laporan.md` baris "Daftar Bahan Dalam Proses per Perintah Kerja; Nilai Akun Dalam Proses" → ADA (F151); `docs/source/riset-pengaturan.md` status F151; `docs/audit/runtime-routes.txt` +1 route.
+- **F152**: Rincian Standar Biaya Produksi:
+  - `src/ledger/manufacturing.service.ts`: `standardCostReport(db, companyId, bomId?)` — baris komponen per BOM (No BOM, kode/nama barang jadi, kode/nama bahan, satuan, qty BOM, qty per unit, harga satuan rata-rata `itemAverage`, nilai standar); ringkasan `byBom` (`componentCost`, `standardCost` = `boms.standard_cost` bila diisi / biaya komponen bila kosong, `standardSource` `BOM`/`KOMPONEN`, `variance`); `totals` (`boms`, `lines`, `componentCost`, `standardCost`, `variance`); filter `bomId`.
+  - `src/ledger/manufacturing.controller.ts`: `GET /api/v1/reports/standard-cost?bomId=` (izin modul `manufacturing`).
+  - `src/ledger/report-csv.ts` + `reports.controller.ts`: kasus `standard-cost` (10 kolom `No BOM,Kode Barang Jadi,Nama Barang Jadi,Kode Bahan,Nama Bahan,Satuan,Qty BOM,Qty per Unit,Harga Satuan,Nilai Standar`); parameter `bomId` ditambahkan ke `GET /reports/export`.
+  - UI `public/index.html`: tombol "Standar Biaya Produksi" + "CSV Standar Biaya Produksi" di panel laporan lanjutan.
+  - Test `test/f152-standard-cost.test.ts` (1 test): 2 BOM (satu tanpa standar eksplisit → biaya komponen 250, satu standar 350 vs komponen 300 → varian 50), qty per unit, filter `bomId`, CSV 10 kolom.
+  - Docs: `docs/source/riset-laporan.md` baris "Rincian Standar Biaya Produksi" → ADA (F152); `docs/source/riset-pengaturan.md` status F152; `docs/audit/runtime-routes.txt` +1 route.

@@ -67,7 +67,7 @@ import {
   salesMonthlyChart,
   trialBalance,
 } from "./reports.service.js";
-import { overheadAllocationReport, wipMaterialReport } from "./manufacturing.service.js";
+import { overheadAllocationReport, standardCostReport, wipMaterialReport } from "./manufacturing.service.js";
 import {
   accountLedger,
   apLedger,
@@ -125,6 +125,7 @@ export async function buildReportCsv(
     year?: string;
     groupBy?: string;
     woId?: string;
+    bomId?: string;
     assetId?: string;
   },
 ): Promise<Table> {
@@ -506,6 +507,14 @@ export async function buildReportCsv(
         filename: `alokasi-overhead-manufaktur${suffix([from, to])}.csv`,
         header: ["No Alokasi", "Tanggal", "No Perintah Kerja", "Kode Barang", "Nama Barang", "Jenis", "Pemasok", "Akun Kredit", "Nilai", "Memo"],
         rows: r.rows.map((x) => [x.number, x.date, x.woNumber, x.itemCode, x.itemName, x.kind, x.vendorName, `${x.accountCode} ${x.accountName}`.trim(), x.amount, x.memo]),
+      };
+    }
+    case "standard-cost": {
+      const r = await standardCostReport(db, companyId, q.bomId);
+      return {
+        filename: "standar-biaya-produksi.csv",
+        header: ["No BOM", "Kode Barang Jadi", "Nama Barang Jadi", "Kode Bahan", "Nama Bahan", "Satuan", "Qty BOM", "Qty per Unit", "Harga Satuan", "Nilai Standar"],
+        rows: r.rows.map((x) => [x.bomNumber, x.itemCode, x.itemName, x.materialCode, x.materialName, x.unit, x.qty, x.qtyPerUnit, x.unitPrice, x.amount]),
       };
     }
     case "wip-materials": {

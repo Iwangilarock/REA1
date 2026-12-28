@@ -1624,3 +1624,106 @@ export async function wipMaterialReport(
     },
   };
 }
+
+// ---------------------------------- F152: Rincian standar biaya produksi
+
+export async function standardCostReport(db: Queryable, companyId: string, bomId?: string) {
+  const params: unknown[] = [companyId];
+  const where = ["b.company_id = $1"];
+  if (bomId) { params.push(bomId); where.push(`b.id = $${params.length}`); }
+  const bomsQ = await db.query<{
+    id: string; number: string; qty: string; is_active: boolean; standard_cost: string | null;
+    item_code: string; item_name: string;
+  }>(
+    `SELECT b.id, b.number, b.qty, b.is_active, b.standard_cost,
+            i.code AS item_code, i.name AS item_name
+       FROM boms b
+       JOIN items i ON i.id = b.item_id AND i.company_id = b.company_id
+      WHERE ${where.join(" AND ")}
+      ORDER BY b.number`,
+    params,
+  );
+  const linesQ = await db.query<{
+    bom_id: string; item_id: string; code: string; name: string; unit: string; qty: string;
+  }>(
+    `SELECT bl.bom_id, bl.item_id, i.code, i.name, i.unit, bl.qty
+       FROM bom_lines bl
+       JOIN items i ON i.id = bl.item_id AND i.company_id = bl.company_id
+       JOIN boms b ON b.id = bl.bom_id AND b.company_id = bl.company_id
+      WHERE ${where.join(" AND ")}
+      ORDER BY b.number, i.code`,
+    params,
+  );
+  const linesByBom = new Map<string, typeof linesQ.rows>();
+  for (const l of linesQ.rows) {
+    const arr = linesByBom.get(l.bom_id) ?? [];
+    arr.push(l);
+    linesByBom.set(l.bom_id, arr);
+  }
+  const rows: {
+    bomId: string; bomNumber: string; itemCode: string; itemName: string;
+    materialCode: string; materialName: string; unit: string;
+    qty: string; qtyPerUnit: string; unitPrice: string; amount: string;
+  }[] = [];
+  const byBom: {
+    bomId: string; bomNumber: string; itemCode: string; itemName: string;
+    qty: string; isActive: boolean; lines: number;
+    componentCost: string; standardCost: string; standardSource: "BOM" | "KOMPONEN"; variance: string;
+  }[] = [];
+  let tComp = 0n, tStd = 0n, tVar = 0n;
+  for (const b of bomsQ.rows) {
+    const bomQty = dec(b.qty);
+    let comp = 0n;
+    const ls = linesByBom.get(b.id) ?? [];
+    for (const l of ls) {
+      const ratio = divAmount(dec(l.qty), bomQty);
+      const price = await itemAverage(db, companyId, l.item_id);
+      const amount = mulAmount(ratio, price);
+      comp += amount;
+      rows.push({
+        bomId: b.id,
+        bomNumber: b.number,
+        itemCode: b.item_code,
+        itemName: b.item_name,
+        materialCode: l.code,
+        materialName: l.name,
+        unit: l.unit,
+        qty: fmt(dec(l.qty)),
+        qtyPerUnit: fmt(ratio),
+        unitPrice: fmt(price),
+        amount: fmt(amount),
+      });
+    }
+    const explicit = b.standard_cost !== null && b.standard_cost !== undefined;
+    const std = explicit ? dec(b.standard_cost!) : comp;
+    const variance = std - comp;
+    tComp += comp;
+    tStd += std;
+    tVar += variance;
+    byBom.push({
+      bomId: b.id,
+      bomNumber: b.number,
+      itemCode: b.item_code,
+      itemName: b.item_name,
+      qty: fmt(bomQty),
+      isActive: b.is_active,
+      lines: ls.length,
+      componentCost: fmt(comp),
+      standardCost: fmt(std),
+      standardSource: explicit ? "BOM" : "KOMPONEN",
+      variance: fmt(variance),
+    });
+  }
+  return {
+    bomId: bomId ?? null,
+    rows,
+    byBom,
+    totals: {
+      boms: byBom.length,
+      lines: rows.length,
+      componentCost: fmt(tComp),
+      standardCost: fmt(tStd),
+      variance: fmt(tVar),
+    },
+  };
+}

@@ -268,6 +268,7 @@ GET /api/v1/reports/production-schedule
 GET /api/v1/reports/work-order-monitor
 GET /api/v1/reports/manufacturing-overhead
 GET /api/v1/reports/wip-materials
+GET /api/v1/reports/standard-cost
 POST /api/v1/fixed-assets
 POST /api/v1/fixed-assets/from-stock
 POST /api/v1/fixed-assets/:id/to-stock
