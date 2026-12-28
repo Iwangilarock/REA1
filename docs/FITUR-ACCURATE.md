@@ -645,3 +645,11 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - Default otomatis dipakai saat membuat data tanpa `categoryId`: kontak pelanggan (`CUSTOMER`/`BOTH`), kontak pemasok (`SUPPLIER`), dan barang (`ITEM`); default hanya berlaku bila `is_active = true`. `categoryId` eksplisit tetap menang.
   - UI tab Master & Akrual: pilihan induk (opsional), centang Default, kolom Induk dan Default pada tabel kategori.
   - Test `test/f111-category-hierarchy.test.ts` memverifikasi hierarki, seluruh validasi induk, keunikan default per jenis, default otomatis pada kontak/barang, pengabaian default nonaktif, dan pelestarian hierarki saat update.
+
+- **F112**: Tautan Master Barang ke Master Merek (`items.brand_id`):
+  - Migrasi `0088_f112_item_brand_id.sql` menambah `items.brand_id` (UUID REFERENCES `brands(id)`), indeks `idx_items_brand`, dan backfill `brand_id` dari teks `items.brand` yang cocok nama merek perusahaan (case-insensitive).
+  - `createItem`/`updateItem` menerima `brandId`: `brandId` valid mengisi `brand_id` + menyelaraskan teks `brand` dengan nama merek; `brandId` tak ada/beda perusahaan → 404 `Brand not found`; tanpa `brandId` teks `brand` yang cocok nama master otomatis ditautkan; `brandId: null` melepas tautan.
+  - `GET /api/v1/items?brandId=` memfilter per merek; `GET /api/v1/items/:id` dan item JSON menyertakan `brandId` dan `brandName` (fallback teks `brand`).
+  - Ganti nama merek memperbarui teks `brand` barang yang tertaut (via `brand_id` atau teks lama bila belum tertaut); hapus merek ditolak 400 `Brand is used by items` bila ada barang tertaut.
+  - UI Persediaan: pilihan Merek saat buat barang, kolom Merek di tabel, edit merek lewat prompt (mencocokkan nama master).
+  - Test `test/f112-item-brand.test.ts` memverifikasi pengisian `brandId`/`brandName`, penolakan brand id asing, auto-link teks merek, ganti/hapus tautan saat update, filter `brandId`, serta rename/hapus merek.

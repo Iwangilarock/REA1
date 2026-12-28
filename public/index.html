@@ -810,6 +810,7 @@
             <label>Kode<input id="itCode" placeholder="BRG-001" /></label>
             <label>Nama<input id="itName" placeholder="Nama barang" /></label>
             <label>Satuan<input id="itUnit" value="PCS" /></label>
+            <label>Merek<select id="itBrand"></select></label>
             <label>Harga Jual<input id="itPrice" type="number" step="0.01" value="0" /></label>
             <label>Stok Min<input id="itMin" type="number" step="0.0001" value="0" /></label>
             <label>Reorder Qty<input id="itReorder" type="number" step="0.0001" value="0" /></label>
@@ -821,7 +822,7 @@
           </div>
           <p id="itMsg" class="msg"></p>
           <table>
-            <thead><tr><th>Kode</th><th>Nama</th><th>Satuan</th><th class="num">Harga Jual</th><th class="num">Stok Min</th><th class="num">Reorder</th><th>Supplier</th><th>Metode</th><th>Lacak</th><th>Status</th><th></th></tr></thead>
+            <thead><tr><th>Kode</th><th>Nama</th><th>Satuan</th><th>Merek</th><th class="num">Harga Jual</th><th class="num">Stok Min</th><th class="num">Reorder</th><th>Supplier</th><th>Metode</th><th>Lacak</th><th>Status</th><th></th></tr></thead>
             <tbody id="itBody"></tbody>
           </table>
 
@@ -4971,16 +4972,18 @@
         } catch (e) { setMsg("pckMsg", e.message, "err"); }
       };
 
-      const invState = { items: [], warehouses: [], suppliers: [] };
+      const invState = { items: [], warehouses: [], suppliers: [], brands: [] };
 
       async function loadInventoryTab() {
         try {
-          const [items, whs, cts] = await Promise.all([api("/items"), api("/warehouses"), api("/contacts")]);
+          const [items, whs, cts, brs] = await Promise.all([api("/items"), api("/warehouses"), api("/contacts"), api("/brands")]);
           invState.items = items.data || [];
           invState.warehouses = whs.data || [];
           invState.suppliers = (cts.data || []).filter((c) => c.type === "SUPPLIER" && c.is_active !== false);
+          invState.brands = (brs.data || []).filter((b) => b.is_active !== false);
           $("itBody").innerHTML = invState.items.map((i) => `<tr>
             <td>${i.code}</td><td>${i.name}</td><td>${i.unit}</td>
+            <td>${i.brandName || i.brand || "—"}</td>
             <td class="num">${money(i.selling_price)}</td><td class="num">${money(i.min_qty || "0")}</td>
             <td class="num">${money(i.reorderQty || "0")}</td><td>${i.preferredSupplierName || "—"}</td><td>${i.cost_method || "AVG"}</td>
             <td>${[i.track_serial ? "Serial" : "", i.track_batch ? "Batch" : ""].filter(Boolean).join(" + ") || "—"}</td>
@@ -4989,6 +4992,9 @@
           const supCur = $("itSupplier").value;
           $("itSupplier").innerHTML = `<option value="">— tanpa supplier —</option>` + invState.suppliers.map((c) => `<option value="${c.id}">${c.name}</option>`).join("");
           if (supCur) $("itSupplier").value = supCur;
+          const brandCur = $("itBrand").value;
+          $("itBrand").innerHTML = `<option value="">— tanpa merek —</option>` + invState.brands.map((b) => `<option value="${b.id}">${b.name}</option>`).join("");
+          if (brandCur) $("itBrand").value = brandCur;
           $("itBody").querySelectorAll(".itEdit").forEach((b) => b.onclick = async () => {
             const it = invState.items.find((x) => x.id === b.dataset.id);
             const min = prompt(`Stok minimum ${it.code} (${it.name})`, it.min_qty || "0");
@@ -5005,11 +5011,16 @@
             if (supName === null) return;
             const sup = invState.suppliers.find((x) => x.name.trim().toLowerCase() === supName.trim().toLowerCase());
             if (supName.trim() && !sup) { setMsg("itMsg", "Supplier tidak ditemukan: " + supName, "err"); return; }
+            const brandName = prompt(`Merek ${it.code} (nama merek, kosongkan untuk hapus)`, it.brandName || it.brand || "");
+            if (brandName === null) return;
+            const br = invState.brands.find((x) => x.name.trim().toLowerCase() === brandName.trim().toLowerCase());
+            if (brandName.trim() && !br) { setMsg("itMsg", "Merek tidak ditemukan: " + brandName, "err"); return; }
             try {
               await api(`/items/${it.id}`, { method: "PATCH", body: JSON.stringify({
                 minQty: min || "0", costMethod: method.trim().toUpperCase(),
                 trackSerial: t.includes("S"), trackBatch: t.includes("B"),
                 reorderQty: reorder || "0", preferredSupplierId: sup ? sup.id : null,
+                brandId: br ? br.id : null,
               }) });
               setMsg("itMsg", `${it.code} diperbarui`, "ok");
               await loadInventoryTab();
@@ -5059,11 +5070,12 @@
           await api("/items", { method: "POST", body: JSON.stringify({
             code: $("itCode").value, name: $("itName").value, unit: $("itUnit").value || "PCS", sellingPrice: $("itPrice").value || "0",
             minQty: $("itMin").value || "0", costMethod: $("itMethod").value,
+            brandId: $("itBrand").value || null,
             trackSerial: $("itTrackSerial").checked, trackBatch: $("itTrackBatch").checked,
             reorderQty: $("itReorder").value || "0", preferredSupplierId: $("itSupplier").value || null,
           }) });
           setMsg("itMsg", "Barang ditambahkan", "ok");
-          $("itCode").value = ""; $("itName").value = ""; $("itPrice").value = "0"; $("itMin").value = "0"; $("itReorder").value = "0"; $("itSupplier").value = "";
+          $("itCode").value = ""; $("itName").value = ""; $("itPrice").value = "0"; $("itMin").value = "0"; $("itReorder").value = "0"; $("itSupplier").value = ""; $("itBrand").value = "";
           $("itTrackSerial").checked = false; $("itTrackBatch").checked = false;
           await loadInventoryTab();
         } catch (e) { setMsg("itMsg", e.message, "err"); }

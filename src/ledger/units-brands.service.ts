@@ -172,7 +172,10 @@ export async function updateBrand(
     [name, description, isActive, id, ctx.companyId],
   );
   if (name !== cur.name) {
-    await db.query(`UPDATE items SET brand = $1 WHERE company_id = $2 AND brand = $3`, [name, ctx.companyId, cur.name]);
+    await db.query(
+      `UPDATE items SET brand = $1 WHERE company_id = $2 AND (brand_id = $3 OR (brand_id IS NULL AND brand = $4))`,
+      [name, ctx.companyId, id, cur.name],
+    );
   }
   await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "UPDATE", entity: "brand", entityId: id, detail: { name, isActive } });
   return mapBrand(await brandRow(db, ctx.companyId, id));
@@ -180,7 +183,10 @@ export async function updateBrand(
 
 export async function deleteBrand(db: Queryable, ctx: { companyId: string; userId: string }, id: string) {
   const cur = await brandRow(db, ctx.companyId, id);
-  const used = await db.query(`SELECT 1 FROM items WHERE company_id = $1 AND brand = $2 LIMIT 1`, [ctx.companyId, cur.name]);
+  const used = await db.query(
+    `SELECT 1 FROM items WHERE company_id = $1 AND (brand_id = $2 OR (brand_id IS NULL AND brand = $3)) LIMIT 1`,
+    [ctx.companyId, id, cur.name],
+  );
   if (used.rows.length) throw new LedgerError("Brand is used by items", 400);
   await db.query(`DELETE FROM brands WHERE id = $1 AND company_id = $2`, [id, ctx.companyId]);
   await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "DELETE", entity: "brand", entityId: id, detail: { name: cur.name } });

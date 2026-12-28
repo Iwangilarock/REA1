@@ -56,6 +56,8 @@ export interface ItemRow {
   category_id: string | null;
   category_name: string | null;
   brand: string;
+  brand_id: string | null;
+  brand_name: string | null;
   track_serial: boolean;
   track_batch: boolean;
   reorder_qty: string;
@@ -70,6 +72,8 @@ function itemJson(r: ItemRow) {
     categoryId: r.category_id,
     categoryName: r.category_name,
     brand: r.brand,
+    brandId: r.brand_id ?? null,
+    brandName: r.brand_name ?? r.brand ?? "",
     reorderQty: r.reorder_qty,
     preferredSupplierId: r.preferred_supplier_id,
     preferredSupplierName: r.preferred_supplier_name,
@@ -105,17 +109,44 @@ async function resolveItemCategory(
 export async function getItemRow(db: Queryable, companyId: string, id: string): Promise<ItemRow> {
   const r = await db.query<ItemRow>(
     `SELECT i.id, i.company_id, i.code, i.name, i.unit, i.selling_price, i.cost_method,
-            i.min_qty, i.is_active, i.created_at, i.category_id, i.brand, i.track_serial, i.track_batch,
+            i.min_qty, i.is_active, i.created_at, i.category_id, i.brand, i.brand_id,
+            b.name AS brand_name, i.track_serial, i.track_batch,
             i.reorder_qty, i.preferred_supplier_id, sup.name AS preferred_supplier_name,
             i.last_purchase_price, c.name AS category_name
        FROM items i
        LEFT JOIN master_categories c ON c.id = i.category_id
+       LEFT JOIN brands b ON b.id = i.brand_id
        LEFT JOIN contacts sup ON sup.id = i.preferred_supplier_id
       WHERE i.id = $1 AND i.company_id = $2`,
     [id, companyId],
   );
   if (!r.rows.length) throw new LedgerError("Item not found", 404);
   return r.rows[0];
+}
+
+async function resolveBrand(
+  db: Queryable,
+  companyId: string,
+  brandId: string | null | undefined,
+  brandText: string,
+): Promise<{ brandId: string | null; brand: string }> {
+  if (brandId !== undefined && brandId !== null && brandId !== "") {
+    const r = await db.query<{ name: string }>(
+      `SELECT name FROM brands WHERE id = $1 AND company_id = $2`,
+      [brandId, companyId],
+    );
+    if (!r.rows.length) throw new LedgerError("Brand not found", 404);
+    return { brandId, brand: r.rows[0].name };
+  }
+  const trimmed = brandText.trim();
+  if (trimmed) {
+    const r = await db.query<{ id: string; name: string }>(
+      `SELECT id, name FROM brands WHERE company_id = $1 AND lower(name) = lower($2) LIMIT 1`,
+      [companyId, trimmed],
+    );
+    if (r.rows.length) return { brandId: r.rows[0].id, brand: r.rows[0].name };
+  }
+  return { brandId: null, brand: brandText };
 }
 
 export interface WarehouseRow {
@@ -278,6 +309,7 @@ export async function createItem(
     minQty?: string | number;
     categoryId?: string | null;
     brand?: string;
+    brandId?: string | null;
     trackSerial?: boolean;
     trackBatch?: boolean;
     reorderQty?: string | number;
@@ -306,7 +338,8 @@ export async function createItem(
     body.categoryId === undefined || body.categoryId === null || body.categoryId === ""
       ? await defaultCategoryId(db, ctx.companyId, "ITEM")
       : await resolveItemCategory(db, ctx.companyId, body.categoryId);
-  const brand = typeof body.brand === "string" ? body.brand : String(pref.defaultBrand ?? "");
+  const brandText = typeof body.brand === "string" ? body.brand : String(pref.defaultBrand ?? "");
+  const { brandId, brand } = await resolveBrand(db, ctx.companyId, body.brandId, brandText);
   const trackSerial = body.trackSerial === true;
   const trackBatch = body.trackBatch === true;
   const reorderQty =
@@ -316,9 +349,9 @@ export async function createItem(
   const preferredSupplierId = await resolvePreferredSupplier(db, ctx.companyId, body.preferredSupplierId);
   const id = randomUUID();
   await db.query(
-    `INSERT INTO items (id, company_id, code, name, unit, selling_price, cost_method, min_qty, is_active, category_id, brand, track_serial, track_batch, reorder_qty, preferred_supplier_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$10,$11,$12,$13,$14)`,
-    [id, ctx.companyId, body.code, body.name, unit, fmt(sellingPrice), costMethod, fmt(minQty), categoryId, brand, trackSerial, trackBatch, fmt(reorderQty), preferredSupplierId],
+    `INSERT INTO items (id, company_id, code, name, unit, selling_price, cost_method, min_qty, is_active, category_id, brand, brand_id, track_serial, track_batch, reorder_qty, preferred_supplier_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$10,$11,$12,$13,$14,$15)`,
+    [id, ctx.companyId, body.code, body.name, unit, fmt(sellingPrice), costMethod, fmt(minQty), categoryId, brand, brandId, trackSerial, trackBatch, fmt(reorderQty), preferredSupplierId],
   );
   await audit(db, {
     companyId: ctx.companyId,
@@ -331,17 +364,25 @@ export async function createItem(
   return itemJson(await getItemRow(db, ctx.companyId, id));
 }
 
-export async function listItems(db: Queryable, companyId: string) {
+export async function listItems(db: Queryable, companyId: string, filter: { brandId?: string } = {}) {
+  const params: unknown[] = [companyId];
+  let where = `i.company_id = $1`;
+  if (filter.brandId) {
+    params.push(filter.brandId);
+    where += ` AND i.brand_id = $2`;
+  }
   const r = await db.query<ItemRow>(
     `SELECT i.id, i.company_id, i.code, i.name, i.unit, i.selling_price, i.cost_method,
-            i.min_qty, i.is_active, i.created_at, i.category_id, i.brand, i.track_serial, i.track_batch,
+            i.min_qty, i.is_active, i.created_at, i.category_id, i.brand, i.brand_id,
+            b.name AS brand_name, i.track_serial, i.track_batch,
             i.reorder_qty, i.preferred_supplier_id, sup.name AS preferred_supplier_name,
             i.last_purchase_price, c.name AS category_name
        FROM items i
        LEFT JOIN master_categories c ON c.id = i.category_id
+       LEFT JOIN brands b ON b.id = i.brand_id
        LEFT JOIN contacts sup ON sup.id = i.preferred_supplier_id
-      WHERE i.company_id = $1 ORDER BY i.code`,
-    [companyId],
+      WHERE ${where} ORDER BY i.code`,
+    params,
   );
   return { data: r.rows.map(itemJson) };
 }
@@ -360,6 +401,7 @@ export async function updateItem(
     isActive?: boolean;
     categoryId?: string | null;
     brand?: string;
+    brandId?: string | null;
     trackSerial?: boolean;
     trackBatch?: boolean;
     reorderQty?: string | number;
@@ -389,7 +431,6 @@ export async function updateItem(
     body.categoryId === undefined
       ? cur.category_id
       : await resolveItemCategory(db, ctx.companyId, body.categoryId);
-  const brand = body.brand === undefined ? cur.brand : String(body.brand);
   const trackSerial = body.trackSerial === undefined ? cur.track_serial : body.trackSerial === true;
   const trackBatch = body.trackBatch === undefined ? cur.track_batch : body.trackBatch === true;
   const reorderQty = body.reorderQty === undefined ? dec(cur.reorder_qty) : nonNeg(body.reorderQty, "reorderQty");
@@ -397,12 +438,16 @@ export async function updateItem(
     body.preferredSupplierId === undefined
       ? cur.preferred_supplier_id
       : await resolvePreferredSupplier(db, ctx.companyId, body.preferredSupplierId);
+  const brandResolved =
+    body.brandId === undefined && body.brand === undefined
+      ? { brandId: cur.brand_id, brand: cur.brand }
+      : await resolveBrand(db, ctx.companyId, body.brandId, body.brand === undefined ? "" : String(body.brand));
   await db.query(
     `UPDATE items SET code = $1, name = $2, unit = $3, selling_price = $4, cost_method = $5, min_qty = $6,
-            is_active = $7, category_id = $8, brand = $9, track_serial = $10, track_batch = $11,
-            reorder_qty = $12, preferred_supplier_id = $13
-      WHERE id = $14 AND company_id = $15`,
-    [code, name, unit, fmt(sellingPrice), costMethod, fmt(minQty), isActive, categoryId, brand, trackSerial, trackBatch,
+            is_active = $7, category_id = $8, brand = $9, brand_id = $10, track_serial = $11, track_batch = $12,
+            reorder_qty = $13, preferred_supplier_id = $14
+      WHERE id = $15 AND company_id = $16`,
+    [code, name, unit, fmt(sellingPrice), costMethod, fmt(minQty), isActive, categoryId, brandResolved.brand, brandResolved.brandId, trackSerial, trackBatch,
       fmt(reorderQty), preferredSupplierId, id, ctx.companyId],
   );
   await audit(db, {

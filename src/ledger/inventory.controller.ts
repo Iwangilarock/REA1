@@ -54,10 +54,10 @@ export class InventoryController {
   }
 
   @Get("items")
-  async listItems(@Req() req: Request) {
+  async listItems(@Req() req: Request, @Query("brandId") brandId?: string) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "inventory");
-    return listItems(db, ctx.companyId);
+    return listItems(db, ctx.companyId, { brandId });
   }
 
   @Get("items/:id")
@@ -65,7 +65,14 @@ export class InventoryController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "inventory");
     const row = await getItemRow(db, ctx.companyId, id);
-    return { ...row, categoryId: row.category_id, categoryName: row.category_name, brand: row.brand };
+    return {
+      ...row,
+      categoryId: row.category_id,
+      categoryName: row.category_name,
+      brand: row.brand,
+      brandId: row.brand_id,
+      brandName: row.brand_name ?? row.brand,
+    };
   }
 
   @Patch("items/:id")

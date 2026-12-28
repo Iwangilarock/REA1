@@ -551,7 +551,7 @@ Legenda status (dicek ke kode `src/ledger`, `src/auth`, `db/migrations`, `docs/F
 **Proses.** Persediaan → Merek Barang → Data Baru → nama → Simpan → merek tersedia di filter Daftar Barang & Jasa dan filter Penyesuaian Harga/Diskon. Barang harus diisi mereknya agar filter bekerja.
 **Output/jurnal.** Tidak ada jurnal; mengubah harga jual/diskon bila dipakai di penyesuaian harga.
 **Aturan penting.** Merek kosong di master barang = tidak akan terkelompok; penulisan merek harus konsisten.
-**Status.** **BELUM** — `items` tidak punya `brand_id`; tidak ada tabel `brands`.
+**Status.** **ADA** — `brands` (`0041_f35_units_brands_prefs.sql`), `items.brand_id` + backfill (`0088_f112_item_brand_id.sql`), route `brands`, filter `GET /items?brandId=`, rename/hapus merek sinkron. **F112**.
 
 ---
 
@@ -596,7 +596,7 @@ Dump `vendor-kat.txt` adalah halaman "Page Not Found", jadi tidak ada uraian fit
 | 18 | Kategori Pelanggan | ADA | `master_categories` kind `CUSTOMER` + `contacts.category_id` (`0017_master_accruals.sql`), `parent_id` + `is_default` (`0087_f111_category_hierarchy.sql`) | F111 |
 | 18 | Kategori Penjualan | ADA | `sales_categories` (`0043_f37_sales_remaining.sql`), `sales_invoices.sales_category_id`, `price_adjustments` (`0071_f70_price_adjustments.sql`) | — |
 | 18 | Kategori Barang | ADA | `master_categories` kind `ITEM` + `items.category_id` (`0017_master_accruals.sql`), `parent_id` + `is_default` (`0087_f111_category_hierarchy.sql`) | F111 |
-| 19 | Merek Barang | ADA | `brands` (`0041_f35_units_brands_prefs.sql`), `items.brand`, 4 route `brands`/`units` | — |
+| 19 | Merek Barang | ADA | `brands` (`0041_f35_units_brands_prefs.sql`), `items.brand` + `items.brand_id` (`0088_f112_item_brand_id.sql`), 4 route `brands`/`units`, filter `GET /items?brandId=` | F112 |
 | 20 | Kategori Pemasok | ADA | `master_categories` kind `SUPPLIER` + `contacts.category_id` (`0017_master_accruals.sql`), `parent_id` + `is_default` (`0087_f111_category_hierarchy.sql`) | sumber dump 404; status dari struktur kode; F111 |
 | 21 | Metode pengiriman pada faktur | ADA | `shipping_methods` + `sales_invoices.shipping_method_id` (`0081_f93_invoice_shipping_method.sql`) | hanya metode aktif satu perusahaan yang dapat dipilih |
 
