@@ -787,3 +787,5 @@ GET /api/v1/reports/stock-adjustments
 GET /api/v1/reports/stock-adjustments-detail
 GET /api/v1/reports/material-issues
 GET /api/v1/reports/material-issues-detail
+GET /api/v1/reports/finished-goods
+GET /api/v1/reports/finished-goods-detail

@@ -2175,3 +2175,145 @@ export async function materialIssueDetailReport(
     },
   };
 }
+
+export async function finishedGoodsReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  woIdRaw?: string,
+  itemRaw?: string,
+  warehouseRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  if (from && to && from > to) throw new LedgerError("from must be <= to", 400);
+  const woId = woIdRaw && woIdRaw.trim() !== "" ? woIdRaw.trim() : undefined;
+  const item = itemRaw && itemRaw.trim() !== "" ? itemRaw.trim() : undefined;
+  const warehouse = warehouseRaw && warehouseRaw.trim() !== "" ? warehouseRaw.trim() : undefined;
+  const params: unknown[] = [companyId];
+  const cond = ["fg.company_id = $1", "fg.status = 'POSTED'"];
+  if (from) { params.push(from); cond.push(`fg.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`fg.date <= $${params.length}`); }
+  if (woId) { params.push(woId); cond.push(`wo.id::text = $${params.length}`); }
+  if (warehouse) { params.push(`%${warehouse}%`); cond.push(`w.name ILIKE $${params.length}`); }
+  if (item) {
+    if (ISSUE_UUID_RE.test(item)) { params.push(item); cond.push(`it.id = $${params.length}::uuid`); }
+    else { params.push(`%${item}%`); const k = params.length; cond.push(`(it.code ILIKE $${k} OR it.name ILIKE $${k})`); }
+  }
+  const q = await db.query<{
+    id: string; number: string; date: string; wo_number: string;
+    fg_code: string; fg_name: string; warehouse_name: string;
+    qty: string; unit_cost: string; amount: string; memo: string;
+  }>(
+    `SELECT fg.id, fg.number, fg.date::text AS date, wo.number AS wo_number,
+            it.code AS fg_code, it.name AS fg_name, w.name AS warehouse_name,
+            fg.qty, fg.unit_cost, fg.amount, fg.memo
+       FROM finished_goods_receipts fg
+       JOIN work_orders wo ON wo.id = fg.wo_id AND wo.company_id = fg.company_id
+       JOIN items it ON it.id = wo.item_id AND it.company_id = wo.company_id
+       JOIN warehouses w ON w.id = fg.warehouse_id AND w.company_id = fg.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY fg.date, fg.number`,
+    params,
+  );
+  let tQty = 0n, tAmount = 0n;
+  const rows = q.rows.map((x) => {
+    const qty = dec(x.qty);
+    const amount = dec(x.amount);
+    tQty += qty; tAmount += amount;
+    return {
+      id: x.id,
+      number: x.number,
+      date: x.date,
+      woNumber: x.wo_number,
+      fgCode: x.fg_code,
+      fgName: x.fg_name,
+      warehouse: x.warehouse_name,
+      qty: fmt(qty),
+      unitCost: fmt(dec(x.unit_cost)),
+      amount: fmt(amount),
+      memo: x.memo,
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    woId: woId ?? null,
+    item: item ?? null,
+    warehouse: warehouse ?? null,
+    rows,
+    totals: {
+      documents: rows.length,
+      qty: fmt(tQty),
+      amount: fmt(tAmount),
+    },
+  };
+}
+
+export async function finishedGoodsDetailReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  itemRaw?: string,
+  warehouseRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  if (from && to && from > to) throw new LedgerError("from must be <= to", 400);
+  const item = itemRaw && itemRaw.trim() !== "" ? itemRaw.trim() : undefined;
+  const warehouse = warehouseRaw && warehouseRaw.trim() !== "" ? warehouseRaw.trim() : undefined;
+  const params: unknown[] = [companyId];
+  const cond = ["fg.company_id = $1", "fg.status = 'POSTED'"];
+  if (from) { params.push(from); cond.push(`fg.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`fg.date <= $${params.length}`); }
+  if (warehouse) { params.push(`%${warehouse}%`); cond.push(`w.name ILIKE $${params.length}`); }
+  if (item) {
+    if (ISSUE_UUID_RE.test(item)) { params.push(item); cond.push(`it.id = $${params.length}::uuid`); }
+    else { params.push(`%${item}%`); const k = params.length; cond.push(`(it.code ILIKE $${k} OR it.name ILIKE $${k})`); }
+  }
+  const q = await db.query<{
+    month: string; item_code: string; item_name: string;
+    receipts: string; qty: string; amount: string;
+  }>(
+    `SELECT to_char(fg.date, 'YYYY-MM') AS month, it.code AS item_code, it.name AS item_name,
+            COUNT(DISTINCT fg.id) AS receipts, SUM(fg.qty) AS qty, SUM(fg.amount) AS amount
+       FROM finished_goods_receipts fg
+       JOIN work_orders wo ON wo.id = fg.wo_id AND wo.company_id = fg.company_id
+       JOIN items it ON it.id = wo.item_id AND it.company_id = wo.company_id
+       JOIN warehouses w ON w.id = fg.warehouse_id AND w.company_id = fg.company_id
+      WHERE ${cond.join(" AND ")}
+      GROUP BY 1, it.code, it.name
+      ORDER BY 1, it.code`,
+    params,
+  );
+  let tQty = 0n, tAmount = 0n;
+  const months = new Set<string>();
+  const rows = q.rows.map((x) => {
+    const qty = dec(x.qty);
+    const amount = dec(x.amount);
+    tQty += qty; tAmount += amount; months.add(x.month);
+    return {
+      month: x.month,
+      itemCode: x.item_code,
+      itemName: x.item_name,
+      receipts: Number(x.receipts),
+      qty: fmt(qty),
+      amount: fmt(amount),
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    item: item ?? null,
+    warehouse: warehouse ?? null,
+    rows,
+    totals: {
+      months: months.size,
+      rows: rows.length,
+      qty: fmt(tQty),
+      amount: fmt(tAmount),
+    },
+  };
+}

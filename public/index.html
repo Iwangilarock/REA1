@@ -1653,6 +1653,10 @@
             <button class="ghost" data-advcsv="material-issues">CSV Daftar Pengambilan Bahan Baku</button>
             <button class="ghost" data-adv="material-issues-detail">Rincian Pengambilan Bahan Baku</button>
             <button class="ghost" data-advcsv="material-issues-detail">CSV Rincian Pengambilan Bahan Baku</button>
+            <button class="ghost" data-adv="finished-goods">Daftar Penyelesaian Barang Jadi</button>
+            <button class="ghost" data-advcsv="finished-goods">CSV Daftar Penyelesaian Barang Jadi</button>
+            <button class="ghost" data-adv="finished-goods-detail">Rincian Penyelesaian Barang Jadi</button>
+            <button class="ghost" data-advcsv="finished-goods-detail">CSV Rincian Penyelesaian Barang Jadi</button>
             <button class="ghost" data-adv="ar-ledger">Buku Besar Piutang</button>
             <button class="ghost" data-adv="ap-ledger">Buku Besar Utang</button>
             <button class="ghost" data-adv="payments-receipts">Penerimaan/Pembayaran</button>
@@ -6723,11 +6727,15 @@
           if ((name === "stock-adjustments" || name === "stock-adjustments-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
           if ((name === "material-issues" || name === "material-issues-detail") && $("advParty").value.trim()) q.set("warehouse", $("advParty").value.trim());
           if ((name === "material-issues" || name === "material-issues-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
+          if ((name === "finished-goods" || name === "finished-goods-detail") && $("advParty").value.trim()) q.set("warehouse", $("advParty").value.trim());
+          if ((name === "finished-goods" || name === "finished-goods-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
               if ((name === "stock-adjustments" || name === "stock-adjustments-detail") && $("advParty").value.trim()) q.set("warehouse", $("advParty").value.trim());
               if ((name === "stock-adjustments" || name === "stock-adjustments-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
               if ((name === "project-materials" || name === "project-materials-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
               if ((name === "material-issues" || name === "material-issues-detail") && $("advParty").value.trim()) q.set("warehouse", $("advParty").value.trim());
               if ((name === "material-issues" || name === "material-issues-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
+              if ((name === "finished-goods" || name === "finished-goods-detail") && $("advParty").value.trim()) q.set("warehouse", $("advParty").value.trim());
+              if ((name === "finished-goods" || name === "finished-goods-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
               if (name === "purchase-process-history" && $("advParty").value.trim()) q.set("supplier", $("advParty").value.trim());
               if (name === "aging-receivable-chart" || name === "aging-payable-chart") {
                 q.delete("from"); q.delete("to");
