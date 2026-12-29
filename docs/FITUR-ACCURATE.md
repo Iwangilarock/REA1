@@ -1448,3 +1448,11 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - UI: `public/index.html` — tombol "CSV Jurnal Umum" (`jCsv`) di panel Jurnal memanggil `downloadAuthed("/journals.csv", "jMsg")`.
 - Test: `test/f210-journal-csv-export.test.ts` (3 test) — header CSV + 2 baris POSTED jurnal modal, 2 baris VOID dari jurnal terbalik, memo ber-koma ter-quote, filter tanggal/status/source/akun, status & accountId invalid → 400, rentang kosong → header saja.
 - Docs: `docs/source/riset-laporan.md` — baris Buku Besar "Jurnal Umum; Keseluruhan Jurnal" → ADA (F210) `GET /journals.csv`.
+
+### F211 — Cetak Faktur Pajak (Template `TAX_INVOICE`)
+- Service: `src/ledger/tax.service.ts` (`getTaxInvoice`) mengambil satu faktur pajak per perusahaan (404 bila tidak ada). `src/ledger/print-template.service.ts`: `PRINT_DOC_TYPES` + `TAX_INVOICE` (judul `FAKTUR PAJAK`); `loadDoc` merender baris dari DPP (+ PPnBM bila > 0), `subtotal` = DPP, `tax` = PPN, `total` = DPP + PPN + PPnBM; metadata NPWP lawan & kode transaksi ikut baris meta; variabel baru `tax_invoice_no`, `partner_npwp`, `transaction_code`, `creditable` (Ya/Tidak), `direction`, `dpp`, `ppn`, `ppnbm`.
+- Route: `src/ledger/print.controller.ts` — `GET /api/v1/print/TAX_INVOICE/:id?templateId=` (modul `tax`), memakai mesin template/layout yang sama (kertas, salinan, F4, QR/barcode, akses pengguna).
+- Migrasi: `db/migrations/0122_f211_tax_invoice_print.sql` — perluas CHECK `print_templates.doc_type` dengan `TAX_INVOICE`.
+- UI: `public/index.html` — opsi "Faktur Pajak" di Jenis Dokumen desain cetakan + tombol "Cetak" pada baris daftar Faktur Pajak (`/print/TAX_INVOICE/<id>`).
+- Test: `test/f211-tax-invoice-print.test.ts` (1 test) — buat faktur pajak, template `TAX_INVOICE` dengan variabel pajak, render HTML memuat judul, NSFP/NPWP/kode transaksi, DPP/PPN terformat, kredibilitas, lawan, keterangan.
+- Docs: `docs/source/riset-pajak.md` §2.16 dicatat F211 (cetak faktur pajak); `docs/source/riset-laporan.md` ringkasan status ditambah catatan F211.

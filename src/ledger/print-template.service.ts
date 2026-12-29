@@ -5,6 +5,7 @@ import { audit, LedgerError } from "../ledger.js";
 import { getSettings, getTaxProfileCompleteness } from "./settings.service.js";
 import { getDelivery, getSalesInvoice, getSalesOrder } from "./sales.service.js";
 import { getPurchaseInvoice, getPurchaseOrder } from "./purchasing.service.js";
+import { getTaxInvoice } from "./tax.service.js";
 
 export const PRINT_DOC_TYPES = [
   "SALES_INVOICE",
@@ -12,6 +13,7 @@ export const PRINT_DOC_TYPES = [
   "DELIVERY",
   "PURCHASE_INVOICE",
   "PURCHASE_ORDER",
+  "TAX_INVOICE",
 ] as const;
 export type PrintDocType = (typeof PRINT_DOC_TYPES)[number];
 const PAPER_SIZES = ["A4", "A5", "LETTER", "F4"];
@@ -43,6 +45,7 @@ const DOC_TITLES: Record<PrintDocType, string> = {
   DELIVERY: "SURAT JALAN",
   PURCHASE_INVOICE: "PURCHASE INVOICE",
   PURCHASE_ORDER: "PURCHASE ORDER",
+  TAX_INVOICE: "FAKTUR PAJAK",
 };
 
 interface PrintTemplateRow {
@@ -485,6 +488,15 @@ interface PrintDoc {
   fob?: string;
   fobTermName?: string | null;
   deliveryTermName?: string | null;
+  // F211: data tambahan khusus Faktur Pajak.
+  tax_invoice_no?: string;
+  partner_npwp?: string;
+  transaction_code?: string;
+  creditable?: boolean;
+  direction?: string;
+  dpp?: string;
+  ppn?: string;
+  ppnbm?: string;
 }
 
 async function loadDoc(db: Queryable, companyId: string, docType: PrintDocType, id: string): Promise<PrintDoc> {
@@ -532,6 +544,22 @@ async function loadDoc(db: Queryable, companyId: string, docType: PrintDocType, 
       number: po.number, date: po.date, partner: po.supplier_name, partnerLabel: "Dari",
       status: po.status, memo: po.memo, lines: po.lines,
       subtotal: po.total, tax: null, total: po.total,
+    };
+  }
+  if (docType === "TAX_INVOICE") {
+    const t = await getTaxInvoice(db, companyId, id);
+    const dpp = t.dpp;
+    const ppnbm = t.ppnbm;
+    const lines: Array<Record<string, unknown>> = [
+      { description: t.description || "Penyerahan Barang/Jasa Kena Pajak", qty: "1", unit_price: dpp, amount: dpp },
+    ];
+    if (Number(ppnbm) > 0) lines.push({ description: "PPnBM", qty: "1", unit_price: ppnbm, amount: ppnbm });
+    return {
+      number: t.tax_invoice_no, date: t.date, partner: t.partner_name, partnerLabel: t.direction === "IN" ? "Dari" : "Kepada",
+      status: t.status, memo: t.description, lines,
+      subtotal: dpp, tax: t.ppn, total: fmtSum(fmtSum(dpp, t.ppn), ppnbm),
+      tax_invoice_no: t.tax_invoice_no, partner_npwp: t.partner_npwp, transaction_code: t.transaction_code,
+      creditable: t.creditable, direction: t.direction, dpp, ppn: t.ppn, ppnbm,
     };
   }
   const inv = await getPurchaseInvoice(db, companyId, id);
@@ -691,6 +719,14 @@ export async function renderDocument(
     total: amount(doc.total, decimalFormat),
     fob: doc.fobTermName ?? doc.fob ?? "",
     delivery_term: doc.deliveryTermName ?? "",
+    tax_invoice_no: doc.tax_invoice_no ?? "",
+    partner_npwp: doc.partner_npwp ?? "",
+    transaction_code: doc.transaction_code ?? "",
+    creditable: doc.creditable === undefined ? "" : doc.creditable ? "Ya" : "Tidak",
+    direction: doc.direction ?? "",
+    dpp: doc.dpp === undefined ? "" : amount(doc.dpp, decimalFormat),
+    ppn: doc.ppn === undefined ? "" : amount(doc.ppn, decimalFormat),
+    ppnbm: doc.ppnbm === undefined ? "" : amount(doc.ppnbm, decimalFormat),
     ...attrVarsOf(doc),
   };
   const renderPlacement = (placement: PrintLayoutPlacement) =>
@@ -709,6 +745,8 @@ export async function renderDocument(
   if (doc.deliveryTermName) metaRows.push(["Syarat Pengiriman", doc.deliveryTermName]);
   if (doc.fobTermName) metaRows.push(["FOB", doc.fobTermName]);
   else if (doc.fob) metaRows.push(["FOB", doc.fob]);
+  if (doc.partner_npwp) metaRows.push(["NPWP", doc.partner_npwp]);
+  if (doc.transaction_code) metaRows.push(["Kode Transaksi", doc.transaction_code]);
   if (doc.memo) metaRows.push(["Memo", doc.memo]);
 
   const lineRows = (doc.lines ?? [])

@@ -749,6 +749,30 @@ export async function listTaxInvoices(db: Queryable, companyId: string, directio
   };
 }
 
+// F211: ambil satu faktur pajak untuk cetak (template TAX_INVOICE).
+export async function getTaxInvoice(db: Queryable, companyId: string, id: string) {
+  const r = await db.query<{
+    id: string; number: string; date: string; tax_invoice_no: string; direction: string; partner_name: string;
+    dpp: string; ppn: string; ppnbm: string; description: string; sales_invoice_id: string | null;
+    partner_npwp: string; transaction_code: string; creditable: boolean; status: string;
+    replaces_id: string | null; replacement_seq: number; purchase_invoice_id: string | null;
+  }>(
+    `SELECT id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, ppnbm, description,
+            sales_invoice_id, partner_npwp, transaction_code, creditable, status, replaces_id, replacement_seq, purchase_invoice_id
+       FROM tax_invoices WHERE id = $1 AND company_id = $2`,
+    [id, companyId],
+  );
+  const row = r.rows[0];
+  if (!row) throw new LedgerError("Tax invoice not found", 404);
+  return {
+    ...row,
+    date: dateIso(row.date),
+    dpp: fmt(dec(row.dpp)),
+    ppn: fmt(dec(row.ppn)),
+    ppnbm: fmt(dec(row.ppnbm)),
+  };
+}
+
 // F207: impor massal faktur pajak masukan (CSV/JSON) memakai NSFP lawan tanpa blok serial sendiri.
 function parseCsvLine(line: string): string[] {
   const out: string[] = [];

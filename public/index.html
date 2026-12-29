@@ -2014,6 +2014,7 @@
               <option value="DELIVERY">Surat Jalan</option>
               <option value="PURCHASE_INVOICE">Faktur Pembelian</option>
               <option value="PURCHASE_ORDER">Purchase Order</option>
+              <option value="TAX_INVOICE">Faktur Pajak</option>
             </select></label>
             <label>Nama Cetakan<input id="ptName" placeholder="Invoice 2 Ply" /></label>
             <label>Kertas<select id="ptPaper"><option value="A4">A4</option><option value="A5">A5</option><option value="LETTER">LETTER</option><option value="F4">F4</option></select></label>
@@ -7424,6 +7425,7 @@
       const DOC_TYPE_LABELS = {
         SALES_INVOICE: "Faktur Penjualan", SALES_ORDER: "Sales Order", DELIVERY: "Surat Jalan",
         PURCHASE_INVOICE: "Faktur Pembelian", PURCHASE_ORDER: "Purchase Order",
+        TAX_INVOICE: "Faktur Pajak",
       };
       // F115: FOB diambil dari master /fob-terms (FOB Destination, FOB Shipping Point, dst.)
       async function fillFobSelect(id) {
@@ -8109,7 +8111,8 @@
           $("tiBody").innerHTML = (r.data || []).map((x) => `<tr><td>${x.number}</td><td>${x.date}</td><td>${x.tax_invoice_no}</td><td>${x.direction}</td><td>${x.partner_name}</td><td>${x.partner_npwp || ""}</td><td>${x.transaction_code || ""}</td>
             <td class="num">${money(x.dpp)}</td><td class="num">${money(x.ppn)}</td><td class="num">${money(x.ppnbm)}</td><td>${x.creditable === false ? "Tidak" : "Ya"}</td><td>${x.status === "REPLACED" ? "Diganti" : x.replacement_seq ? `Pengganti ${x.replacement_seq} dari ${x.replaces_number || ""}` : x.status}</td>
             <td>${x.emailed_at ? `Terkirim ke ${x.emailed_to || ""}` : ""}</td>
-            <td>${x.status === "POSTED" ? `<button class="ghost tiEmail" data-id="${x.id}">Email</button> <button class="ghost tiReplace" data-id="${x.id}">Pengganti</button> <button class="ghost tiVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
+            <td>${x.status === "POSTED" ? `<button class="ghost tiPrint" data-id="${x.id}">Cetak</button> <button class="ghost tiEmail" data-id="${x.id}">Email</button> <button class="ghost tiReplace" data-id="${x.id}">Pengganti</button> <button class="ghost tiVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
+          $("tiBody").querySelectorAll(".tiPrint").forEach((b) => b.onclick = () => openAuthedHtml("/print/TAX_INVOICE/" + b.dataset.id, "tiMsg"));
           $("tiBody").querySelectorAll(".tiEmail").forEach((b) => b.onclick = async () => {
             const to = prompt("Email tujuan faktur pajak");
             if (!to) return;
