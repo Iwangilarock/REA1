@@ -2,13 +2,15 @@ import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { LedgerError, audit } from "../ledger.js";
 
-export type ReportFilterOp = "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "contains";
+export type ReportFilterOp = "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "contains" | "between";
+export type ReportFiltersMatch = "all" | "any";
 export interface ReportFilter {
   column: string;
   op: ReportFilterOp;
   value: string;
+  value2?: string;
 }
-export const REPORT_FILTER_OPS: ReportFilterOp[] = ["eq", "neq", "gt", "gte", "lt", "lte", "contains"];
+export const REPORT_FILTER_OPS: ReportFilterOp[] = ["eq", "neq", "gt", "gte", "lt", "lte", "contains", "between"];
 
 export interface ReportView {
   id: string;
@@ -18,6 +20,7 @@ export interface ReportView {
   sortColumn: string | null;
   sortDir: "asc" | "desc";
   filters: ReportFilter[];
+  filtersMatch: ReportFiltersMatch;
   createdAt: string;
   updatedAt: string;
 }
@@ -25,11 +28,15 @@ export interface ReportView {
 function row(r: Record<string, unknown>): ReportView {
   const cols = Array.isArray(r.columns) ? (r.columns as unknown[]).map(String) : [];
   const filters: ReportFilter[] = Array.isArray(r.filters)
-    ? (r.filters as Record<string, unknown>[]).map((f) => ({
-        column: String(f.column ?? ""),
-        op: String(f.op ?? "eq") as ReportFilterOp,
-        value: String(f.value ?? ""),
-      }))
+    ? (r.filters as Record<string, unknown>[]).map((f) => {
+        const out: ReportFilter = {
+          column: String(f.column ?? ""),
+          op: String(f.op ?? "eq") as ReportFilterOp,
+          value: String(f.value ?? ""),
+        };
+        if (out.op === "between" && f.value2 != null) out.value2 = String(f.value2);
+        return out;
+      })
     : [];
   return {
     id: String(r.id),
@@ -39,9 +46,37 @@ function row(r: Record<string, unknown>): ReportView {
     sortColumn: r.sort_column == null ? null : String(r.sort_column),
     sortDir: r.sort_dir === "desc" ? "desc" : "asc",
     filters,
+    filtersMatch: r.filters_match === "any" ? "any" : "all",
     createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at ?? ""),
     updatedAt: r.updated_at instanceof Date ? r.updated_at.toISOString() : String(r.updated_at ?? ""),
   };
+}
+
+function cleanFiltersMatch(raw: unknown): ReportFiltersMatch {
+  if (raw === undefined || raw === null || raw === "") return "all";
+  const s = String(raw).trim().toLowerCase();
+  if (s !== "all" && s !== "any") throw new LedgerError("filtersMatch must be all or any", 400);
+  return s;
+}
+
+function toDateValue(v: string): number | null {
+  const s = v.trim();
+  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$/);
+  if (m) return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  m = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (m) return Date.UTC(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+  return null;
+}
+
+/** Bandingkan dua nilai sebagai angka, tanggal (ISO / DD-MM-YYYY), atau teks. */
+function compareValues(a: string, b: string): number {
+  const na = toNumber(a);
+  const nb = toNumber(b);
+  if (na !== null && nb !== null) return na < nb ? -1 : na > nb ? 1 : 0;
+  const da = toDateValue(a);
+  const dbv = toDateValue(b);
+  if (da !== null && dbv !== null) return da < dbv ? -1 : da > dbv ? 1 : 0;
+  return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
 }
 
 function cleanSortDir(raw: unknown): "asc" | "desc" {
@@ -68,6 +103,18 @@ function cleanFilters(raw: unknown): ReportFilter[] {
     if (!column) throw new LedgerError("Filter column required", 400);
     const op = String(o.op ?? "eq") as ReportFilterOp;
     if (!REPORT_FILTER_OPS.includes(op)) throw new LedgerError(`Unknown filter op: ${op}`, 400);
+    if (op === "between") {
+      let v1 = o.value === undefined || o.value === null ? "" : String(o.value).trim();
+      let v2 = o.value2 === undefined || o.value2 === null ? "" : String(o.value2).trim();
+      if (!v2 && v1.includes("..")) {
+        const [a, b] = v1.split("..");
+        v1 = (a ?? "").trim();
+        v2 = (b ?? "").trim();
+      }
+      if (!v1 || !v2) throw new LedgerError("Filter between requires value and value2", 400);
+      if (compareValues(v1, v2) > 0) throw new LedgerError("Invalid between range: value must be <= value2", 400);
+      return { column, op, value: v1, value2: v2 };
+    }
     if (o.value === undefined || o.value === null) throw new LedgerError("Filter value required", 400);
     return { column, op, value: String(o.value) };
   });
@@ -102,7 +149,7 @@ export async function listReportViews(db: Queryable, companyId: string, report?:
     where += ` AND report = $${params.length}`;
   }
   const r = await db.query(
-    `SELECT id, name, report, columns, sort_column, sort_dir, filters, created_at, updated_at FROM report_views
+    `SELECT id, name, report, columns, sort_column, sort_dir, filters, filters_match, created_at, updated_at FROM report_views
       WHERE ${where} ORDER BY report, name`,
     params,
   );
@@ -111,7 +158,7 @@ export async function listReportViews(db: Queryable, companyId: string, report?:
 
 export async function getReportView(db: Queryable, companyId: string, id: string) {
   const r = await db.query(
-    `SELECT id, name, report, columns, sort_column, sort_dir, filters, created_at, updated_at FROM report_views
+    `SELECT id, name, report, columns, sort_column, sort_dir, filters, filters_match, created_at, updated_at FROM report_views
       WHERE company_id = $1 AND id = $2`,
     [companyId, id],
   );
@@ -122,7 +169,7 @@ export async function getReportView(db: Queryable, companyId: string, id: string
 export async function createReportView(
   db: Queryable,
   ctx: { companyId: string; userId: string },
-  body: { name?: unknown; report?: unknown; columns?: unknown; sortColumn?: unknown; sortDir?: unknown; filters?: unknown },
+  body: { name?: unknown; report?: unknown; columns?: unknown; sortColumn?: unknown; sortDir?: unknown; filters?: unknown; filtersMatch?: unknown },
 ) {
   const name = typeof body?.name === "string" ? body.name.trim() : "";
   if (!name) throw new LedgerError("name required", 400);
@@ -132,12 +179,13 @@ export async function createReportView(
   const sortColumn = cleanSortColumn(body?.sortColumn);
   const sortDir = cleanSortDir(body?.sortDir);
   const filters = cleanFilters(body?.filters);
+  const filtersMatch = cleanFiltersMatch(body?.filtersMatch);
   const id = randomUUID();
   try {
     await db.query(
-      `INSERT INTO report_views (id, company_id, name, report, columns, sort_column, sort_dir, filters, created_by)
-       VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8::jsonb,$9)`,
-      [id, ctx.companyId, name, report, JSON.stringify(columns), sortColumn, sortDir, JSON.stringify(filters), ctx.userId],
+      `INSERT INTO report_views (id, company_id, name, report, columns, sort_column, sort_dir, filters, filters_match, created_by)
+       VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8::jsonb,$9,$10)`,
+      [id, ctx.companyId, name, report, JSON.stringify(columns), sortColumn, sortDir, JSON.stringify(filters), filtersMatch, ctx.userId],
     );
   } catch (e: unknown) {
     if ((e as { code?: string }).code === "23505") throw new LedgerError("Nama view sudah dipakai", 409);
@@ -158,7 +206,7 @@ export async function updateReportView(
   db: Queryable,
   ctx: { companyId: string; userId: string },
   id: string,
-  body: { name?: unknown; report?: unknown; columns?: unknown; sortColumn?: unknown; sortDir?: unknown; filters?: unknown },
+  body: { name?: unknown; report?: unknown; columns?: unknown; sortColumn?: unknown; sortDir?: unknown; filters?: unknown; filtersMatch?: unknown },
 ) {
   const cur = await getReportView(db, ctx.companyId, id);
   const name = body?.name === undefined ? cur.name : typeof body.name === "string" ? body.name.trim() : "";
@@ -169,12 +217,13 @@ export async function updateReportView(
   const sortColumn = body?.sortColumn === undefined ? cur.sortColumn : cleanSortColumn(body.sortColumn);
   const sortDir = body?.sortDir === undefined ? cur.sortDir : cleanSortDir(body.sortDir);
   const filters = body?.filters === undefined ? cur.filters : cleanFilters(body.filters);
+  const filtersMatch = body?.filtersMatch === undefined ? cur.filtersMatch : cleanFiltersMatch(body.filtersMatch);
   try {
     await db.query(
       `UPDATE report_views SET name = $3, report = $4, columns = $5::jsonb, sort_column = $6, sort_dir = $7,
-              filters = $8::jsonb, updated_at = now()
+              filters = $8::jsonb, filters_match = $9, updated_at = now()
         WHERE company_id = $1 AND id = $2`,
-      [ctx.companyId, id, name, report, JSON.stringify(columns), sortColumn, sortDir, JSON.stringify(filters)],
+      [ctx.companyId, id, name, report, JSON.stringify(columns), sortColumn, sortDir, JSON.stringify(filters), filtersMatch],
     );
   } catch (e: unknown) {
     if ((e as { code?: string }).code === "23505") throw new LedgerError("Nama view sudah dipakai", 409);
@@ -237,6 +286,10 @@ function matchFilter(cell: string | number | null, f: ReportFilter): boolean {
   const a = toNumber(cell);
   const b = toNumber(target);
   if (f.op === "contains") return s.toLowerCase().includes(target.toLowerCase());
+  if (f.op === "between") {
+    if (!s.trim()) return false;
+    return compareValues(s, f.value) >= 0 && compareValues(s, f.value2 ?? "") <= 0;
+  }
   if (a !== null && b !== null) {
     if (f.op === "eq") return a === b;
     if (f.op === "neq") return a !== b;
@@ -258,7 +311,7 @@ function matchFilter(cell: string | number | null, f: ReportFilter): boolean {
 export function applyReportViewRules<T extends string | number | null>(
   header: string[],
   rows: T[][],
-  rules: { columns?: string[]; sortColumn?: string | null; sortDir?: "asc" | "desc"; filters?: ReportFilter[] },
+  rules: { columns?: string[]; sortColumn?: string | null; sortDir?: "asc" | "desc"; filters?: ReportFilter[]; filtersMatch?: ReportFiltersMatch },
 ): { header: string[]; rows: T[][] } {
   let out = rows;
   const filters = rules.filters ?? [];
@@ -268,7 +321,8 @@ export function applyReportViewRules<T extends string | number | null>(
       if (i === -1) throw new LedgerError(`Unknown column in view: ${f.column}`, 400);
       return i;
     });
-    out = out.filter((r) => filters.every((f, k) => matchFilter(r[fidx[k]], f)));
+    const any = rules.filtersMatch === "any";
+    out = out.filter((r) => (any ? filters.some((f, k) => matchFilter(r[fidx[k]], f)) : filters.every((f, k) => matchFilter(r[fidx[k]], f))));
   }
   if (rules.sortColumn) {
     const si = header.indexOf(rules.sortColumn);

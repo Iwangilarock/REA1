@@ -468,7 +468,7 @@ export class ReportsController {
   @Post("report-views")
   async createReportView(
     @Req() req: Request,
-    @Body() body: { name?: unknown; report?: unknown; columns?: unknown; sortColumn?: unknown; sortDir?: unknown; filters?: unknown },
+    @Body() body: { name?: unknown; report?: unknown; columns?: unknown; sortColumn?: unknown; sortDir?: unknown; filters?: unknown; filtersMatch?: unknown },
   ) {
     const { db, ctx } = await ctxOf(req);
     return createReportView(db, ctx, body ?? {});
@@ -478,7 +478,7 @@ export class ReportsController {
   async updateReportView(
     @Req() req: Request,
     @Param("id") id: string,
-    @Body() body: { name?: unknown; report?: unknown; columns?: unknown; sortColumn?: unknown; sortDir?: unknown; filters?: unknown },
+    @Body() body: { name?: unknown; report?: unknown; columns?: unknown; sortColumn?: unknown; sortDir?: unknown; filters?: unknown; filtersMatch?: unknown },
   ) {
     const { db, ctx } = await ctxOf(req);
     return updateReportView(db, ctx, id, body ?? {});
@@ -608,6 +608,7 @@ export class ReportsController {
           sortColumn: v.sortColumn,
           sortDir: v.sortDir,
           filters: v.filters,
+          filtersMatch: v.filtersMatch,
         }),
       };
     }

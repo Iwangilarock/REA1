@@ -1836,7 +1836,8 @@
             <label style="flex:1 1 260px">Kolom (pisah koma, urut)<input id="rvCols" placeholder="Kode Akun, Nama Akun, Saldo" /></label>
             <label>Urutkan Kolom<input id="rvSort" placeholder="Saldo" /></label>
             <label>Arah<select id="rvDir"><option value="asc">Naik</option><option value="desc">Turun</option></select></label>
-            <label style="flex:1 1 240px">Filter (pisah ;, cth: Saldo&gt;0; Nama Akun~kas)<input id="rvFilters" placeholder="Saldo>0" /></label>
+            <label>Gabung Filter<select id="rvMatch"><option value="all">Semua (DAN)</option><option value="any">Salah satu (ATAU)</option></select></label>
+            <label style="flex:1 1 240px">Filter (pisah ;, cth: Saldo&gt;0; Nama Akun~kas; Tanggal:2026-01-01..2026-01-31)<input id="rvFilters" placeholder="Saldo>0" /></label>
             <button id="rvSave">Simpan View</button>
           </div>
           <p id="rvMsg" class="msg"></p>
@@ -7234,7 +7235,8 @@
           const ruleText = (v) => {
             const parts = [];
             if (v.sortColumn) parts.push(`urut ${v.sortColumn} ${v.sortDir === "desc" ? "turun" : "naik"}`);
-            (v.filters || []).forEach((f) => parts.push(`${f.column} ${f.op} ${f.value}`));
+            (v.filters || []).forEach((f) => parts.push(f.op === "between" ? `${f.column} antara ${f.value}..${f.value2 || ""}` : `${f.column} ${f.op} ${f.value}`));
+            if ((v.filters || []).length > 1) parts.push(v.filtersMatch === "any" ? "gabung: ATAU" : "gabung: DAN");
             return parts.join("; ") || "-";
           };
           $("rvBody").innerHTML = (r.data || []).map((v) => `<tr><td>${v.name}</td><td>${v.report}</td><td><code>${(v.columns || []).join(", ")}</code></td><td><code>${ruleText(v)}</code></td><td><button class="ghost" data-rv-export="${v.id}">Export CSV</button> <button class="ghost" data-rv-del="${v.id}">Hapus</button></td></tr>`).join("");
@@ -7256,13 +7258,16 @@
           const sortDir = $("rvDir").value === "desc" ? "desc" : "asc";
           const opMap = { ">=": "gte", "<=": "lte", "!=": "neq", "=": "eq", ">": "gt", "<": "lt", "~": "contains" };
           const filters = $("rvFilters").value.split(";").map((s) => s.trim()).filter(Boolean).map((s) => {
+            const b = s.match(/^(.+?)\s*:\s*(.+?)\s*\.\.\s*(.+)$/);
+            if (b) return { column: b[1].trim(), op: "between", value: b[2].trim(), value2: b[3].trim() };
             const m = s.match(/^(.+?)\s*(>=|<=|!=|~|=|>|<)\s*(.*)$/);
             if (!m) return { column: s, op: "eq", value: "" };
             return { column: m[1].trim(), op: opMap[m[2]], value: m[3].trim() };
           });
+          const filtersMatch = $("rvMatch").value === "any" ? "any" : "all";
           if (!name || !report) return setMsg("rvMsg", "Nama & laporan wajib diisi", "err");
           try {
-            await api("/report-views", { method: "POST", body: JSON.stringify({ name, report, columns, sortColumn, sortDir, filters }) });
+            await api("/report-views", { method: "POST", body: JSON.stringify({ name, report, columns, sortColumn, sortDir, filters, filtersMatch }) });
             setMsg("rvMsg", `View "${name}" disimpan`, "ok");
             $("rvName").value = ""; $("rvCols").value = ""; $("rvSort").value = ""; $("rvFilters").value = "";
             loadReportViews();

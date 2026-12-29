@@ -1303,3 +1303,12 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - Test: `test/f192-report-view-sort-filter.test.ts` (3 test) — unit `applyReportViewRules` (filter contains/numerik gt, sort asc/desc, kolom tak dikenal); validasi + PATCH aturan; export CSV terfilter (`Kode Akun=1100`) dan error 400 untuk kolom filter/sort tak dikenal.
 - Docs: `docs/source/riset-laporan.md` (Kustomisasi Laporan → SEBAGIAN F191/F192), `docs/source/riset-pengaturan.md` (Status F192).
 - Belum: kolom skrip terhitung, filter rentang tanggal, filter OR.
+
+### F193 — Filter Rentang (Between) & Gabungan OR pada View Laporan
+- Migrasi: `db/migrations/0109_f193_report_view_between_or.sql` — tambah `report_views.filters_match` TEXT NOT NULL DEFAULT `'all'` (`all` = DAN, `any` = ATAU).
+- Service: `src/ledger/report-view.service.ts` — op filter baru `between` (`value` + `value2`, atau `value` berisi `a..b`); validasi: `value`/`value2` wajib, batas bawah > atas → 400, `filtersMatch` hanya `all|any` (lain → 400). `compareValues` membandingkan angka → tanggal (ISO `YYYY-MM-DD` atau `DD/MM/YYYY` / `DD-MM-YYYY`) → teks; sel kosong tidak pernah cocok `between`. `applyReportViewRules` menerima `filtersMatch` (semua = every, salah satu = some) dan terapkan filter → sort → kolom.
+- Route: `POST/PATCH /api/v1/report-views` menerima `filtersMatch`; `GET /api/v1/reports/export?view=<id>` ikut menerapkannya.
+- UI: `public/index.html` — pilihan "Gabung Filter" (Semua DAN / Salah satu ATAU) dan sintaks filter rentang `Kolom:min..max` (cth `Tanggal:2026-01-01..2026-01-31`), ditampilkan sebagai `Kolom antara a..b` di tabel view.
+- Test: `test/f193-report-view-between-or.test.ts` (3 test) — unit between numerik, between tanggal lintas format (DD/MM/YYYY), mode any/all; validasi 400 (`filtersMatch` invalid, between tanpa value2, rentang terbalik) + parsing `a..b` + PATCH; export CSV mode OR memuat 1100 & 4100, mode DAN kosong.
+- Docs: `docs/source/riset-laporan.md` (Kustomisasi Laporan → SEBAGIAN F191–F193), `docs/source/riset-pengaturan.md` (Status F193).
+- Belum: kolom skrip terhitung.
