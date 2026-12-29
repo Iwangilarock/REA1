@@ -18,6 +18,12 @@ import {
 } from "./shipping.service.js";
 import { sendTransactionEmail } from "./doc-email.service.js";
 import {
+  createManualReconciliation,
+  listManualReconciliations,
+  manualReconciliationsCsv,
+  voidManualReconciliation,
+} from "./reconciliation.service.js";
+import {
   acceptQuotation,
   convertQuotation,
   createQuotation,
@@ -336,5 +342,87 @@ export class MiscController {
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
     res.status(200).send(toCsv(["Waktu", "Pengguna", "Modul/Entity", "Aksi", "Entity ID", "Detail"], rows));
+  }
+
+  @Post("manual-reconciliations")
+  async createManualReconciliation(
+    @Req() req: Request,
+    @Body()
+    body: {
+      date?: string;
+      moduleA?: string;
+      refA?: string;
+      amountA?: string | number;
+      moduleB?: string;
+      refB?: string;
+      amountB?: string | number;
+      note?: string;
+    },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "reports");
+    requireWrite(ctx);
+    return createManualReconciliation(db, ctx, body);
+  }
+
+  @Get("manual-reconciliations")
+  async listManualReconciliations(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("moduleA") moduleA?: string,
+    @Query("moduleB") moduleB?: string,
+    @Query("status") status?: string,
+    @Query("ref") ref?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "reports");
+    return listManualReconciliations(db, ctx.companyId, { from, to, moduleA, moduleB, status, ref });
+  }
+
+  @Post("manual-reconciliations/:id/void")
+  async voidManualReconciliation(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "reports");
+    requireWrite(ctx);
+    return voidManualReconciliation(db, ctx, id);
+  }
+
+  @Get("reports/manual-reconciliations")
+  async manualReconciliationsReport(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("moduleA") moduleA?: string,
+    @Query("moduleB") moduleB?: string,
+    @Query("status") status?: string,
+    @Query("ref") ref?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "reports");
+    return listManualReconciliations(db, ctx.companyId, { from, to, moduleA, moduleB, status, ref });
+  }
+
+  @Get("reports/manual-reconciliations/export")
+  async exportManualReconciliations(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("moduleA") moduleA?: string,
+    @Query("moduleB") moduleB?: string,
+    @Query("status") status?: string,
+    @Query("ref") ref?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "reports");
+    const result = await listManualReconciliations(db, ctx.companyId, {
+      from, to, moduleA, moduleB, status, ref,
+    });
+    const table = manualReconciliationsCsv(result);
+    const filename = `rekonsiliasi-manual-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}.csv`;
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
   }
 }
