@@ -60,6 +60,7 @@ import {
   salesUnprocessedByCustomer,
   salesUnprocessedByItem,
   salesProcessHistory,
+  purchaseProcessHistory,
   itemBundlesReport,
   purchasesBySupplierDetail,
   purchasesByItem,
@@ -899,6 +900,14 @@ export async function buildReportCsv(
         filename: `sales-process-history${suffix([from, to])}.csv`,
         header: ["Jenis", "Nomor", "Tanggal", "Pelanggan", "Status", "Tahap", "Total", "No Penawaran", "Tgl Penawaran", "Jumlah DO", "Tgl DO Terakhir", "Jumlah Faktur", "No Faktur", "Tgl Faktur"],
         rows: r.rows.map((x) => [x.docType, x.number, x.dateDisplay, x.customer, x.status, x.stage, x.total, x.quotationNumber, x.quotationDate, x.deliveryCount, x.lastDeliveryDate, x.invoiceCount, x.invoiceNumber, x.invoiceDate]),
+      };
+    }
+    case "purchase-process-history": {
+      const r = await purchaseProcessHistory(db, companyId, q.from, q.to, q.supplier);
+      return {
+        filename: `purchase-process-history${suffix([from, to])}.csv`,
+        header: ["Jenis", "Nomor", "Tanggal", "Pemasok", "Status", "Tahap", "Total", "No Permintaan", "Tgl Permintaan", "Jumlah Penerimaan", "Tgl Terima Terakhir", "Jumlah Faktur", "No Faktur", "Tgl Faktur", "Jumlah Pembayaran", "Tgl Bayar Terakhir", "Nilai Dibayar"],
+        rows: r.rows.map((x) => [x.docType, x.number, x.dateDisplay, x.supplier, x.status, x.stage, x.total, x.requisitionNumber, x.requisitionDate, x.receiptCount, x.lastReceiptDate, x.invoiceCount, x.invoiceNumber, x.invoiceDate, x.paymentCount, x.lastPaymentDate, x.paidAmount]),
       };
     }
     case "item-bundles": {

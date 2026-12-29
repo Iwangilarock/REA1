@@ -6084,3 +6084,161 @@ export async function receivableBySalespersonReport(
     },
   };
 }
+
+// F166: Histori Proses Pembelian — rantai Permintaan → Pesanan → Penerimaan → Faktur → Pembayaran.
+export async function purchaseProcessHistory(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  supplierRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const supplier = supplierRaw && supplierRaw.trim() ? supplierRaw.trim() : undefined;
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  let fromIdx = 0, toIdx = 0, supIdx = 0;
+  if (from) { params.push(from); fromIdx = params.length; }
+  if (to) { params.push(to); toIdx = params.length; }
+  if (supplier) { params.push(`%${supplier}%`); supIdx = params.length; }
+  const condFor = (alias: string, dateCol = "date") => {
+    const c = [`${alias}.company_id = $1`];
+    if (fromIdx) c.push(`${alias}.${dateCol} >= $${fromIdx}`);
+    if (toIdx) c.push(`${alias}.${dateCol} <= $${toIdx}`);
+    if (supIdx) c.push(`${alias}.supplier_name ILIKE $${supIdx}`);
+    return c.join(" AND ");
+  };
+  const po = await db.query<{
+    id: string; number: string; date: string | Date; supplier_name: string; status: string; total: string;
+    req_number: string | null; req_date: string | Date | null; req_status: string | null;
+    receipt_count: string; last_receipt: string | Date | null;
+    invoice_count: string; invoice_number: string | null; invoice_date: string | Date | null;
+    payment_count: string; last_payment: string | Date | null; paid_amount: string;
+  }>(
+    `SELECT po.id, po.number, po.date, po.supplier_name, po.status, po.total,
+            r.number AS req_number, r.date AS req_date, r.status AS req_status,
+            (SELECT COUNT(*) FROM goods_receipts g
+              WHERE g.po_id = po.id AND g.company_id = po.company_id AND g.status = 'POSTED') AS receipt_count,
+            (SELECT MAX(g.date) FROM goods_receipts g
+              WHERE g.po_id = po.id AND g.company_id = po.company_id AND g.status = 'POSTED') AS last_receipt,
+            (SELECT COUNT(*) FROM purchase_invoices pi
+              WHERE pi.po_id = po.id AND pi.company_id = po.company_id AND pi.status <> 'VOID') AS invoice_count,
+            (SELECT pi.number FROM purchase_invoices pi
+              WHERE pi.po_id = po.id AND pi.company_id = po.company_id AND pi.status <> 'VOID'
+              ORDER BY pi.date, pi.number LIMIT 1) AS invoice_number,
+            (SELECT MAX(pi.date) FROM purchase_invoices pi
+              WHERE pi.po_id = po.id AND pi.company_id = po.company_id AND pi.status <> 'VOID') AS invoice_date,
+            (SELECT COUNT(*) FROM purchase_payments pp
+               JOIN purchase_invoices pi2 ON pi2.id = pp.invoice_id AND pi2.company_id = pp.company_id
+              WHERE pi2.po_id = po.id AND pi2.company_id = po.company_id
+                AND pi2.status <> 'VOID' AND pp.status = 'POSTED') AS payment_count,
+            (SELECT MAX(pp.date) FROM purchase_payments pp
+               JOIN purchase_invoices pi2 ON pi2.id = pp.invoice_id AND pi2.company_id = pp.company_id
+              WHERE pi2.po_id = po.id AND pi2.company_id = po.company_id
+                AND pi2.status <> 'VOID' AND pp.status = 'POSTED') AS last_payment,
+            (SELECT COALESCE(SUM(pp.amount), 0) FROM purchase_payments pp
+               JOIN purchase_invoices pi2 ON pi2.id = pp.invoice_id AND pi2.company_id = pp.company_id
+              WHERE pi2.po_id = po.id AND pi2.company_id = po.company_id
+                AND pi2.status <> 'VOID' AND pp.status = 'POSTED') AS paid_amount
+       FROM purchase_orders po
+       LEFT JOIN LATERAL (
+         SELECT r2.number, r2.date, r2.status FROM purchase_requisitions r2
+          WHERE r2.po_id = po.id AND r2.company_id = po.company_id
+          ORDER BY r2.date DESC, r2.number DESC LIMIT 1
+       ) r ON TRUE
+      WHERE ${condFor("po")}
+      ORDER BY po.date, po.number`,
+    params,
+  );
+  // Permintaan tanpa PO tidak punya pemasok: lewati baris ini bila filter pemasok aktif.
+  const reqParams: unknown[] = [companyId];
+  let rFromIdx = 0, rToIdx = 0;
+  if (from) { reqParams.push(from); rFromIdx = reqParams.length; }
+  if (to) { reqParams.push(to); rToIdx = reqParams.length; }
+  const reqConds = [`r.company_id = $1`, `r.po_id IS NULL`, `r.status IN ('DRAFT','CONFIRMED')`];
+  if (rFromIdx) reqConds.push(`r.date >= $${rFromIdx}`);
+  if (rToIdx) reqConds.push(`r.date <= $${rToIdx}`);
+  const reqs = supplier
+    ? { rows: [] as { id: string; number: string; date: string | Date; requestor: string; status: string; total: string }[] }
+    : await db.query<{
+        id: string; number: string; date: string | Date; requestor: string; status: string; total: string;
+      }>(
+        `SELECT r.id, r.number, r.date, r.requestor, r.status, r.total
+           FROM purchase_requisitions r
+          WHERE ${reqConds.join(" AND ")}
+          ORDER BY r.date, r.number`,
+        reqParams,
+      );
+  const rows = [
+    ...po.rows.map((x) => {
+      const rCount = Number(x.receipt_count);
+      const iCount = Number(x.invoice_count);
+      const pCount = Number(x.payment_count);
+      const stage = pCount > 0 ? "DIBAYAR" : iCount > 0 ? "DIFAKTURKAN" : rCount > 0 ? "DITERIMA" : "PESANAN";
+      const d = ymdStr(x.date);
+      return {
+        docType: "PURCHASE_ORDER",
+        id: x.id,
+        number: x.number,
+        date: d,
+        dateDisplay: formatReportDate(d, dateFormat),
+        supplier: x.supplier_name,
+        status: x.status,
+        stage,
+        total: fmt(dec(x.total)),
+        requisitionNumber: x.req_number ?? "",
+        requisitionDate: x.req_date ? ymdStr(x.req_date) : "",
+        requisitionStatus: x.req_status ?? "",
+        receiptCount: rCount,
+        lastReceiptDate: x.last_receipt ? ymdStr(x.last_receipt) : "",
+        invoiceCount: iCount,
+        invoiceNumber: x.invoice_number ?? "",
+        invoiceDate: x.invoice_date ? ymdStr(x.invoice_date) : "",
+        paymentCount: pCount,
+        lastPaymentDate: x.last_payment ? ymdStr(x.last_payment) : "",
+        paidAmount: fmt(dec(x.paid_amount)),
+      };
+    }),
+    ...reqs.rows.map((x) => {
+      const d = ymdStr(x.date);
+      return {
+        docType: "PURCHASE_REQUISITION",
+        id: x.id,
+        number: x.number,
+        date: d,
+        dateDisplay: formatReportDate(d, dateFormat),
+        supplier: "",
+        status: x.status,
+        stage: "PERMINTAAN",
+        total: fmt(dec(x.total)),
+        requisitionNumber: x.number,
+        requisitionDate: d,
+        requisitionStatus: x.status,
+        receiptCount: 0,
+        lastReceiptDate: "",
+        invoiceCount: 0,
+        invoiceNumber: "",
+        invoiceDate: "",
+        paymentCount: 0,
+        lastPaymentDate: "",
+        paidAmount: "0.0000",
+      };
+    }),
+  ].sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number));
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    supplier: supplier ?? null,
+    dateFormat,
+    rows,
+    totals: {
+      documents: rows.length,
+      requisitions: reqs.rows.length,
+      orders: po.rows.length,
+      received: rows.filter((x) => x.receiptCount > 0).length,
+      invoiced: rows.filter((x) => x.invoiceCount > 0).length,
+      paid: rows.filter((x) => x.paymentCount > 0).length,
+    },
+  };
+}

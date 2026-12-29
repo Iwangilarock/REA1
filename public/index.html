@@ -1544,6 +1544,8 @@
             <button class="ghost" data-advcsv="sales-unprocessed-by-customer">CSV Belum Proses per Pelanggan</button>
             <button class="ghost" data-advcsv="sales-unprocessed-by-item">CSV Belum Proses per Barang</button>
             <button class="ghost" data-advcsv="sales-process-history">CSV Histori Proses Penjualan</button>
+            <button class="ghost" data-adv="purchase-process-history">Histori Proses Pembelian</button>
+            <button class="ghost" data-advcsv="purchase-process-history">CSV Histori Proses Pembelian</button>
             <button class="ghost" data-adv="item-bundles">Barang Grup</button>
             <button class="ghost" data-advcsv="item-bundles">CSV Barang Grup</button>
             <button class="ghost" data-adv="aging-receivable-chart">Grafik Umur Piutang</button>
@@ -6699,6 +6701,7 @@
               if (name === "sales-checkins" && $("advParty").value.trim()) q.set("sales", $("advParty").value.trim());
               if (name.startsWith("sales-by-salesperson") && $("advParty").value.trim()) q.set("salesperson", $("advParty").value.trim());
               if ((name === "delivery-orders" || name === "delivery-orders-detail" || name === "delivery-status") && $("advParty").value.trim()) q.set("customer", $("advParty").value.trim());
+              if (name === "purchase-process-history" && $("advParty").value.trim()) q.set("supplier", $("advParty").value.trim());
               if (name === "aging-receivable-chart" || name === "aging-payable-chart") {
                 q.delete("from"); q.delete("to");
                 q.set("asOf", $("advTo").value || $("advFrom").value || new Date().toISOString().slice(0, 10));
@@ -6809,6 +6812,7 @@
           if (name === "sales-detail-by-item" && $("advItem") && $("advItem").value) q.set("itemId", $("advItem").value);
           if (name === "sales-detail-by-customer" && party) { q.delete("party"); q.set("customer", party); }
           if (name === "sales-checkins" && party) { q.delete("party"); q.set("sales", party); }
+          if (name === "purchase-process-history" && party) { q.delete("party"); q.set("supplier", party); }
           if (name.startsWith("sales-by-salesperson") && party) { q.delete("party"); q.set("salesperson", party); }
           if ((name === "delivery-orders" || name === "delivery-orders-detail" || name === "delivery-status") && party) { q.delete("party"); q.set("customer", party); }
           if (name === "sales-share" && b.dataset.groupby) q.set("groupBy", b.dataset.groupby);

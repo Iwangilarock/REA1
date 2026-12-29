@@ -751,6 +751,7 @@ GET /api/v1/reports/sales-unprocessed-documents
 GET /api/v1/reports/sales-unprocessed-by-customer
 GET /api/v1/reports/sales-unprocessed-by-item
 GET /api/v1/reports/sales-process-history
+GET /api/v1/reports/purchase-process-history
 
 GET /api/v1/items/:id/bundles
 PUT /api/v1/items/:id/bundles

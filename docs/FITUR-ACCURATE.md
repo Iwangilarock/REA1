@@ -1080,3 +1080,12 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - UI: `public/index.html` — opsi `PPNBM`, `PPh 26`, `Bea Meterai` pada select `taxKind` form Tambah Pajak.
 - Test: `test/f165-tax-kinds.test.ts` — seed default memuat 3 jenis baru (akun 2200, tarif PPh 26 20), create PPNBM/PPh26/BEA_METERAI, update nama Bea Meterai, tipe tak dikenal 400 `Invalid tax kind`, tarif 101 ditolak 400, kode duplikat 400, hapus 200.
 - Docs: `docs/source/riset-pengaturan.md` Pajak (master) → ADA (F165); tidak ada route baru.
+
+### F166 — Laporan Histori Proses Pembelian (Permintaan → Pesanan → Terima → Faktur → Bayar)
+- Endpoint: `GET /api/v1/reports/purchase-process-history?from=&to=&supplier=` — baris per Pesanan Pembelian (`docType: PURCHASE_ORDER`) dengan nomor permintaan terkait, jumlah & tanggal terakhir penerimaan, jumlah & nomor faktur, jumlah & tanggal terakhir pembayaran, nilai dibayar; plus baris Permintaan Barang tanpa PO berstatus DRAFT/CONFIRMED (`docType: PURCHASE_REQUISITION`).
+- Tahap (`stage`): `PERMINTAAN`, `PESANAN`, `DITERIMA`, `DIFAKTURKAN`, `DIBAYAR`.
+- Filter: `from`/`to` pada tanggal dokumen, `supplier` (ILIKE pada nama pemasok PO; permintaan tanpa PO disembunyikan saat filter pemasok aktif).
+- CSV: `GET /api/v1/reports/export?report=purchase-process-history&from=&to=&supplier=`.
+- UI: `public/index.html` — tombol "Histori Proses Pembelian" & "CSV Histori Proses Pembelian" di Laporan Lanjutan; field Pihak dipakai sebagai filter pemasok.
+- Test: `test/f166-purchase-process-history.test.ts` — rantai lengkap sampai DIBAYAR, tahap PESANAN/DITERIMA/DIFAKTURKAN, filter periode & pemasok, CSV.
+- Docs: `docs/source/riset-laporan.md` Pembelian → Histori Proses Pembelian ADA (F166).
