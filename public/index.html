@@ -2898,6 +2898,17 @@
             <button id="kpCsv" class="ghost">Ekspor RAB CSV</button>
           </div>
           <p id="kpRabMsg" class="msg"></p>
+          <div class="row" style="margin-bottom:8px">
+            <label>Diskon %<input id="kpDiscPct" type="number" step="0.01" value="0" /></label>
+            <label>PPN %<input id="kpTaxPct" type="number" step="0.01" value="0" /></label>
+            <label>Fee Kontraktor %<input id="kpFeePct" type="number" step="0.01" value="0" /></label>
+            <button id="kpRabSettings" class="ghost">Simpan Diskon/PPN/Fee</button>
+            <label>Status<select id="kpRabStatus">
+              <option value="DRAFT">DRAFT</option><option value="SUBMITTED">SUBMITTED</option>
+              <option value="APPROVED">APPROVED</option><option value="REJECTED">REJECTED</option>
+            </select></label>
+            <button id="kpRabStatusSet" class="ghost">Terapkan Status</button>
+          </div>
           <table><thead><tr><th>Item RAB</th><th>Satuan</th><th class="num">Volume</th><th class="num">Anggaran</th><th class="num">Aktual</th><th class="num">Selisih</th><th class="num">% Aktual</th></tr></thead><tbody id="kpRabBody"></tbody></table>
           <table><thead><tr><th>Akun</th><th class="num">Nilai</th></tr></thead><tbody id="kpPlBody"></tbody></table>
 
@@ -9467,6 +9478,21 @@
             <td class="num">${money(i.volume)}</td><td class="num">${money(i.budgetCost)}</td><td class="num">${money(i.actualCost)}</td>
             <td class="num">${money(i.variance)}</td><td class="num">${money(i.actualPct)}</td></tr>`).join("");
           setMsg("kpRabMsg", `RAB ${money(r.rabCost)} · aktual ${money(r.actualMaterialCost)} · selisih ${money(r.rabCostVariance)}`, "ok");
+        } catch (e) { setMsg("kpRabMsg", e.message, "err"); }
+      };
+      $("kpRabSettings").onclick = async () => {
+        try {
+          const id = $("kpSel").value; if (!id) throw new Error("Pilih proyek");
+          const r = await api("/contractor/projects/" + encodeURIComponent(id) + "/rab-settings", { method: "PUT", body: JSON.stringify({
+            discountPct: $("kpDiscPct").value, taxPct: $("kpTaxPct").value, contractorFeePct: $("kpFeePct").value }) });
+          setMsg("kpRabMsg", `Grand Total ${money(r.adjustments.grandTotal)} · status ${r.status}`, "ok");
+        } catch (e) { setMsg("kpRabMsg", e.message, "err"); }
+      };
+      $("kpRabStatusSet").onclick = async () => {
+        try {
+          const id = $("kpSel").value; if (!id) throw new Error("Pilih proyek");
+          const r = await api("/contractor/projects/" + encodeURIComponent(id) + "/rab-status", { method: "PATCH", body: JSON.stringify({ status: $("kpRabStatus").value }) });
+          setMsg("kpRabMsg", `Status RAB ${r.status}`, "ok");
         } catch (e) { setMsg("kpRabMsg", e.message, "err"); }
       };
       $("kpPl").onclick = async () => {

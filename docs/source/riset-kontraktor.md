@@ -54,7 +54,7 @@
 - **Proses:** susun grup → pekerjaan → bahan & biaya → biaya → review ringkasan → Simpan.
 - **Output:** dokumen RAB + ringkasan total biaya/harga jual; menjadi acuan anggaran pada laporan **Anggaran & Realisasi Proyek** dan sumber jadwal pada **Timeline**. Dari sisi pembukuan, RAB sendiri bukan transaksi (tidak ada jurnal yang dijelaskan sumber).
 - **Aturan penting:** pekerjaan bertanda "ditagihkan per-pekerjaan" adalah unit yang muncul untuk ditagihkan; fee kontraktor bisa % atau nominal; RAB menjadi prasyarat isi Timeline.
-- **Status accurate-replica:** **ADA (SEBAGIAN)** (F77) — RAB group/item CRUD (`contractor/projects/:id/rab`, `rab-groups`, `rab-items`), `GET .../rab/print`, `GET .../rab/export`, kolom `volume`, `unit_cost`, `total_cost`, `unit_price`, `total_price`, `billable`, `billing_type`, `progress_pct`, `progress_volume`. Belum: fee kontraktor, diskon, PPN/DPP 11-12, status Disetujui di RAB.
+- **Status accurate-replica:** **ADA (SEBAGIAN)** (F77) — RAB group/item CRUD (`contractor/projects/:id/rab`, `rab-groups`, `rab-items`), `GET .../rab/print`, `GET .../rab/export`, kolom `volume`, `unit_cost`, `total_cost`, `unit_price`, `total_price`, `billable`, `billing_type`, `progress_pct`, `progress_volume`. Sejak F176: diskon %, fee kontraktor %, PPN/DPP dan status persetujuan RAB (`PUT .../rab-settings`, `PATCH .../rab-status`).
 
 ## 4. Formula Pekerjaan & Biaya Proyek
 
@@ -171,7 +171,7 @@ Fungsional, sesuai yang terdokumentasi:
 
 ## Ringkasan status di accurate-replica
 
-Seluruh fitur modul Proyek Kontraktor (Beta) = **ADA (SEBAGIAN)** (disinkronkan F77, 2026-12-27) — lihat `docs/FITUR-ACCURATE.md` §11 dan `docs/AUDIT-CAKUPAN-ACCURATE.md`. 40+ route `/contractor/*`, `/projects`, `/departments` terverifikasi di route runtime; test `test/contractor.test.ts`. Sisa kecil: fee kontraktor/diskon/PPN di RAB dan endpoint termin khusus.
+Seluruh fitur modul Proyek Kontraktor (Beta) = **ADA (SEBAGIAN)** (disinkronkan F77, 2026-12-27) — lihat `docs/FITUR-ACCURATE.md` §11 dan `docs/AUDIT-CAKUPAN-ACCURATE.md`. 40+ route `/contractor/*`, `/projects`, `/departments` terverifikasi di route runtime; test `test/contractor.test.ts`. Sisa kecil: endpoint termin khusus.
 
 ## Daftar sumber yang diakses
 

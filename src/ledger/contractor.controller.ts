@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Post, Put, Query, Req, Res } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req, Res } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
@@ -32,9 +32,11 @@ import {
   rabExportTable,
   rabPrintHtml,
   rabVsActual,
+  setRabStatus,
   updateContractorProject,
   updateRabGroup,
   updateRabItem,
+  updateRabSettings,
 } from "./contractor.service.js";
 import { requireAddon } from "./addons.js";
 import { toCsv } from "./report-csv.js";
@@ -123,6 +125,28 @@ export class ContractorController {
   async getRab(@Req() req: Request, @Param("id") id: string) {
     const { db, ctx } = await ctxOf(req);
     return getRab(db, ctx.companyId, id);
+  }
+
+  @Put("contractor/projects/:id/rab-settings")
+  async updateRabSettings(
+    @Req() req: Request,
+    @Param("id") projectId: string,
+    @Body() body: { discountPct?: string | number; taxPct?: string | number; contractorFeePct?: string | number },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return updateRabSettings(db, ctx, projectId, body ?? {});
+  }
+
+  @Patch("contractor/projects/:id/rab-status")
+  async setRabStatus(
+    @Req() req: Request,
+    @Param("id") projectId: string,
+    @Body() body: { status?: string },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    requireWrite(ctx);
+    return setRabStatus(db, ctx, projectId, body ?? {});
   }
 
   @Post("contractor/projects/:id/rab-groups")

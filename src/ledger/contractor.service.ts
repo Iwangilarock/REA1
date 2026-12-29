@@ -160,11 +160,18 @@ interface ContractorProjectRow {
   warehouse_id: string | null;
   contractor_account_id: string | null;
   contractor_status: string;
+  rab_discount_pct: string;
+  rab_tax_pct: string;
+  rab_fee_pct: string;
+  rab_status: string;
+  rab_approved_at: string | Date | null;
+  rab_approved_by: string | null;
 }
 
 const PROJECT_COLUMNS = `id, company_id, name, description, parent_id, contract_no, contact_name,
        manager_name, start_date, end_date, completion_pct, customer_name, address,
-       is_active, created_at, is_contractor, warehouse_id, contractor_account_id, contractor_status`;
+       is_active, created_at, is_contractor, warehouse_id, contractor_account_id, contractor_status,
+       rab_discount_pct, rab_tax_pct, rab_fee_pct, rab_status, rab_approved_at, rab_approved_by`;
 
 async function getProjectRow(db: Queryable, companyId: string, id: string): Promise<ContractorProjectRow> {
   if (!isUuid(id)) throw new LedgerError("Project not found", 404);
@@ -567,8 +574,117 @@ async function computeRabProgress(db: Queryable, companyId: string, projectId: s
   return weightedProgress(r.rows);
 }
 
+// ------------------------------------------------------------ F176 RAB adjustments & approval
+
+const RAB_STATUSES = ["DRAFT", "SUBMITTED", "APPROVED", "REJECTED"];
+const RAB_TRANSITIONS: Record<string, string[]> = {
+  DRAFT: ["SUBMITTED"],
+  SUBMITTED: ["APPROVED", "REJECTED", "DRAFT"],
+  REJECTED: ["DRAFT", "SUBMITTED"],
+  APPROVED: ["DRAFT"],
+};
+
+function pctValue(v: unknown, label: string): bigint {
+  if (v === undefined || v === null || v === "") return 0n;
+  const n = dec(v as string | number);
+  if (n < 0n || n > 1000000n) throw new LedgerError(`Invalid ${label}`, 400);
+  return n;
+}
+
+function rabAdjustments(project: ContractorProjectRow, subtotal: bigint) {
+  const discountPct = dec(project.rab_discount_pct ?? "0");
+  const taxPct = dec(project.rab_tax_pct ?? "0");
+  const feePct = dec(project.rab_fee_pct ?? "0");
+  const discountAmount = (subtotal * discountPct) / 1000000n;
+  const netSubtotal = subtotal - discountAmount;
+  const feeAmount = (netSubtotal * feePct) / 1000000n;
+  const dpp = netSubtotal + feeAmount;
+  const taxAmount = (dpp * taxPct) / 1000000n;
+  const grandTotal = dpp + taxAmount;
+  return {
+    discountPct: fmt(discountPct),
+    taxPct: fmt(taxPct),
+    contractorFeePct: fmt(feePct),
+    discountAmount: fmt(discountAmount),
+    netSubtotal: fmt(netSubtotal),
+    contractorFeeAmount: fmt(feeAmount),
+    dpp: fmt(dpp),
+    taxAmount: fmt(taxAmount),
+    grandTotal: fmt(grandTotal),
+  };
+}
+
+async function assertRabEditable(db: Queryable, companyId: string, projectId: string): Promise<void> {
+  const project = await getContractorProject(db, companyId, projectId);
+  if (project.rab_status === "APPROVED") {
+    throw new LedgerError("RAB is approved; reset status to DRAFT to edit", 409);
+  }
+}
+
+export async function updateRabSettings(
+  db: Queryable,
+  ctx: Ctx,
+  projectId: string,
+  body: { discountPct?: string | number; taxPct?: string | number; contractorFeePct?: string | number },
+) {
+  const project = await getContractorProject(db, ctx.companyId, projectId);
+  if (project.rab_status === "APPROVED") {
+    throw new LedgerError("RAB is approved; reset status to DRAFT to edit", 409);
+  }
+  const discountPct = body?.discountPct === undefined ? dec(project.rab_discount_pct) : pctValue(body.discountPct, "discount percentage");
+  const taxPct = body?.taxPct === undefined ? dec(project.rab_tax_pct) : pctValue(body.taxPct, "tax percentage");
+  const feePct = body?.contractorFeePct === undefined ? dec(project.rab_fee_pct) : pctValue(body.contractorFeePct, "contractor fee percentage");
+  await db.query(
+    `UPDATE projects SET rab_discount_pct = $1, rab_tax_pct = $2, rab_fee_pct = $3
+      WHERE id = $4 AND company_id = $5`,
+    [fmt(discountPct), fmt(taxPct), fmt(feePct), projectId, ctx.companyId],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "UPDATE",
+    entity: "contractor_rab_settings",
+    entityId: projectId,
+    detail: { discountPct: fmt(discountPct), taxPct: fmt(taxPct), contractorFeePct: fmt(feePct) },
+  });
+  return getRab(db, ctx.companyId, projectId);
+}
+
+export async function setRabStatus(
+  db: Queryable,
+  ctx: Ctx,
+  projectId: string,
+  body: { status?: string },
+) {
+  const project = await getContractorProject(db, ctx.companyId, projectId);
+  const next = String(body?.status ?? "").toUpperCase();
+  if (!RAB_STATUSES.includes(next)) throw new LedgerError("Invalid RAB status", 400);
+  if (next === project.rab_status) throw new LedgerError(`RAB status is already ${next}`, 409);
+  if (!(RAB_TRANSITIONS[project.rab_status] ?? []).includes(next)) {
+    throw new LedgerError(`Invalid RAB status transition ${project.rab_status} -> ${next}`, 409);
+  }
+  const approved = next === "APPROVED";
+  await db.query(
+    `UPDATE projects
+        SET rab_status = $1,
+            rab_approved_at = ${approved ? "now()" : "NULL"},
+            rab_approved_by = ${approved ? "$4" : "NULL"}
+      WHERE id = $2 AND company_id = $3`,
+    approved ? [next, projectId, ctx.companyId, ctx.userId] : [next, projectId, ctx.companyId],
+  );
+  await audit(db, {
+    companyId: ctx.companyId,
+    userId: ctx.userId,
+    action: "UPDATE",
+    entity: "contractor_rab_status",
+    entityId: projectId,
+    detail: { from: project.rab_status, to: next },
+  });
+  return getRab(db, ctx.companyId, projectId);
+}
+
 export async function getRab(db: Queryable, companyId: string, projectId: string) {
-  await getContractorProject(db, companyId, projectId);
+  const project = await getContractorProject(db, companyId, projectId);
   const groups = await db.query<{
     id: string; code: string; name: string; description: string; sort_order: number;
   }>(
@@ -604,6 +720,10 @@ export async function getRab(db: Queryable, companyId: string, projectId: string
       totalPrice: fmt(totalPrice),
       progressPct: fmt(weightedProgress(items.rows)),
     },
+    adjustments: rabAdjustments(project, totalPrice),
+    status: project.rab_status,
+    approvedAt: project.rab_approved_at,
+    approvedBy: project.rab_approved_by,
   };
 }
 
@@ -636,7 +756,7 @@ export async function createRabGroup(
   projectId: string,
   body: { code?: string; name?: string; description?: string; sortOrder?: number | string },
 ) {
-  await getContractorProject(db, ctx.companyId, projectId);
+  await assertRabEditable(db, ctx.companyId, projectId);
   const name = typeof body?.name === "string" ? body.name.trim() : "";
   if (!name) throw new LedgerError("Group name required", 400);
   const id = randomUUID();
@@ -671,6 +791,7 @@ export async function updateRabGroup(
   body: { code?: string; name?: string; description?: string; sortOrder?: number | string },
 ) {
   const cur = await getRabGroupRow(db, ctx.companyId, id);
+  await assertRabEditable(db, ctx.companyId, cur.projectId);
   const name = body?.name === undefined ? cur.name : String(body.name ?? "").trim();
   if (!name) throw new LedgerError("Group name required", 400);
   await db.query(
@@ -698,7 +819,8 @@ export async function updateRabGroup(
 }
 
 export async function deleteRabGroup(db: Queryable, ctx: Ctx, id: string) {
-  await getRabGroupRow(db, ctx.companyId, id);
+  const cur = await getRabGroupRow(db, ctx.companyId, id);
+  await assertRabEditable(db, ctx.companyId, cur.projectId);
   const items = await db.query(
     `SELECT 1 FROM contractor_rab_items WHERE company_id = $1 AND group_id = $2 LIMIT 1`,
     [ctx.companyId, id],
@@ -738,7 +860,7 @@ export async function createRabItem(
     sortOrder?: number | string;
   },
 ) {
-  await getContractorProject(db, ctx.companyId, projectId);
+  await assertRabEditable(db, ctx.companyId, projectId);
   const name = typeof body?.name === "string" ? body.name.trim() : "";
   if (!name) throw new LedgerError("Item name required", 400);
   const formula = formulaText(body?.formula);
@@ -826,6 +948,7 @@ export async function updateRabItem(
   },
 ) {
   const cur = await getRabItemRow(db, ctx.companyId, id);
+  await assertRabEditable(db, ctx.companyId, cur.project_id);
   const name = body?.name === undefined ? cur.name : String(body.name ?? "").trim();
   if (!name) throw new LedgerError("Item name required", 400);
   const formula = body?.formula === undefined ? cur.formula : formulaText(body.formula);
@@ -897,6 +1020,7 @@ export async function updateRabItem(
 
 export async function deleteRabItem(db: Queryable, ctx: Ctx, id: string) {
   const cur = await getRabItemRow(db, ctx.companyId, id);
+  await assertRabEditable(db, ctx.companyId, cur.project_id);
   const surveys = await db.query(
     `SELECT 1 FROM contractor_survey_lines WHERE company_id = $1 AND rab_item_id = $2 LIMIT 1`,
     [ctx.companyId, id],
@@ -2294,8 +2418,14 @@ export async function rabPrintHtml(db: Queryable, companyId: string, projectId: 
 </table>
 <div class="totals">
   Total Biaya RAB: <b>${rupiah(rab.totals.totalCost)}</b><br />
-  Total Harga RAB: <b>${rupiah(rab.totals.totalPrice)}</b><br />
-  Progres RAB: <b>${escapeHtml(rab.totals.progressPct)}%</b>
+  Subtotal Harga RAB: <b>${rupiah(rab.totals.totalPrice)}</b><br />
+  Diskon (${escapeHtml(String(Number(rab.adjustments.discountPct)))}%): <b>${rupiah(rab.adjustments.discountAmount)}</b><br />
+  Fee Kontraktor (${escapeHtml(String(Number(rab.adjustments.contractorFeePct)))}%): <b>${rupiah(rab.adjustments.contractorFeeAmount)}</b><br />
+  DPP: <b>${rupiah(rab.adjustments.dpp)}</b><br />
+  PPN (${escapeHtml(String(Number(rab.adjustments.taxPct)))}%): <b>${rupiah(rab.adjustments.taxAmount)}</b><br />
+  Grand Total: <b>${rupiah(rab.adjustments.grandTotal)}</b><br />
+  Progres RAB: <b>${escapeHtml(rab.totals.progressPct)}%</b><br />
+  Status RAB: <b>${escapeHtml(rab.status || "DRAFT")}</b>
 </div>
 </body>
 </html>`;
@@ -2524,6 +2654,19 @@ export async function rabExportTable(db: Queryable, companyId: string, projectId
   };
   for (const g of rab.groups) pushItems(`${g.code ? g.code + " - " : ""}${g.name}`, g.items);
   pushItems("Lain-lain", rab.ungrouped);
+  const pad = ["", "", "", "", "", "", "", "", "", "", "", ""];
+  const summary: [string, string][] = [
+    ["Subtotal Harga RAB", rab.totals.totalPrice],
+    [`Diskon (${rab.adjustments.discountPct}%)`, rab.adjustments.discountAmount],
+    [`Fee Kontraktor (${rab.adjustments.contractorFeePct}%)`, rab.adjustments.contractorFeeAmount],
+    ["DPP", rab.adjustments.dpp],
+    [`PPN (${rab.adjustments.taxPct}%)`, rab.adjustments.taxAmount],
+    ["Grand Total", rab.adjustments.grandTotal],
+    ["Status RAB", rab.status || "DRAFT"],
+  ];
+  for (const [label, value] of summary) {
+    rows.push([label, ...pad.slice(1, 11), value]);
+  }
   const slug = project.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || projectId;
   return { filename: `rab-${slug}.csv`, header: headers, rows };
 }
