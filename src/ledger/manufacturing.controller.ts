@@ -29,6 +29,8 @@ import {
   listManufacturingOrders,
   listWorkOrders,
   materialFulfillment,
+  materialIssueReport,
+  materialIssueDetailReport,
   overheadAllocationReport,
   standardCostReport,
   productionScheduleReport,
@@ -363,6 +365,33 @@ export class ManufacturingController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "manufacturing");
     return wipMaterialReport(db, ctx.companyId, from, to, woId);
+  }
+
+  @Get("reports/material-issues")
+  async materialIssues(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("woId") woId?: string,
+    @Query("item") item?: string,
+    @Query("warehouse") warehouse?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
+    return materialIssueReport(db, ctx.companyId, from, to, woId, item, warehouse);
+  }
+
+  @Get("reports/material-issues-detail")
+  async materialIssuesDetail(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("item") item?: string,
+    @Query("warehouse") warehouse?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
+    return materialIssueDetailReport(db, ctx.companyId, from, to, item, warehouse);
   }
 
   @Get("reports/standard-cost")

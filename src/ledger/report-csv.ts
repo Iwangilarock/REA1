@@ -82,7 +82,7 @@ import {
   salesMonthlyChart,
   trialBalance,
 } from "./reports.service.js";
-import { overheadAllocationReport, standardCostReport, wipMaterialReport, workOrderStagesReport } from "./manufacturing.service.js";
+import { materialIssueDetailReport, materialIssueReport, overheadAllocationReport, standardCostReport, wipMaterialReport, workOrderStagesReport } from "./manufacturing.service.js";
 import {
   accountLedger,
   apLedger,
@@ -580,6 +580,22 @@ export async function buildReportCsv(
         filename: "standar-biaya-produksi.csv",
         header: ["No BOM", "Kode Barang Jadi", "Nama Barang Jadi", "Kode Bahan", "Nama Bahan", "Satuan", "Qty BOM", "Qty per Unit", "Harga Satuan", "Nilai Standar"],
         rows: r.rows.map((x) => [x.bomNumber, x.itemCode, x.itemName, x.materialCode, x.materialName, x.unit, x.qty, x.qtyPerUnit, x.unitPrice, x.amount]),
+      };
+    }
+    case "material-issues": {
+      const r = await materialIssueReport(db, companyId, q.from, q.to, q.woId, q.item, q.warehouse);
+      return {
+        filename: `daftar-pengambilan-bahan${suffix([from, to, q.warehouse, q.item])}.csv`,
+        header: ["Nomor", "Tanggal", "No Perintah Kerja", "Kode Barang Jadi", "Nama Barang Jadi", "Gudang", "Baris", "Qty", "Nilai", "Memo"],
+        rows: r.rows.map((x) => [x.number, x.date, x.woNumber, x.fgCode, x.fgName, x.warehouse, x.lines, x.qty, x.amount, x.memo]),
+      };
+    }
+    case "material-issues-detail": {
+      const r = await materialIssueDetailReport(db, companyId, q.from, q.to, q.item, q.warehouse);
+      return {
+        filename: `rincian-pengambilan-bahan${suffix([from, to, q.warehouse, q.item])}.csv`,
+        header: ["Bulan", "Kode Bahan", "Nama Bahan", "Jumlah Pengambilan", "Qty", "Nilai"],
+        rows: r.rows.map((x) => [x.month, x.itemCode, x.itemName, x.issues, x.qty, x.amount]),
       };
     }
     case "wip-materials": {

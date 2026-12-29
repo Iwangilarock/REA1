@@ -2023,3 +2023,155 @@ export async function workOrderStagesReport(
     },
   };
 }
+
+
+// ---------------------------------- F172: Laporan pengambilan bahan baku per bulan
+
+const ISSUE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function materialIssueReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  woIdRaw?: string,
+  itemRaw?: string,
+  warehouseRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  if (from && to && from > to) throw new LedgerError("from must be <= to", 400);
+  const woId = woIdRaw && woIdRaw.trim() !== "" ? woIdRaw.trim() : undefined;
+  const item = itemRaw && itemRaw.trim() !== "" ? itemRaw.trim() : undefined;
+  const warehouse = warehouseRaw && warehouseRaw.trim() !== "" ? warehouseRaw.trim() : undefined;
+  const params: unknown[] = [companyId];
+  const cond = ["mi.company_id = $1", "mi.status = 'POSTED'"];
+  if (from) { params.push(from); cond.push(`mi.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`mi.date <= $${params.length}`); }
+  if (woId) { params.push(woId); cond.push(`wo.id::text = $${params.length}`); }
+  if (warehouse) { params.push(`%${warehouse}%`); cond.push(`w.name ILIKE $${params.length}`); }
+  if (item) {
+    if (ISSUE_UUID_RE.test(item)) { params.push(item); cond.push(`fg.id = $${params.length}::uuid`); }
+    else { params.push(`%${item}%`); const k = params.length; cond.push(`(fg.code ILIKE $${k} OR fg.name ILIKE $${k})`); }
+  }
+  const q = await db.query<{
+    id: string; number: string; date: string; wo_number: string;
+    fg_code: string; fg_name: string; warehouse_name: string;
+    lines: string; qty: string; total_cost: string; memo: string;
+  }>(
+    `SELECT mi.id, mi.number, mi.date::text AS date, wo.number AS wo_number,
+            fg.code AS fg_code, fg.name AS fg_name, w.name AS warehouse_name,
+            COALESCE((SELECT COUNT(*) FROM material_issue_lines ml
+                       WHERE ml.issue_id = mi.id AND ml.company_id = mi.company_id), 0) AS lines,
+            COALESCE((SELECT SUM(ml.qty) FROM material_issue_lines ml
+                       WHERE ml.issue_id = mi.id AND ml.company_id = mi.company_id), 0) AS qty,
+            mi.total_cost, mi.memo
+       FROM material_issues mi
+       JOIN work_orders wo ON wo.id = mi.wo_id AND wo.company_id = mi.company_id
+       JOIN items fg ON fg.id = wo.item_id AND fg.company_id = wo.company_id
+       JOIN warehouses w ON w.id = mi.warehouse_id AND w.company_id = mi.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY mi.date, mi.number`,
+    params,
+  );
+  let tQty = 0n, tAmount = 0n, tLines = 0;
+  const rows = q.rows.map((x) => {
+    const qty = dec(x.qty);
+    const amount = dec(x.total_cost);
+    tQty += qty; tAmount += amount; tLines += Number(x.lines);
+    return {
+      id: x.id,
+      number: x.number,
+      date: x.date,
+      woNumber: x.wo_number,
+      fgCode: x.fg_code,
+      fgName: x.fg_name,
+      warehouse: x.warehouse_name,
+      lines: Number(x.lines),
+      qty: fmt(qty),
+      amount: fmt(amount),
+      memo: x.memo,
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    woId: woId ?? null,
+    item: item ?? null,
+    warehouse: warehouse ?? null,
+    rows,
+    totals: {
+      documents: rows.length,
+      lines: tLines,
+      qty: fmt(tQty),
+      amount: fmt(tAmount),
+    },
+  };
+}
+
+export async function materialIssueDetailReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  itemRaw?: string,
+  warehouseRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  if (from && to && from > to) throw new LedgerError("from must be <= to", 400);
+  const item = itemRaw && itemRaw.trim() !== "" ? itemRaw.trim() : undefined;
+  const warehouse = warehouseRaw && warehouseRaw.trim() !== "" ? warehouseRaw.trim() : undefined;
+  const params: unknown[] = [companyId];
+  const cond = ["ml.company_id = $1", "mi.status = 'POSTED'"];
+  if (from) { params.push(from); cond.push(`mi.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`mi.date <= $${params.length}`); }
+  if (warehouse) { params.push(`%${warehouse}%`); cond.push(`w.name ILIKE $${params.length}`); }
+  if (item) {
+    if (ISSUE_UUID_RE.test(item)) { params.push(item); cond.push(`m.id = $${params.length}::uuid`); }
+    else { params.push(`%${item}%`); const k = params.length; cond.push(`(m.code ILIKE $${k} OR m.name ILIKE $${k})`); }
+  }
+  const q = await db.query<{
+    month: string; item_code: string; item_name: string;
+    issues: string; qty: string; amount: string;
+  }>(
+    `SELECT to_char(mi.date, 'YYYY-MM') AS month, m.code AS item_code, m.name AS item_name,
+            COUNT(DISTINCT mi.id) AS issues, SUM(ml.qty) AS qty, SUM(ml.amount) AS amount
+       FROM material_issue_lines ml
+       JOIN material_issues mi ON mi.id = ml.issue_id AND mi.company_id = ml.company_id
+       JOIN items m ON m.id = ml.item_id AND m.company_id = ml.company_id
+       JOIN warehouses w ON w.id = mi.warehouse_id AND w.company_id = mi.company_id
+      WHERE ${cond.join(" AND ")}
+      GROUP BY 1, m.code, m.name
+      ORDER BY 1, m.code`,
+    params,
+  );
+  let tQty = 0n, tAmount = 0n;
+  const months = new Set<string>();
+  const rows = q.rows.map((x) => {
+    const qty = dec(x.qty);
+    const amount = dec(x.amount);
+    tQty += qty; tAmount += amount; months.add(x.month);
+    return {
+      month: x.month,
+      itemCode: x.item_code,
+      itemName: x.item_name,
+      issues: Number(x.issues),
+      qty: fmt(qty),
+      amount: fmt(amount),
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    item: item ?? null,
+    warehouse: warehouse ?? null,
+    rows,
+    totals: {
+      months: months.size,
+      rows: rows.length,
+      qty: fmt(tQty),
+      amount: fmt(tAmount),
+    },
+  };
+}
