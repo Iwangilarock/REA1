@@ -11,6 +11,7 @@ import {
   createSerial,
   createTax,
   createTaxInvoice,
+  importInputTaxInvoices,
   deleteTax,
   listSerials,
   listTaxInvoices,
@@ -228,12 +229,22 @@ export class TaxController {
       date: string; direction: string; partnerName: string; dpp?: string | number; ppn?: string | number;
       ppnbm?: string | number; description?: string; salesInvoiceId?: string; prefix?: string;
       partnerNpwp?: string; transactionCode?: string; format?: string;
+      purchaseInvoiceId?: string; taxInvoiceNo?: string;
     },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
     requireWrite(ctx);
     return createTaxInvoice(db, ctx, body);
+  }
+
+  // F207: impor massal faktur pajak masukan (CSV/JSON) + tautan opsional ke faktur pembelian.
+  @Post("tax-invoices/import")
+  async importInvoices(@Req() req: Request, @Body() body: { csv?: string; rows?: Record<string, unknown>[] }) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    return importInputTaxInvoices(db, ctx, body ?? {});
   }
 
   @Get("tax-invoices")

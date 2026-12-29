@@ -358,15 +358,21 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   diserahkan, jasa selesai, atau saat pembayaran diterima — mana yang lebih dulu); faktur pajak gabungan
   hanya untuk pembeli yang sama dalam satu masa; faktur pajak masukan yang terlambat bisa dikreditkan paling
   lambat 3 bulan setelah masa pajak (ketentuan UU HPP); faktur pajak batal/void tidak dihitung di SPT.
-- **Status di accurate-replica**: **SEBAGIAN**. Tabel `tax_invoices` (`direction OUT/IN`, `partner_name`,
+- **Status di accurate-replica**: **ADA (F207)**. Tabel `tax_invoices` (`direction OUT/IN`, `partner_name`,
   `dpp`, `ppn`, `tax_invoice_no` unik per perusahaan, `sales_invoice_id` opsional yang mengambil DPP/PPN dari
-  faktur penjualan), `POST /tax-invoices` (wajib tersedia seri NSFP, nomor internal `FP-…`, tanpa jurnal),
+  faktur penjualan, `purchase_invoice_id` opsional yang mengambil DPP/PPN + nama pemasok dari faktur
+  pembelian), `POST /tax-invoices` (seri NSFP untuk faktur keluaran; faktur masukan dapat memakai `taxInvoiceNo`
+  dari lawan tanpa membakar blok serial sendiri, nomor internal `FP-…`, tanpa jurnal),
   `GET /tax-invoices?direction=&month=`, `POST /tax-invoices/:id/void` (status VOID, ditolak bila sudah VOID);
   UI tabel Faktur Pajak + tombol void. Faktur pajak pengganti (F186): `POST /tax-invoices/:id/replace`
   menerbitkan versi baru dengan NSFP sama, `replaces_id`/`replacement_seq`, faktur lama menjadi `REPLACED`
-  (tidak bisa di-void/diganti ulang), `FG_PENGGANTI=1` di CSV e-Faktur dan `<Pengganti>` di XML. Belum ada
-  alur khusus faktur pajak masukan (impor dari lawan, kode transaksi), belum ada tautan otomatis ke faktur
-  pembelian.
+  (tidak bisa di-void/diganti ulang), `FG_PENGGANTI=1` di CSV e-Faktur dan `<Pengganti>` di XML. Faktur pajak masukan (F207): `purchaseInvoiceId` pada `POST /tax-invoices` (arah `IN`) menautkan ke faktur
+  pembelian — DPP/PPN dan nama lawan terisi otomatis bila kosong, `taxInvoiceNo` lawan wajib, satu faktur
+  pembelian hanya boleh tertaut satu faktur pajak POSTED (duplikat → 409, PI VOID → 400, PI tidak ada → 404);
+  `POST /tax-invoices/import` menerima `csv` (header `tax_invoice_no,date,partner_name,partner_npwp,dpp,ppn,
+  transaction_code,creditable,description,purchase_invoice_id`) atau `rows` JSON, memproses per baris dan
+  mengembalikan `{created, failed, errors:[{row,taxInvoiceNo,error}], data}`; `GET /tax-invoices` memuat
+  `purchase_invoice_id`.
 
 ### 2.14 SmartLink Tax — e-Faktur CTAS
 

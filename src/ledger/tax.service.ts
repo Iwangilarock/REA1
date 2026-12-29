@@ -477,6 +477,8 @@ export async function createTaxInvoice(
     transactionCode?: string;
     creditable?: boolean;
     format?: string;
+    purchaseInvoiceId?: string;
+    taxInvoiceNo?: string;
   },
 ) {
   await assertModuleEnabled(db, ctx.companyId, "tax");
@@ -505,6 +507,32 @@ export async function createTaxInvoice(
     ? 0n
     : dec(body.ppnbm);
   let salesInvoiceId: string | null = null;
+  let purchaseInvoiceId: string | null = null;
+
+  // F207: faktur pajak masukan dapat ditautkan ke faktur pembelian (DPP/PPN otomatis dari PI).
+  if (body.purchaseInvoiceId) {
+    if (body.direction !== "IN") throw new LedgerError("purchaseInvoiceId only allowed for IN direction", 400);
+    const pi = await db.query<{ id: string; date: string; supplier_name: string; tax_amount: string; total: string; status: string }>(
+      `SELECT id, date, supplier_name, tax_amount, total, status FROM purchase_invoices WHERE id = $1 AND company_id = $2`,
+      [body.purchaseInvoiceId, ctx.companyId],
+    );
+    const prow = pi.rows[0];
+    if (!prow) throw new LedgerError("Purchase invoice not found", 404);
+    if (prow.status === "VOID") throw new LedgerError("Purchase invoice is void", 400);
+    const dup = await db.query(
+      `SELECT 1 FROM tax_invoices WHERE company_id = $1 AND purchase_invoice_id = $2 AND status = 'POSTED' LIMIT 1`,
+      [ctx.companyId, prow.id],
+    );
+    if (dup.rows[0]) throw new LedgerError("Purchase invoice already linked to a tax invoice", 409);
+    if (!body.taxInvoiceNo || String(body.taxInvoiceNo).trim() === "") {
+      throw new LedgerError("taxInvoiceNo required for purchase invoice link", 400);
+    }
+    purchaseInvoiceId = prow.id;
+    const autoDpp = body.dpp === undefined || body.dpp === null || body.dpp === "";
+    const autoPpn = body.ppn === undefined || body.ppn === null || body.ppn === "";
+    if (autoDpp) dpp = dec(prow.total);
+    if (autoPpn) ppn = dec(prow.tax_amount);
+  }
 
   if (body.salesInvoiceId) {
     const inv = await db.query<{ id: string; total: string; tax_amount: string }>(
@@ -538,28 +566,39 @@ export async function createTaxInvoice(
   if (dpp < 0n || ppn < 0n || ppnbm < 0n) throw new LedgerError("DPP, PPN and PPNBM must be non-negative", 400);
   if (dpp === 0n && ppn === 0n) throw new LedgerError("DPP and PPN cannot both be zero", 400);
 
-  const serial = await db.query<{ id: string; next_no: number; end_no: number; format: string; kind: string }>(
-    `SELECT id, next_no, end_no, format, kind FROM tax_invoice_serials
-      WHERE company_id = $1 AND prefix = $2 AND year = $3 AND next_no <= end_no
-        AND ($4::text IS NULL OR format = $4)
-      ORDER BY (format = 'CORETAX') DESC, (kind = 'MAIN') DESC, next_no, created_at LIMIT 1`,
-    [ctx.companyId, prefix, year, body.format ? String(body.format) : null],
-  );
-  const ser = serial.rows[0];
-  if (!ser) throw new LedgerError("No tax invoice serial available", 400);
+  let taxInvoiceNo: string;
+  if (body.taxInvoiceNo !== undefined && body.taxInvoiceNo !== null && String(body.taxInvoiceNo).trim() !== "") {
+    // F207: NSFP dari lawan (faktur pajak masukan) — tidak memakai blok nomor serial sendiri.
+    taxInvoiceNo = String(body.taxInvoiceNo).trim();
+    const dupe = await db.query(
+      `SELECT 1 FROM tax_invoices WHERE company_id = $1 AND tax_invoice_no = $2 LIMIT 1`,
+      [ctx.companyId, taxInvoiceNo],
+    );
+    if (dupe.rows[0]) throw new LedgerError("Duplicate tax invoice number", 409);
+  } else {
+    const serial = await db.query<{ id: string; next_no: number; end_no: number; format: string; kind: string }>(
+      `SELECT id, next_no, end_no, format, kind FROM tax_invoice_serials
+        WHERE company_id = $1 AND prefix = $2 AND year = $3 AND next_no <= end_no
+          AND ($4::text IS NULL OR format = $4)
+        ORDER BY (format = 'CORETAX') DESC, (kind = 'MAIN') DESC, next_no, created_at LIMIT 1`,
+      [ctx.companyId, prefix, year, body.format ? String(body.format) : null],
+    );
+    const ser = serial.rows[0];
+    if (!ser) throw new LedgerError("No tax invoice serial available", 400);
 
-  const taxInvoiceNo = formatNsnpNumber(ser.format, prefix, year, ser.next_no, transactionCode, "00");
-  await db.query(`UPDATE tax_invoice_serials SET next_no = next_no + 1 WHERE id = $1`, [ser.id]);
+    taxInvoiceNo = formatNsnpNumber(ser.format, prefix, year, ser.next_no, transactionCode, "00");
+    await db.query(`UPDATE tax_invoice_serials SET next_no = next_no + 1 WHERE id = $1`, [ser.id]);
+  }
 
   const number = await nextNumber(db, ctx.companyId, "FP", "tax_invoices", undefined, ctx.userId);
   const id = randomUUID();
   await db.query(
     `INSERT INTO tax_invoices
-       (id, company_id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, ppnbm, description, sales_invoice_id, partner_npwp, transaction_code, creditable)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-    [id, ctx.companyId, number, date, taxInvoiceNo, body.direction, body.partnerName, fmt(dpp), fmt(ppn), fmt(ppnbm), body.description ?? "", salesInvoiceId, partnerNpwp, transactionCode, creditable],
+       (id, company_id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, ppnbm, description, sales_invoice_id, partner_npwp, transaction_code, creditable, purchase_invoice_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+    [id, ctx.companyId, number, date, taxInvoiceNo, body.direction, body.partnerName, fmt(dpp), fmt(ppn), fmt(ppnbm), body.description ?? "", salesInvoiceId, partnerNpwp, transactionCode, creditable, purchaseInvoiceId],
   );
-  await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "POST", entity: "tax_invoice", entityId: id, detail: { number, taxInvoiceNo } });
+  await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "POST", entity: "tax_invoice", entityId: id, detail: { number, taxInvoiceNo, purchaseInvoiceId } });
   return {
     id,
     number,
@@ -572,6 +611,7 @@ export async function createTaxInvoice(
     ppnbm: fmt(ppnbm),
     description: body.description ?? "",
     sales_invoice_id: salesInvoiceId,
+    purchase_invoice_id: purchaseInvoiceId,
     partner_npwp: partnerNpwp,
     transaction_code: transactionCode,
     creditable,
@@ -604,9 +644,10 @@ export async function replaceTaxInvoice(
     id: string; number: string; date: string; tax_invoice_no: string; direction: string; partner_name: string;
     dpp: string; ppn: string; ppnbm: string; description: string; sales_invoice_id: string | null;
     partner_npwp: string; transaction_code: string; creditable: boolean; status: string; replacement_seq: number;
+    purchase_invoice_id: string | null;
   }>(
     `SELECT id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, ppnbm, description,
-            sales_invoice_id, partner_npwp, transaction_code, creditable, status, replacement_seq
+            sales_invoice_id, partner_npwp, transaction_code, creditable, status, replacement_seq, purchase_invoice_id
        FROM tax_invoices WHERE id = $1 AND company_id = $2`,
     [id, ctx.companyId],
   );
@@ -644,10 +685,10 @@ export async function replaceTaxInvoice(
   await db.query(
     `INSERT INTO tax_invoices
        (id, company_id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, ppnbm, description,
-        sales_invoice_id, partner_npwp, transaction_code, creditable, replaces_id, replacement_seq)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+        sales_invoice_id, partner_npwp, transaction_code, creditable, replaces_id, replacement_seq, purchase_invoice_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
     [newId, ctx.companyId, number, date, orig.tax_invoice_no, orig.direction, partnerName, fmt(dpp), fmt(ppn), fmt(ppnbm),
-      description, orig.sales_invoice_id, partnerNpwp, transactionCode, creditable, orig.id, seq],
+      description, orig.sales_invoice_id, partnerNpwp, transactionCode, creditable, orig.id, seq, orig.purchase_invoice_id],
   );
   await audit(db, {
     companyId: ctx.companyId, userId: ctx.userId, action: "POST", entity: "tax_invoice", entityId: newId,
@@ -686,10 +727,11 @@ export async function listTaxInvoices(db: Queryable, companyId: string, directio
     partner_npwp: string; transaction_code: string; creditable: boolean; status: string; created_at: string;
     emailed_at: string | null; emailed_to: string | null;
     replaces_id: string | null; replacement_seq: number; replaces_number: string | null;
+    purchase_invoice_id: string | null;
   }>(
     `SELECT t.id, t.number, t.date, t.tax_invoice_no, t.direction, t.partner_name, t.dpp, t.ppn, t.ppnbm, t.description,
             t.sales_invoice_id, t.partner_npwp, t.transaction_code, t.creditable, t.status, t.created_at, t.emailed_at, t.emailed_to,
-            t.replaces_id, t.replacement_seq, o.number AS replaces_number
+            t.replaces_id, t.replacement_seq, o.number AS replaces_number, t.purchase_invoice_id
        FROM tax_invoices t
        LEFT JOIN tax_invoices o ON o.id = t.replaces_id AND o.company_id = t.company_id
       WHERE ${where.join(" AND ")}
@@ -705,6 +747,93 @@ export async function listTaxInvoices(db: Queryable, companyId: string, directio
       ppnbm: fmt(dec(row.ppnbm)),
     })),
   };
+}
+
+// F207: impor massal faktur pajak masukan (CSV/JSON) memakai NSFP lawan tanpa blok serial sendiri.
+function parseCsvLine(line: string): string[] {
+  const out: string[] = [];
+  let cur = "", inQ = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (inQ) {
+      if (c === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+      else if (c === '"') inQ = false;
+      else cur += c;
+    } else if (c === '"') inQ = true;
+    else if (c === ",") { out.push(cur.trim()); cur = ""; }
+    else cur += c;
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+const IMPORT_COLUMNS: Record<string, string> = {
+  taxinvoiceno: "taxInvoiceNo", nsfp: "taxInvoiceNo", fakturpajak: "taxInvoiceNo",
+  date: "date", tanggal: "date",
+  partnername: "partnerName", namalawan: "partnerName", supplier: "partnerName",
+  partnernpwp: "partnerNpwp", npwp: "partnerNpwp",
+  dpp: "dpp", ppn: "ppn",
+  transactioncode: "transactionCode", kodetransaksi: "transactionCode",
+  creditable: "creditable", dapatdikreditkan: "creditable",
+  description: "description", keterangan: "description",
+  purchaseinvoiceid: "purchaseInvoiceId", fakturpembelian: "purchaseInvoiceId",
+};
+
+function parseImportRows(body: { csv?: string; rows?: Record<string, unknown>[] }): Record<string, unknown>[] {
+  if (Array.isArray(body.rows) && body.rows.length) return body.rows;
+  const text = typeof body.csv === "string" ? body.csv.replace(/^\uFEFF/, "").trim() : "";
+  if (!text) throw new LedgerError("rows or csv required", 400);
+  const lines = text.split(/\r?\n/).filter((l) => l.trim() !== "");
+  if (lines.length < 2) throw new LedgerError("csv must contain header and at least one row", 400);
+  const header = parseCsvLine(lines[0]).map((h) => IMPORT_COLUMNS[h.toLowerCase().replace(/[\s_-]/g, "")] ?? "");
+  if (!header.includes("taxInvoiceNo")) throw new LedgerError("csv header must include tax_invoice_no", 400);
+  return lines.slice(1).map((line) => {
+    const cells = parseCsvLine(line);
+    const obj: Record<string, unknown> = {};
+    header.forEach((key, idx) => { if (key) obj[key] = cells[idx] ?? ""; });
+    const cred = obj.creditable;
+    if (typeof cred === "string" && cred !== "") {
+      obj.creditable = ["1", "true", "ya", "y", "yes"].includes(cred.toLowerCase());
+    } else if (cred === "") delete obj.creditable;
+    for (const k of ["description", "purchaseInvoiceId", "partnerNpwp", "transactionCode"]) {
+      if (obj[k] === "") delete obj[k];
+    }
+    return obj;
+  });
+}
+
+export async function importInputTaxInvoices(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  body: { csv?: string; rows?: Record<string, unknown>[] } = {},
+) {
+  const rows = parseImportRows(body ?? {});
+  const data: Array<Record<string, unknown>> = [];
+  const errors: Array<{ row: number; taxInvoiceNo: string; error: string }> = [];
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    const taxInvoiceNo = String(r.taxInvoiceNo ?? r.tax_invoice_no ?? "").trim();
+    try {
+      if (!taxInvoiceNo) throw new LedgerError("taxInvoiceNo required", 400);
+      const created = await createTaxInvoice(db, ctx, {
+        direction: "IN",
+        taxInvoiceNo,
+        date: String(r.date ?? ""),
+        partnerName: String(r.partnerName ?? r.partner_name ?? ""),
+        partnerNpwp: r.partnerNpwp === undefined ? undefined : String(r.partnerNpwp),
+        dpp: r.dpp as string | number | undefined,
+        ppn: r.ppn as string | number | undefined,
+        transactionCode: r.transactionCode === undefined ? undefined : String(r.transactionCode),
+        creditable: typeof r.creditable === "boolean" ? r.creditable : undefined,
+        description: r.description === undefined ? undefined : String(r.description),
+        purchaseInvoiceId: r.purchaseInvoiceId ? String(r.purchaseInvoiceId) : undefined,
+      });
+      data.push(created);
+    } catch (e) {
+      errors.push({ row: i + 1, taxInvoiceNo, error: e instanceof LedgerError ? e.message : "Import row failed" });
+    }
+  }
+  return { created: data.length, failed: errors.length, errors, data };
 }
 
 // e-Faktur CSV: one row per tax invoice, compatible with the DJP e-Faktur desktop import.
