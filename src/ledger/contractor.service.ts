@@ -2301,6 +2301,191 @@ export async function rabPrintHtml(db: Queryable, companyId: string, projectId: 
 </html>`;
 }
 
+// ------------------------------------------------------------ project materials reports
+
+function materialPeriod(fromRaw?: string, toRaw?: string) {
+  const from = fromRaw && fromRaw !== "" ? fromRaw : null;
+  const to = toRaw && toRaw !== "" ? toRaw : null;
+  if (from && !isValidDateStr(from)) throw new LedgerError("Invalid date", 400);
+  if (to && !isValidDateStr(to)) throw new LedgerError("Invalid date", 400);
+  if (from && to && from > to) throw new LedgerError("from must be before or equal to to", 400);
+  return { from, to };
+}
+
+export async function projectMaterialsReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  projectIdRaw?: string,
+  itemRaw?: string,
+) {
+  const { from, to } = materialPeriod(fromRaw, toRaw);
+  const params: unknown[] = [companyId];
+  const cond = ["m.company_id = $1"];
+  if (from) {
+    params.push(from);
+    cond.push(`m.date >= $${params.length}`);
+  }
+  if (to) {
+    params.push(to);
+    cond.push(`m.date <= $${params.length}`);
+  }
+  if (projectIdRaw && projectIdRaw !== "") {
+    if (!isUuid(projectIdRaw)) throw new LedgerError("Project not found", 404);
+    params.push(projectIdRaw);
+    cond.push(`m.project_id = $${params.length}`);
+  }
+  if (itemRaw && itemRaw.trim() !== "") {
+    params.push(`%${itemRaw.trim()}%`);
+    cond.push(`(i.code ILIKE $${params.length} OR i.name ILIKE $${params.length})`);
+  }
+  const r = await db.query<{
+    id: string;
+    project_id: string;
+    project_name: string;
+    number: string;
+    date: string | Date;
+    type: string;
+    warehouse_name: string | null;
+    memo: string;
+    line_count: string;
+    qty: string;
+    amount: string;
+  }>(
+    `SELECT m.id, m.project_id, p.name AS project_name, m.number, m.date, m.type,
+            w.name AS warehouse_name, m.memo,
+            COUNT(DISTINCT l.id)::text AS line_count,
+            COALESCE(SUM(l.qty),0) AS qty,
+            COALESCE(SUM(l.total_cost),0) AS amount
+       FROM contractor_materials m
+       JOIN projects p ON p.id = m.project_id AND p.company_id = m.company_id
+       LEFT JOIN warehouses w ON w.id = m.warehouse_id AND w.company_id = m.company_id
+       LEFT JOIN contractor_material_lines l ON l.material_id = m.id AND l.company_id = m.company_id
+       LEFT JOIN items i ON i.id = l.item_id AND i.company_id = m.company_id
+      WHERE ${cond.join(" AND ")}
+      GROUP BY m.id, p.name, w.name
+      ORDER BY m.date, m.number`,
+    params,
+  );
+  let qtyTotal = 0n;
+  let amountTotal = 0n;
+  const rows = r.rows.map((x) => {
+    const qty = dec(x.qty);
+    const amount = dec(x.amount);
+    qtyTotal += qty;
+    amountTotal += amount;
+    return {
+      id: x.id,
+      projectId: x.project_id,
+      projectName: x.project_name,
+      number: x.number,
+      date: dateOnly(x.date),
+      type: x.type,
+      warehouse: x.warehouse_name ?? "",
+      memo: x.memo,
+      lineCount: Number(x.line_count),
+      qty: fmt(qty),
+      amount: fmt(amount),
+    };
+  });
+  return {
+    rows,
+    totals: {
+      documentCount: rows.length,
+      lineCount: rows.reduce((a, x) => a + x.lineCount, 0),
+      qty: fmt(qtyTotal),
+      amount: fmt(amountTotal),
+    },
+  };
+}
+
+export async function projectMaterialsDetailReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  projectIdRaw?: string,
+  itemRaw?: string,
+) {
+  const { from, to } = materialPeriod(fromRaw, toRaw);
+  const params: unknown[] = [companyId];
+  const cond = ["m.company_id = $1"];
+  if (from) {
+    params.push(from);
+    cond.push(`m.date >= $${params.length}`);
+  }
+  if (to) {
+    params.push(to);
+    cond.push(`m.date <= $${params.length}`);
+  }
+  if (projectIdRaw && projectIdRaw !== "") {
+    if (!isUuid(projectIdRaw)) throw new LedgerError("Project not found", 404);
+    params.push(projectIdRaw);
+    cond.push(`m.project_id = $${params.length}`);
+  }
+  if (itemRaw && itemRaw.trim() !== "") {
+    params.push(`%${itemRaw.trim()}%`);
+    cond.push(`(i.code ILIKE $${params.length} OR i.name ILIKE $${params.length})`);
+  }
+  const r = await db.query<{
+    project_id: string;
+    project_name: string;
+    item_id: string;
+    code: string;
+    name: string;
+    unit: string;
+    usage_qty: string;
+    return_qty: string;
+    usage_cost: string;
+    return_cost: string;
+  }>(
+    `SELECT m.project_id, p.name AS project_name, l.item_id, i.code, i.name, i.unit,
+            COALESCE(SUM(CASE WHEN m.type = 'USAGE' THEN l.qty ELSE 0 END),0) AS usage_qty,
+            COALESCE(SUM(CASE WHEN m.type = 'RETURN' THEN l.qty ELSE 0 END),0) AS return_qty,
+            COALESCE(SUM(CASE WHEN m.type = 'USAGE' THEN l.total_cost ELSE 0 END),0) AS usage_cost,
+            COALESCE(SUM(CASE WHEN m.type = 'RETURN' THEN l.total_cost ELSE 0 END),0) AS return_cost
+       FROM contractor_material_lines l
+       JOIN contractor_materials m ON m.id = l.material_id AND m.company_id = l.company_id
+       JOIN projects p ON p.id = m.project_id AND p.company_id = m.company_id
+       JOIN items i ON i.id = l.item_id AND i.company_id = m.company_id
+      WHERE ${cond.join(" AND ")}
+      GROUP BY m.project_id, p.name, l.item_id, i.code, i.name, i.unit
+      ORDER BY p.name, i.code`,
+    params,
+  );
+  let usedQtyTotal = 0n;
+  let usedCostTotal = 0n;
+  const rows = r.rows.map((x) => {
+    const usedQty = dec(x.usage_qty) - dec(x.return_qty);
+    const usedCost = dec(x.usage_cost) - dec(x.return_cost);
+    usedQtyTotal += usedQty;
+    usedCostTotal += usedCost;
+    return {
+      projectId: x.project_id,
+      projectName: x.project_name,
+      itemId: x.item_id,
+      itemCode: x.code,
+      itemName: x.name,
+      unit: x.unit,
+      usageQty: fmt(dec(x.usage_qty)),
+      returnQty: fmt(dec(x.return_qty)),
+      usedQty: fmt(usedQty),
+      usageCost: fmt(dec(x.usage_cost)),
+      returnCost: fmt(dec(x.return_cost)),
+      usedCost: fmt(usedCost),
+    };
+  });
+  return {
+    rows,
+    totals: {
+      rowCount: rows.length,
+      usedQty: fmt(usedQtyTotal),
+      usedCost: fmt(usedCostTotal),
+    },
+  };
+}
+
 export async function rabExportTable(db: Queryable, companyId: string, projectId: string) {
   const project = await getContractorProject(db, companyId, projectId);
   const rab = await getRab(db, companyId, projectId);

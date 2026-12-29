@@ -95,7 +95,13 @@ import {
   returnsByItem,
 } from "./finance-reports.service.js";
 import { bankLoanReport } from "./bank-loan.service.js";
-import { projectProgressReport, projectSurveysReport, projectSurveyDetailReport } from "./contractor.service.js";
+import {
+  projectProgressReport,
+  projectSurveysReport,
+  projectSurveyDetailReport,
+  projectMaterialsReport,
+  projectMaterialsDetailReport,
+} from "./contractor.service.js";
 import { orderWorkReport, orderWorkMaterialsReport, orderWorkCompletionReport } from "./inventory-extras.service.js";
 
 type Cell = string | number | null | undefined;
@@ -1000,6 +1006,22 @@ export async function buildReportCsv(
         filename: `project-survey-${r.number}.csv`,
         header: ["Item", "Satuan", "Volume RAB", "Nilai RAB", "Progres (%)", "Volume Progres", "Nilai Progres", "Catatan"],
         rows: r.rows.map((x) => [x.itemName, x.unit, x.rabVolume, x.rabPrice, x.progressPct, x.progressVolume, x.progressValue, x.note]),
+      };
+    }
+    case "project-materials": {
+      const r = await projectMaterialsReport(db, companyId, q.from, q.to, q.projectId, q.item);
+      return {
+        filename: `daftar-bahan-proyek${suffix([from, to])}.csv`,
+        header: ["Proyek", "Nomor", "Tanggal", "Jenis", "Gudang", "Memo", "Baris", "Qty", "Biaya"],
+        rows: r.rows.map((x) => [x.projectName, x.number, x.date, x.type, x.warehouse, x.memo, x.lineCount, x.qty, x.amount]),
+      };
+    }
+    case "project-materials-detail": {
+      const r = await projectMaterialsDetailReport(db, companyId, q.from, q.to, q.projectId, q.item);
+      return {
+        filename: `rincian-bahan-proyek${suffix([from, to])}.csv`,
+        header: ["Proyek", "Kode Barang", "Nama Barang", "Satuan", "Qty Pakai", "Qty Kembali", "Qty Terpakai", "Biaya Pakai", "Biaya Kembali", "Biaya Terpakai"],
+        rows: r.rows.map((x) => [x.projectName, x.itemCode, x.itemName, x.unit, x.usageQty, x.returnQty, x.usedQty, x.usageCost, x.returnCost, x.usedCost]),
       };
     }
     case "ledger": {

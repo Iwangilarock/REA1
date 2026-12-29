@@ -215,7 +215,7 @@ Status di `accurate-replica` dinilai dari endpoint runtime (`docs/audit/runtime-
 |---|---|---|---|
 | Proyek | Daftar Proyek; Daftar Anggaran (RAB); Histori Proyek | BELUM | ADA (F77) — `contractor/projects` 5 route, `.../rab` 6 route, `reports/project-summary` |
 | Proyek | Progres Proyek; Daftar Survei Proyek; Rincian Survei Proyek | BELUM | ADA (F158) — `reports/project-progress`, `reports/project-surveys`, `reports/project-survey-detail` (+ CSV) |
-| Proyek | Daftar dan Rincian Bahan Baku Terpakai | BELUM | SEBAGIAN (F77) — `contractor/projects/:id/materials`, `.../materials-summary` (bukan `/reports`) |
+| Proyek | Daftar dan Rincian Bahan Baku Terpakai | BELUM | ADA (F170) — `reports/project-materials`, `reports/project-materials-detail` (+ CSV) |
 | Proyek | Anggaran & Realisasi Proyek; Proyeksi Keuntungan Proyek; Laba/Rugi Pro | BELUM | ADA (F77) — `reports/rab-vs-actual`, `reports/project-profit-loss`, `reports/project-summary` |
 | Proyek | Jurnal Proyek Dalam Proses; Jurnal Proyek Kontraktor; Mutasi Bank per  | BELUM | SEBAGIAN (F77) — `reports/balance-by-dimension`, `reports/profit-loss-by-dimension` |
 | Proyek | 10 laporan laba rugi per departemen dan per proyek | Dimensi departemen/proyek belum ada | ADA (F77) — `reports/profit-loss-by-dimension`, `reports/balance-by-dimension` |

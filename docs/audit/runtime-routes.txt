@@ -224,6 +224,8 @@ GET /api/v1/item-transfers
 POST /api/v1/item-transfers/:id/void
 GET /api/v1/reports/item-transfers
 GET /api/v1/reports/item-transfers-detail
+GET /api/v1/reports/project-materials
+GET /api/v1/reports/project-materials-detail
 POST /api/v1/stock-opnames
 GET /api/v1/stock-opnames
 GET /api/v1/stock-opnames/:id

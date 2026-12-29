@@ -153,7 +153,13 @@ import {
 } from "./cash-inventory-reports.service.js";
 import { budgetVariance } from "./misc.service.js";
 import { balanceByDimension, profitLossByDimension } from "./dimension-reports.service.js";
-import { projectProgressReport, projectSurveysReport, projectSurveyDetailReport } from "./contractor.service.js";
+import {
+  projectProgressReport,
+  projectSurveysReport,
+  projectSurveyDetailReport,
+  projectMaterialsReport,
+  projectMaterialsDetailReport,
+} from "./contractor.service.js";
 import {
   createReportFormat,
   deleteReportFormat,
@@ -1101,6 +1107,30 @@ export class ReportsController {
   async projectSurveyDetail(@Req() req: Request, @Query("surveyId") surveyId?: string) {
     const { db, ctx } = await ctxOf(req);
     return projectSurveyDetailReport(db, ctx.companyId, surveyId ?? "");
+  }
+
+  @Get("reports/project-materials")
+  async projectMaterials(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("projectId") projectId?: string,
+    @Query("item") item?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return projectMaterialsReport(db, ctx.companyId, from, to, projectId, item);
+  }
+
+  @Get("reports/project-materials-detail")
+  async projectMaterialsDetail(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("projectId") projectId?: string,
+    @Query("item") item?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return projectMaterialsDetailReport(db, ctx.companyId, from, to, projectId, item);
   }
 
   @Get("reports/ar-ledger")
