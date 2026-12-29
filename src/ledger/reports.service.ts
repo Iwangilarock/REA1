@@ -6947,3 +6947,86 @@ export async function umkmFinalTaxReport(db: Queryable, companyId: string, yearR
     rule: "PP 55/2022 — PPh final 0,5% atas peredaran bruto di atas Rp500.000.000 per tahun; omzet = DPP penjualan (tanpa PPN) dikurangi retur penjualan terposting.",
   };
 }
+
+export async function expenseDetailReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  accountRaw?: string,
+  sourceRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  if (from && to && from > to) throw new LedgerError("from must be before or equal to to", 400);
+  const account = accountRaw && accountRaw.trim() !== "" ? accountRaw.trim() : undefined;
+  const source = sourceRaw && sourceRaw.trim() !== "" ? sourceRaw.trim() : undefined;
+  const params: unknown[] = [companyId];
+  const cond = ["jl.company_id = $1", "j.status = 'POSTED'", "j.source <> 'CLOSE'", "a.type = 'EXPENSE'"];
+  if (from) { params.push(from); cond.push(`j.date >= $${params.length}::date`); }
+  if (to) { params.push(to); cond.push(`j.date <= $${params.length}::date`); }
+  if (source) { params.push(`%${source}%`); cond.push(`j.source ILIKE $${params.length}`); }
+  if (account) {
+    if (UUID_RE.test(account)) {
+      params.push(account);
+      cond.push(`jl.account_id = $${params.length}::uuid`);
+    } else {
+      params.push(`%${account}%`);
+      const k = params.length;
+      cond.push(`(a.code ILIKE $${k} OR a.name ILIKE $${k})`);
+    }
+  }
+  const r = await db.query<{
+    line_id: string; date: string; number: string; memo: string; source: string;
+    account_id: string; code: string; name: string; debit: string; credit: string;
+  }>(
+    `SELECT jl.id AS line_id, to_char(j.date, 'YYYY-MM-DD') AS date, j.number, j.memo, j.source,
+            a.id AS account_id, a.code, a.name, jl.debit, jl.credit
+       FROM journal_lines jl
+       JOIN journals j ON j.id = jl.journal_id AND j.company_id = jl.company_id
+       JOIN accounts a ON a.id = jl.account_id AND a.company_id = jl.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY j.date, j.number, a.code, jl.id`,
+    params,
+  );
+  let tDebit = 0n, tCredit = 0n;
+  const journals = new Set<string>();
+  const accMap = new Map<string, { accountId: string; code: string; name: string; debit: bigint; credit: bigint; lines: number; journals: Set<string> }>();
+  const rows = r.rows.map((x) => {
+    const d = dec(x.debit), c = dec(x.credit);
+    tDebit += d; tCredit += c;
+    journals.add(x.number);
+    const a = accMap.get(x.account_id) ?? { accountId: x.account_id, code: x.code, name: x.name, debit: 0n, credit: 0n, lines: 0, journals: new Set<string>() };
+    a.debit += d; a.credit += c; a.lines += 1; a.journals.add(x.number);
+    accMap.set(x.account_id, a);
+    return {
+      date: x.date, journalNumber: x.number, source: x.source,
+      accountCode: x.code, accountName: x.name, memo: x.memo,
+      debit: fmt(d), credit: fmt(c), amount: fmt(d - c),
+    };
+  });
+  const byAccount = [...accMap.values()]
+    .sort((a, b) => a.code.localeCompare(b.code) || a.name.localeCompare(b.name))
+    .map((a) => ({
+      accountId: a.accountId, accountCode: a.code, accountName: a.name,
+      debit: fmt(a.debit), credit: fmt(a.credit), amount: fmt(a.debit - a.credit),
+      lines: a.lines, journals: a.journals.size,
+    }));
+  const tNet = tDebit - tCredit;
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    account: account ?? null,
+    source: source ?? null,
+    rows,
+    byAccount,
+    totals: {
+      debit: fmt(tDebit),
+      credit: fmt(tCredit),
+      amount: fmt(tNet),
+      lines: rows.length,
+      accounts: byAccount.length,
+      journals: journals.size,
+    },
+  };
+}

@@ -1664,6 +1664,8 @@
             <button class="ghost" data-advcsv="best-selling-items">CSV Barang Paling Laku</button>
             <button class="ghost" data-adv="umkm-final-tax">PPh Final UMKM 0,5%</button>
             <button class="ghost" data-advcsv="umkm-final-tax">CSV PPh Final UMKM 0,5%</button>
+            <button class="ghost" data-adv="expense-detail">Rincian Beban</button>
+            <button class="ghost" data-advcsv="expense-detail">CSV Rincian Beban</button>
             <button class="ghost" data-adv="ar-ledger">Buku Besar Piutang</button>
             <button class="ghost" data-adv="ap-ledger">Buku Besar Utang</button>
             <button class="ghost" data-adv="payments-receipts">Penerimaan/Pembayaran</button>
@@ -6775,6 +6777,7 @@
             q.delete("from"); q.delete("to");
             if (src) q.set("year", src.slice(0, 4));
           }
+          if (name === "expense-detail" && $("advParty").value.trim()) q.set("account", $("advParty").value.trim());
               if ((name === "stock-adjustments" || name === "stock-adjustments-detail") && $("advParty").value.trim()) q.set("warehouse", $("advParty").value.trim());
               if ((name === "stock-adjustments" || name === "stock-adjustments-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
               if ((name === "project-materials" || name === "project-materials-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
@@ -6913,6 +6916,10 @@
             q.delete("from"); q.delete("to");
             if (src) q.set("year", src.slice(0, 4));
           }
+          if (name === "expense-detail") {
+            q.delete("party"); q.delete("type");
+            if (party) q.set("account", party);
+          }
           if (name === "down-payment-card") {
             if ($("advType").value) { q.delete("type"); q.set("kind", $("advType").value); }
             if ($("advFrom").value === "" && $("advTo").value === "") { q.delete("from"); q.delete("to"); }
@@ -6950,6 +6957,16 @@
             $("advHead").innerHTML = `<tr><th>Komponen</th><th>Jumlah</th><th>Detail</th></tr>`;
             $("advBody").innerHTML = rows.map((x) => `<tr><td>${x.Komponen}</td><td class="num">${x.Jumlah}</td><td>${x.Detail}</td></tr>`).join("");
             $("advSummary").innerHTML = `Penjualan bersih: <b>${r.netSales}</b> · Laba bersih: <b>${r.netIncome}</b> · Margin: <b>${r.marginPct}%</b>`;
+            setMsg("advMsg", `${rows.length} baris`, "ok");
+            return;
+          }
+          if (name === "expense-detail") {
+            const rows = r.rows || [];
+            $("nwChart").style.display = "none";
+            $("advHead").innerHTML = `<tr><th>Tanggal</th><th>No. Jurnal</th><th>Sumber</th><th>Kode Akun</th><th>Nama Akun</th><th>Memo</th><th class="num">Debit</th><th class="num">Kredit</th><th class="num">Beban</th></tr>`;
+            $("advBody").innerHTML = rows.map((x) => `<tr><td>${x.date}</td><td>${x.journalNumber}</td><td>${x.source}</td><td>${x.accountCode}</td><td>${x.accountName}</td><td>${x.memo}</td><td class="num">${x.debit}</td><td class="num">${x.credit}</td><td class="num">${x.amount}</td></tr>`).join("");
+            const accs = (r.byAccount || []).map((a) => `${a.accountCode} ${a.accountName}: <b>${a.amount}</b>`).join(" · ");
+            $("advSummary").innerHTML = `Total beban: <b>${r.totals.amount}</b> · Debit: <b>${r.totals.debit}</b> · Kredit: <b>${r.totals.credit}</b> · ${r.totals.lines} baris · ${r.totals.accounts} akun · ${r.totals.journals} jurnal<br>${accs}`;
             setMsg("advMsg", `${rows.length} baris`, "ok");
             return;
           }

@@ -37,6 +37,7 @@ import {
   salesByBrand,
   salesMatrix,
   umkmFinalTaxReport,
+  expenseDetailReport,
   priceAdjustmentReport,
   profitAfterTax,
   netWorthChart,
@@ -498,9 +499,13 @@ export class ReportsController {
     @Query("item") item?: string,
     @Query("category") category?: string,
     @Query("includeZero") includeZero?: string,
+    @Query("account") account?: string,
+    @Query("source") source?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     const table = await buildReportCsv(db, ctx.companyId, report, {
+      account,
+      source,
       assetId,
       warehouse,
       item,
@@ -616,6 +621,18 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return umkmFinalTaxReport(db, ctx.companyId, year);
+  }
+
+  @Get("reports/expense-detail")
+  async expenseDetail(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("account") account?: string,
+    @Query("source") source?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return expenseDetailReport(db, ctx.companyId, from, to, account, source);
   }
 
   @Get("reports/price-adjustments")

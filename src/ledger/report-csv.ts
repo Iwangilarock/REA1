@@ -36,6 +36,7 @@ import {
   salesByBrand,
   salesMatrix,
   umkmFinalTaxReport,
+  expenseDetailReport,
   priceAdjustmentReport,
   netWorthChart,
   salesVsProfit,
@@ -164,6 +165,8 @@ export async function buildReportCsv(
     includeZero?: string;
     limit?: string;
     sort?: string;
+    account?: string;
+    source?: string;
   },
 ): Promise<Table> {
   const asOf = optDate(q.asOf);
@@ -721,6 +724,17 @@ export async function buildReportCsv(
           x.qty,
           x.amount,
         ]),
+      };
+    }
+    case "expense-detail": {
+      const r = await expenseDetailReport(db, companyId, q.from, q.to, q.account, q.source);
+      return {
+        filename: `rincian-beban${suffix([from, to, r.account, r.source])}.csv`,
+        header: ["Tanggal", "No. Jurnal", "Sumber", "Kode Akun", "Nama Akun", "Memo", "Debit", "Kredit", "Beban"],
+        rows: [
+          ...r.rows.map((x: any) => [x.date, x.journalNumber, x.source, x.accountCode, x.accountName, x.memo, x.debit, x.credit, x.amount]),
+          ["TOTAL", "", "", "", "", "", r.totals.debit, r.totals.credit, r.totals.amount],
+        ],
       };
     }
     case "umkm-final-tax": {

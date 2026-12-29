@@ -70,7 +70,7 @@ Status di `accurate-replica` dinilai dari endpoint runtime (`docs/audit/runtime-
 | Kas & Bank | Rekonsiliasi Bank (Jurnal / Rekening Koran) | Fungsi rekonsiliasi ada, laporan khusus belum | ADA (F77) — `reports/bank-reconciliation` (+`.csv`), `bank-reconciliations` |
 | Kas & Bank | Transaksi Bank Terekonsiliasi dan Belum Terekonsiliasi | SEBAGIAN | ADA (F77) — `reports/bank-transaction-status` (+`.csv`) |
 | Kas & Bank | Ringkasan/Rincian Pembayaran per Bank; Ringkasan/Rincian Penerimaan per Bank | Hanya agregat arus kas per bank | ADA (F77) — `reports/payments-receipts` (+`.csv`), `reports/cash-summary` (+`.csv`) |
-| Kas & Bank | Ringkasan Daftar Pembayaran; Ringkasan Daftar Penerimaan; Rincian Beban | — | SEBAGIAN — `reports/payments-receipts`; rincian beban belum terpisah |
+| Kas & Bank | Ringkasan Daftar Pembayaran; Ringkasan Daftar Penerimaan; Rincian Beban | — | ADA (F76 daftar pembayaran/penerimaan; F182 Rincian Beban) — `reports/payments-receipts`; `reports/expense-detail` (detail jurnal akun EXPENSE per akun/dokumen, rekap per akun, filter account/source/tanggal, + CSV) |
 | Kas & Bank | Daftar Piutang Karyawan; Angsuran per Karyawan; Histori Peminjaman | Modul pinjaman karyawan belum ada | ADA (F77) — modul `employee-loans` (5 route) + `reports/employee-loans` |
 
 ### 2.4 Piutang
