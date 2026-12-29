@@ -7102,6 +7102,42 @@
             $("advBody").innerHTML = rows.map((x) => `<tr><td>${x.label}</td><td class="num">${x.invoices}</td><td class="num">${x.returns}</td><td class="num">${x.sales}</td><td class="num">${x.salesReturns}</td><td class="num">${x.omzet}</td><td class="num">${x.cumulativeOmzet}</td><td class="num">${x.taxableBase}</td><td class="num">${x.pphFinal}</td><td class="num">${x.cumulativeTax}</td></tr>`).join("");
             $("advSummary").innerHTML = `Tahun <b>${r.year}</b> · Tarif <b>${r.rate}%</b> · Bebas pajak s.d. <b>${r.exemptionLimit}</b> · Omzet: <b>${r.totals.omzet}</b> · DPP: <b>${r.totals.taxableBase}</b> · PPh Final: <b>${r.totals.pphFinal}</b>`;
             setMsg("advMsg", `${rows.length} bulan — ${r.rule}`, "ok");
+            // F196: akrual & setor PPh Final UMKM 0,5% per masa
+            try {
+              const [banksRes, entRes] = await Promise.all([api("/bank-accounts"), api("/umkm-final-tax/entries?year=" + r.year)]);
+              const banks = banksRes.data || [];
+              const due = rows.filter((x) => Number(x.pphFinal) > 0);
+              const wrap = document.createElement("div");
+              wrap.style.marginTop = "8px";
+              wrap.innerHTML = `<div class="row">
+                <label>Masa Pajak <select id="umkmPeriod">${due.map((x) => `<option value="${x.month}">${x.month} (${x.pphFinal})</option>`).join("") || `<option value="">Tidak ada PPh terutang</option>`}</select></label>
+                <label>Bank <select id="umkmBank">${banks.map((b) => `<option value="${b.id}">${b.name}</option>`).join("")}</select></label>
+                <button id="umkmAccrue" ${due.length ? "" : "disabled"}>Akrual PPh</button>
+                <button id="umkmPay" class="ghost" ${due.length ? "" : "disabled"}>Setor PPh</button>
+                <span id="umkmJMsg" class="msg"></span></div>
+                <div id="umkmEntries" style="font-size:12px;color:var(--mut)"></div>`;
+              $("advSummary").appendChild(wrap);
+              const showEntries = (e) => {
+                const list = (e.entries || []).map((x) => `${x.period} ${x.type === "ACCRUAL" ? "Akrual" : "Setor"} ${x.amount} (${x.journalNumber || "-"})`).join(" · ");
+                $("umkmEntries").textContent = e.entries?.length ? `Jurnal: ${list} — Akrual ${e.totals.accrued} · Setor ${e.totals.paid} · Sisa ${e.totals.outstanding}` : "Belum ada jurnal akrual/setor PPh Final UMKM.";
+              };
+              showEntries(entRes);
+              const body = () => ({ period: $("umkmPeriod").value, bankAccountId: $("umkmBank").value });
+              $("umkmAccrue").onclick = async () => {
+                try {
+                  await api("/umkm-final-tax/accrual", { method: "POST", body: JSON.stringify({ period: $("umkmPeriod").value }) });
+                  showEntries(await api("/umkm-final-tax/entries?year=" + r.year));
+                  setMsg("umkmJMsg", "Akrual diposting", "ok");
+                } catch (e) { setMsg("umkmJMsg", e.message, "err"); }
+              };
+              $("umkmPay").onclick = async () => {
+                try {
+                  await api("/umkm-final-tax/payment", { method: "POST", body: JSON.stringify(body()) });
+                  showEntries(await api("/umkm-final-tax/entries?year=" + r.year));
+                  setMsg("umkmJMsg", "Setoran diposting", "ok");
+                } catch (e) { setMsg("umkmJMsg", e.message, "err"); }
+              };
+            } catch (e) { /* panel opsional */ }
             return;
           }
           if (name === "sales-matrix") {

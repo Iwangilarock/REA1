@@ -69,6 +69,7 @@ import {
   pph15ReturnCsv,
   voidPphFinalWithholding,
 } from "./pph-final.service.js";
+import { accrueUmkmFinalTax, listUmkmFinalEntries, payUmkmFinalTax } from "./umkm-final.service.js";
 import { spt1771Return, spt1771ReturnCsv } from "./spt1771.service.js";
 import {
   pphUnifikasiBupot,
@@ -977,6 +978,42 @@ export class TaxController {
     await requireModulePermission(db, ctx, "tax");
     requireWrite(ctx);
     return voidPphFinalWithholding(db, ctx, id);
+  }
+
+  @Get("umkm-final-tax/entries")
+  async umkmFinalEntries(@Req() req: Request, @Query("year") year?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return listUmkmFinalEntries(db, ctx.companyId, year);
+  }
+
+  @Post("umkm-final-tax/accrual")
+  async umkmFinalAccrual(
+    @Req() req: Request,
+    @Body()
+    body: {
+      period?: string;
+      date?: string;
+      expenseAccountId?: string | null;
+      payableAccountId?: string | null;
+      note?: string;
+    },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    return accrueUmkmFinalTax(db, ctx, body ?? {});
+  }
+
+  @Post("umkm-final-tax/payment")
+  async umkmFinalPayment(
+    @Req() req: Request,
+    @Body() body: { period?: string; date?: string; bankAccountId?: string; note?: string },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    return payUmkmFinalTax(db, ctx, body ?? {});
   }
 
   @Get("reports/pph-final-return")
