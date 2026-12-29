@@ -224,7 +224,7 @@ Status di `accurate-replica` dinilai dari endpoint runtime (`docs/audit/runtime-
 
 | Kategori | Nama laporan | Isi/kegunaan | Status |
 |---|---|---|---|
-| Lainnya | Daftar Gudang; Kuantitas Barang per Gudang; Lembar Penghitungan Stok | SEBAGIAN | ADA (F77) — `reports/stock-by-warehouse` (+`.csv`), `reports/stock` |
+| Lainnya | Daftar Gudang; Kuantitas Barang per Gudang; Lembar Penghitungan Stok | ADA | ADA (F77, F174) — `reports/stock-by-warehouse` (+`.csv`), `reports/stock`, `reports/stock-count-sheet` (+ CSV) |
 | Lainnya | Mutasi per Barang; Mutasi per Gudang; Ringkasan Mutasi Gudang | Dokumen mutasi ada, laporan ringkas belum | ADA (F77) — `reports/stock-card` (+`.csv`) |
 | Lainnya | Pemindahan Barang: Ringkasan, Rincian, Barang Diterima Sebagian | Rekap pemindahan antar gudang + status penerimaan | ADA (F169) — `reports/item-transfers?from=&to=&warehouse=&item=&status=` (daftar dokumen + `qtyReceived` dari mutasi `TRF`/`TRFVOID` gudang tujuan, status penerimaan `PENUH`/`SEBAGIAN`/`BELUM`/`VOID`, totals `qty`/`qtyReceived`/`amount`/`penuh`/`sebagian`/`belum`), `reports/item-transfers-detail?from=&to=&item=&warehouse=` (agregat per barang × gudang asal → tujuan, `documents`/`qty`/`qtyReceived`/`unitCost`/`amount`/`reception`/`lastDate`, totals), CSV `export?report=item-transfers` / `item-transfers-detail` |
 | Lainnya | Stok/Mutasi/Histori Nomor Seri atau Produksi; Sisa Umur per Nomor Prod | BELUM | ADA (F77) — `reports/serial-numbers`, `reports/stock-expiring` |
@@ -242,7 +242,7 @@ Status di `accurate-replica` dinilai dari endpoint runtime (`docs/audit/runtime-
 
 - **ADA** (laporan inti keuangan + F74–F76): laba rugi, neraca, neraca percobaan, buku besar, arus kas langsung & tak langsung, umur piutang, umur utang, penjualan per pelanggan, HPP, laba kotor per barang, HPP produksi, ringkasan produksi, aset per lokasi, laporan PPN bulanan, ringkasan payroll, budget variance, stok/stok minimum; ditambah multi periode/anggaran/skontro, proyeksi & rasio keuangan, laba ditahan, perubahan ekuitas, rekonsiliasi bank, rekening koran, giro mundur, kartu stok, nilai & umur persediaan, ketersediaan stok, aset tetap pajak, laporan SPT/PPH 21/23/final/unifikasi/1771/2326, pinjaman karyawan, retur/DP/target/komisi penjualan, proyek kontraktor, nomor seri, barang kadaluarsa; 174 route `/reports/*`, sebagian besar punya varian `.csv`, plus `reports/export`.
 - **SEBAGIAN**: rincian laporan yang hanya tersedia lewat dokumen transaksi (rincian pesanan/faktur/pengiriman, rincian pembelian per barang), penyesuaian stok, rekap manufaktur per komponen, kategori aset pajak/reklasifikasi, dan laporan pusat laba/biaya; transfer antar gudang sudah ADA di F169.
-- **BELUM**: modifikasi laporan (kolom, urutan, filter nilai, kolom skrip), simpan format laporan tetap, lembar penghitungan stok fisik, rekonsiliasi manual lintas modul lain, serta laporan pusat laba/biaya yang tidak ada di replica. Detail per laporan sudah ditandai di tabel.
+- **BELUM**: modifikasi laporan (kolom, urutan, filter nilai, kolom skrip), simpan format laporan tetap, rekonsiliasi manual lintas modul lain, serta laporan pusat laba/biaya yang tidak ada di replica. Detail per laporan sudah ditandai di tabel.
 
 ## 3. Pola filter, tampilan, dan keluaran yang perlu ditiru
 

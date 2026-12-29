@@ -82,6 +82,7 @@ import {
   salesDetailByItem,
   salesShare,
   salesMonthlyChart,
+  stockCountSheetReport,
 } from "./reports.service.js";
 import {
   apLedger,
@@ -493,12 +494,16 @@ export class ReportsController {
     @Query("surveyId") surveyId?: string,
     @Query("warehouse") warehouse?: string,
     @Query("item") item?: string,
+    @Query("category") category?: string,
+    @Query("includeZero") includeZero?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     const table = await buildReportCsv(db, ctx.companyId, report, {
       assetId,
       warehouse,
       item,
+      category,
+      includeZero,
       woId,
       bomId,
       processType,
@@ -1026,6 +1031,19 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return itemTransfersDetailReport(db, ctx.companyId, from, to, item, warehouse);
+  }
+
+  @Get("reports/stock-count-sheet")
+  async stockCountSheet(
+    @Req() req: Request,
+    @Query("warehouse") warehouse?: string,
+    @Query("item") item?: string,
+    @Query("category") category?: string,
+    @Query("asOf") asOf?: string,
+    @Query("includeZero") includeZero?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return stockCountSheetReport(db, ctx.companyId, warehouse, item, category, asOf, includeZero);
   }
 
   @Get("reports/stock-adjustments")

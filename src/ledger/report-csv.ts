@@ -16,6 +16,7 @@ import {
   itemTransfersDetailReport,
   stockAdjustmentsReport,
   stockAdjustmentsDetailReport,
+  stockCountSheetReport,
   salesBySalespersonReport,
   receivableBySalespersonReport,
   inventoryAccountCheck,
@@ -157,6 +158,8 @@ export async function buildReportCsv(
     surveyId?: string;
     warehouse?: string;
     item?: string;
+    category?: string;
+    includeZero?: string;
   },
 ): Promise<Table> {
   const asOf = optDate(q.asOf);
@@ -872,6 +875,14 @@ export async function buildReportCsv(
         filename: `rincian-pemindahan-barang${suffix([from, to, q.item, q.warehouse])}.csv`,
         header: ["Kode Barang", "Nama Barang", "Gudang Asal", "Gudang Tujuan", "Jumlah Dokumen", "Qty", "Qty Diterima", "HPP Satuan", "Nilai", "Penerimaan", "Terakhir"],
         rows: r.rows.map((x) => [x.itemCode, x.itemName, x.fromWarehouse, x.toWarehouse, x.documents, x.qty, x.qtyReceived, x.unitCost, x.amount, x.reception, x.lastDateDisplay]),
+      };
+    }
+    case "stock-count-sheet": {
+      const r = await stockCountSheetReport(db, companyId, q.warehouse, q.item, q.category, q.asOf, q.includeZero);
+      return {
+        filename: `lembar-penghitungan-stok${suffix([from, to, q.warehouse, q.item, q.category])}.csv`,
+        header: ["No", "Gudang", "Kode Barang", "Nama Barang", "Satuan", "Kategori", "Qty Sistem", "Qty Hitung", "Selisih", "Keterangan", "Mutasi Terakhir"],
+        rows: r.rows.map((x: any) => [x.lineNo, x.warehouse, x.itemCode, x.itemName, x.unit, x.category, x.qtySystem, x.qtyCounted, x.difference, x.note, x.lastMovementDate]),
       };
     }
     case "stock-adjustments": {

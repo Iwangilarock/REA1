@@ -1657,6 +1657,8 @@
             <button class="ghost" data-advcsv="finished-goods">CSV Daftar Penyelesaian Barang Jadi</button>
             <button class="ghost" data-adv="finished-goods-detail">Rincian Penyelesaian Barang Jadi</button>
             <button class="ghost" data-advcsv="finished-goods-detail">CSV Rincian Penyelesaian Barang Jadi</button>
+            <button class="ghost" data-adv="stock-count-sheet">Lembar Penghitungan Stok Fisik</button>
+            <button class="ghost" data-advcsv="stock-count-sheet">CSV Lembar Penghitungan Stok Fisik</button>
             <button class="ghost" data-adv="ar-ledger">Buku Besar Piutang</button>
             <button class="ghost" data-adv="ap-ledger">Buku Besar Utang</button>
             <button class="ghost" data-adv="payments-receipts">Penerimaan/Pembayaran</button>
@@ -6696,6 +6698,10 @@
         } else if (name === "income-statement-budget") {
           const p = $("f74Period").value || ($("advFrom").value || today).slice(0, 7);
           q.set("period", p);
+        } else if (name === "stock-count-sheet") {
+          if ($("advParty").value.trim()) q.set("warehouse", $("advParty").value.trim());
+          if ($("advItem") && $("advItem").value) q.set("item", $("advItem").value);
+          if ($("advTo").value || $("advFrom").value) q.set("asOf", $("advTo").value || $("advFrom").value);
         }
         return q;
       }
@@ -6729,6 +6735,12 @@
           if ((name === "material-issues" || name === "material-issues-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
           if ((name === "finished-goods" || name === "finished-goods-detail") && $("advParty").value.trim()) q.set("warehouse", $("advParty").value.trim());
           if ((name === "finished-goods" || name === "finished-goods-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
+          if (name === "stock-count-sheet") {
+            if ($("advParty").value.trim()) q.set("warehouse", $("advParty").value.trim());
+            if ($("advItem") && $("advItem").value) q.set("item", $("advItem").value);
+            q.delete("from");
+            if ($("advTo").value || $("advFrom").value) q.set("asOf", $("advTo").value || $("advFrom").value);
+          }
               if ((name === "stock-adjustments" || name === "stock-adjustments-detail") && $("advParty").value.trim()) q.set("warehouse", $("advParty").value.trim());
               if ((name === "stock-adjustments" || name === "stock-adjustments-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
               if ((name === "project-materials" || name === "project-materials-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);

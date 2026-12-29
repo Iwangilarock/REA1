@@ -6644,3 +6644,99 @@ export async function stockAdjustmentsDetailReport(
     },
   };
 }
+
+// F174: Lembar Penghitungan Stok Fisik (stock count sheet)
+export async function stockCountSheetReport(
+  db: Queryable,
+  companyId: string,
+  warehouseRaw?: string,
+  itemRaw?: string,
+  categoryRaw?: string,
+  asOfRaw?: string,
+  includeZeroRaw?: string,
+) {
+  const asOf = optDate(asOfRaw);
+  const warehouse = warehouseRaw && warehouseRaw.trim() !== "" ? warehouseRaw.trim() : undefined;
+  const item = itemRaw && itemRaw.trim() !== "" ? itemRaw.trim() : undefined;
+  const category = categoryRaw && categoryRaw.trim() !== "" ? categoryRaw.trim() : undefined;
+  const includeZero = !(includeZeroRaw === "false" || includeZeroRaw === "0");
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond: string[] = ["i.company_id = $1", "i.is_active = true", "w.is_active = true"];
+  const joinCond: string[] = [];
+  if (asOf) {
+    params.push(asOf);
+    joinCond.push(`AND m.date <= $${params.length}`);
+  }
+  if (warehouse) {
+    params.push(`%${warehouse}%`);
+    cond.push(`w.name ILIKE $${params.length}`);
+  }
+  if (category) {
+    params.push(`%${category}%`);
+    cond.push(`mc.name ILIKE $${params.length}`);
+  }
+  if (item) {
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(item)) {
+      params.push(item);
+      cond.push(`i.id = $${params.length}::uuid`);
+    } else {
+      params.push(`%${item}%`);
+      const k = params.length;
+      cond.push(`(i.code ILIKE $${k} OR i.name ILIKE $${k})`);
+    }
+  }
+  const having = includeZero
+    ? ""
+    : "HAVING COALESCE(SUM(CASE WHEN m.type = 'OUT' THEN -m.qty ELSE m.qty END),0) <> 0";
+  const r = await db.query<{
+    code: string; name: string; unit: string; category_name: string;
+    warehouse_name: string; qty: string; last_date: string | Date | null;
+  }>(
+    `SELECT i.code, i.name, i.unit, COALESCE(mc.name,'') AS category_name,
+            w.name AS warehouse_name,
+            COALESCE(SUM(CASE WHEN m.type = 'OUT' THEN -m.qty ELSE m.qty END),0) AS qty,
+            MAX(m.date) AS last_date
+       FROM items i
+       JOIN warehouses w ON w.company_id = i.company_id
+       LEFT JOIN master_categories mc ON mc.id = i.category_id AND mc.company_id = i.company_id
+       LEFT JOIN item_movements m ON m.item_id = i.id AND m.warehouse_id = w.id AND m.company_id = i.company_id ${joinCond.join(" ")}
+      WHERE ${cond.join(" AND ")}
+      GROUP BY i.code, i.name, i.unit, mc.name, w.name
+      ${having}
+      ORDER BY w.name, i.code`,
+    params,
+  );
+  let totalQty = 0n;
+  const whs = new Set<string>();
+  const rows = r.rows.map((x, idx) => {
+    const q = dec(x.qty);
+    totalQty += q;
+    whs.add(x.warehouse_name);
+    const last = x.last_date ? docDate(x.last_date) : "";
+    return {
+      lineNo: idx + 1,
+      warehouse: x.warehouse_name,
+      itemCode: x.code,
+      itemName: x.name,
+      unit: x.unit,
+      category: x.category_name,
+      qtySystem: fmt(q),
+      qtyCounted: "",
+      difference: "",
+      note: "",
+      lastMovementDate: last,
+      lastMovementDateDisplay: last ? formatReportDate(last, dateFormat) : "",
+    };
+  });
+  return {
+    asOf: asOf ?? null,
+    warehouse: warehouse ?? null,
+    item: item ?? null,
+    category: category ?? null,
+    includeZero,
+    dateFormat,
+    rows,
+    totals: { items: rows.length, warehouses: whs.size, qtySystem: fmt(totalQty) },
+  };
+}
