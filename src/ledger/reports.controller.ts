@@ -164,6 +164,7 @@ import {
 import { budgetVariance } from "./misc.service.js";
 import {
   balanceByDimension,
+  budgetVsActualByDimension,
   profitLossByDimension,
   profitLossByDimensionComparison,
   profitLossByDimensionTrend,
@@ -567,6 +568,7 @@ export class ReportsController {
     @Query("account") account?: string,
     @Query("source") source?: string,
     @Query("dimension") dimension?: string,
+    @Query("period") period?: string,
     @Query("dimensionId") dimensionId?: string,
     @Query("compareFrom") compareFrom?: string,
     @Query("compareTo") compareTo?: string,
@@ -577,6 +579,7 @@ export class ReportsController {
       account,
       source,
       dimension,
+      period,
       dimensionId,
       compareFrom,
       compareTo,
@@ -673,6 +676,16 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return profitLossByDimensionComparison(db, ctx.companyId, dimension, from, to, compareFrom, compareTo);
+  }
+
+  @Get("reports/budget-vs-actual-by-dimension")
+  async budgetVsActualByDimension(
+    @Req() req: Request,
+    @Query("dimension") dimension?: string,
+    @Query("period") period?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return budgetVsActualByDimension(db, ctx.companyId, dimension, period);
   }
 
   @Get("reports/balance-by-dimension")

@@ -331,10 +331,16 @@ export async function convertQuotation(
 
 // -------------------------------------------------------------- Budgets
 
+const BUDGET_DIM_TABLES: Record<string, string> = { branch: "branches", department: "departments", project: "projects" };
+const BUDGET_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export async function upsertBudget(
   db: Queryable,
   ctx: { companyId: string; userId: string },
-  body: { accountId?: string; period?: string; amount?: string | number; memo?: string },
+  body: {
+    accountId?: string; period?: string; amount?: string | number; memo?: string;
+    dimensionType?: string | null; dimensionId?: string | null;
+  },
 ) {
   const accountId = String(body?.accountId ?? "");
   if (!accountId) throw new LedgerError("accountId required", 400);
@@ -353,9 +359,30 @@ export async function upsertBudget(
   if (account.type !== "EXPENSE") throw new LedgerError("Budget account must be EXPENSE", 400);
   const memo = String(body.memo ?? "");
 
+  const rawDimType = body?.dimensionType;
+  const rawDimId = body?.dimensionId;
+  const dimensionType = rawDimType === undefined || rawDimType === null || rawDimType === "" ? null : String(rawDimType);
+  const dimensionId = rawDimId === undefined || rawDimId === null || rawDimId === "" ? null : String(rawDimId);
+  if ((dimensionType === null) !== (dimensionId === null)) {
+    throw new LedgerError("dimensionType and dimensionId must be provided together", 400);
+  }
+  let dimensionName = "";
+  if (dimensionType !== null && dimensionId !== null) {
+    const table = BUDGET_DIM_TABLES[dimensionType];
+    if (!table) throw new LedgerError("Invalid dimension type", 400);
+    if (!BUDGET_UUID_RE.test(dimensionId)) throw new LedgerError("Invalid dimension id", 400);
+    const dim = await db.query<{ name: string }>(`SELECT name FROM ${table} WHERE id = $1 AND company_id = $2`, [
+      dimensionId, ctx.companyId,
+    ]);
+    if (!dim.rows.length) throw new LedgerError("Dimension not found", 404);
+    dimensionName = dim.rows[0].name;
+  }
+
   const existing = await db.query<{ id: string }>(
-    `SELECT id FROM budgets WHERE company_id = $1 AND account_id = $2 AND period = $3`,
-    [ctx.companyId, accountId, period],
+    `SELECT id FROM budgets
+      WHERE company_id = $1 AND account_id = $2 AND period = $3
+        AND dimension_type IS NOT DISTINCT FROM $4 AND dimension_id IS NOT DISTINCT FROM $5::uuid`,
+    [ctx.companyId, accountId, period, dimensionType, dimensionId],
   );
   let id = existing.rows[0]?.id;
   if (id) {
@@ -365,17 +392,18 @@ export async function upsertBudget(
     );
     await audit(db, {
       companyId: ctx.companyId, userId: ctx.userId, action: "UPDATE", entity: "budget", entityId: id,
-      detail: { period, amount: fmt(amount) },
+      detail: { period, amount: fmt(amount), dimensionType, dimensionId },
     });
   } else {
     id = randomUUID();
     await db.query(
-      `INSERT INTO budgets (id, company_id, account_id, period, amount, memo) VALUES ($1,$2,$3,$4,$5,$6)`,
-      [id, ctx.companyId, accountId, period, fmt(amount), memo],
+      `INSERT INTO budgets (id, company_id, account_id, period, amount, memo, dimension_type, dimension_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8::uuid)`,
+      [id, ctx.companyId, accountId, period, fmt(amount), memo, dimensionType, dimensionId],
     );
     await audit(db, {
       companyId: ctx.companyId, userId: ctx.userId, action: "CREATE", entity: "budget", entityId: id,
-      detail: { period, amount: fmt(amount) },
+      detail: { period, amount: fmt(amount), dimensionType, dimensionId },
     });
   }
   return {
@@ -386,6 +414,9 @@ export async function upsertBudget(
     period,
     amount: fmt(amount),
     memo,
+    dimensionType,
+    dimensionId,
+    dimensionName,
   };
 }
 
@@ -423,7 +454,8 @@ export async function transferBudget(
 
   const budRes = await db.query<{ id: string; account_id: string; amount: string }>(
     `SELECT id, account_id, amount FROM budgets
-      WHERE company_id = $1 AND period = $2 AND account_id = ANY($3::uuid[])`,
+      WHERE company_id = $1 AND period = $2 AND account_id = ANY($3::uuid[])
+        AND dimension_type IS NULL`,
     [ctx.companyId, period, [fromAccountId, toAccountId]],
   );
   const budMap = new Map(budRes.rows.map((b) => [b.account_id, b]));
@@ -511,7 +543,7 @@ export async function listBudgetTransfers(db: Queryable, companyId: string, peri
   };
 }
 
-export async function listBudgets(db: Queryable, companyId: string, period?: string) {
+export async function listBudgets(db: Queryable, companyId: string, period?: string, dimensionType?: string) {
   const params: unknown[] = [companyId];
   let cond = "b.company_id = $1";
   if (period) {
@@ -519,13 +551,23 @@ export async function listBudgets(db: Queryable, companyId: string, period?: str
     params.push(period);
     cond += ` AND b.period = $${params.length}`;
   }
+  if (dimensionType) {
+    if (!BUDGET_DIM_TABLES[dimensionType]) throw new LedgerError("Invalid dimension type", 400);
+    params.push(dimensionType);
+    cond += ` AND b.dimension_type = $${params.length}`;
+  }
   const r = await db.query<{
     id: string; account_id: string; account_code: string; account_name: string;
     period: string; amount: string; memo: string;
+    dimension_type: string | null; dimension_id: string | null; dimension_name: string | null;
   }>(
     `SELECT b.id, b.account_id, a.code AS account_code, a.name AS account_name,
-            b.period, b.amount, b.memo
+            b.period, b.amount, b.memo, b.dimension_type, b.dimension_id,
+            COALESCE(br.name, dp.name, pj.name) AS dimension_name
        FROM budgets b JOIN accounts a ON a.id = b.account_id
+       LEFT JOIN branches br ON br.id = b.dimension_id AND b.dimension_type = 'branch'
+       LEFT JOIN departments dp ON dp.id = b.dimension_id AND b.dimension_type = 'department'
+       LEFT JOIN projects pj ON pj.id = b.dimension_id AND b.dimension_type = 'project'
       WHERE ${cond}
       ORDER BY b.period DESC, a.code`,
     params,
@@ -539,6 +581,9 @@ export async function listBudgets(db: Queryable, companyId: string, period?: str
       period: x.period,
       amount: x.amount,
       memo: x.memo,
+      dimensionType: x.dimension_type,
+      dimensionId: x.dimension_id,
+      dimensionName: x.dimension_name,
     })),
   };
 }
@@ -569,7 +614,7 @@ export async function budgetVariance(db: Queryable, companyId: string, periodRaw
                        WHERE jl.company_id = b.company_id AND jl.account_id = b.account_id
                          AND j.date >= $2 AND j.date <= $3), 0) AS actual
        FROM budgets b JOIN accounts a ON a.id = b.account_id
-      WHERE b.company_id = $1 AND b.period = $4
+      WHERE b.company_id = $1 AND b.period = $4 AND b.dimension_type IS NULL
       ORDER BY a.code`,
     [companyId, from, to, period],
   );

@@ -201,7 +201,10 @@ export class MiscController {
   @Post("budgets")
   async upsertBudget(
     @Req() req: Request,
-    @Body() body: { accountId?: string; period?: string; amount?: string | number; memo?: string },
+    @Body() body: {
+      accountId?: string; period?: string; amount?: string | number; memo?: string;
+      dimensionType?: string | null; dimensionId?: string | null;
+    },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "budgets");
@@ -210,10 +213,10 @@ export class MiscController {
   }
 
   @Get("budgets")
-  async listBudgets(@Req() req: Request, @Query("period") period?: string) {
+  async listBudgets(@Req() req: Request, @Query("period") period?: string, @Query("dimensionType") dimensionType?: string) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "budgets");
-    return listBudgets(db, ctx.companyId, period);
+    return listBudgets(db, ctx.companyId, period, dimensionType);
   }
 
   @Delete("budgets/:id")

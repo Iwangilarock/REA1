@@ -2839,11 +2839,16 @@
             <label>s/d<input id="dimCmpTo" type="date" /></label>
             <span style="color:var(--mut);font-size:12px">Kosongkan untuk periode sebelumnya otomatis</span>
           </div>
+          <div class="row" style="margin-bottom:8px">
+            <label>Periode Anggaran<input id="dimBudPeriod" type="month" /></label>
+            <button id="dimRepBudget" class="ghost">Anggaran vs Realisasi</button>
+          </div>
           <p id="dimRepMsg" class="msg"></p>
           <table><thead><tr><th>Dimensi</th><th class="num">Pendapatan</th><th class="num">HPP</th><th class="num">Beban</th><th class="num">Laba Kotor</th><th class="num">Laba Bersih</th></tr></thead><tbody id="dimPlBody"></tbody></table>
           <table style="margin-top:8px"><thead><tr><th>Dimensi</th><th class="num">Saldo Awal</th><th class="num">Debit</th><th class="num">Kredit</th><th class="num">Net</th><th class="num">Saldo Akhir</th></tr></thead><tbody id="dimBalBody"></tbody></table>
           <table style="margin-top:8px"><thead><tr><th>Dimensi</th><th>Bulan</th><th class="num">Pendapatan</th><th class="num">HPP</th><th class="num">Beban</th><th class="num">Laba Kotor</th><th class="num">Laba Bersih</th></tr></thead><tbody id="dimTrendBody"></tbody></table>
           <table style="margin-top:8px"><thead><tr><th>Dimensi</th><th class="num">Laba Bersih Kini</th><th class="num">Laba Bersih Lalu</th><th class="num">Selisih</th><th class="num">Δ% Pendapatan</th><th class="num">Δ% Laba Bersih</th></tr></thead><tbody id="dimCmpBody"></tbody></table>
+          <table style="margin-top:8px"><thead><tr><th>Dimensi</th><th>Akun</th><th class="num">Anggaran</th><th class="num">Realisasi</th><th class="num">Selisih</th><th class="num">Selisih %</th></tr></thead><tbody id="dimBudgetBody"></tbody></table>
 
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Saldo Awal per Dimensi</h3>
           <div class="row" style="margin-bottom:8px">
@@ -9520,6 +9525,16 @@
           for (const m of r.series) lines.push(`<tr><td><b>Total</b></td><td>${m.month}</td><td class="num"><b>${money(m.revenue)}</b></td><td class="num"><b>${money(m.cogs)}</b></td><td class="num"><b>${money(m.expenses)}</b></td><td class="num"><b>${money(m.grossProfit)}</b></td><td class="num"><b>${money(m.netProfit)}</b></td></tr>`);
           $("dimTrendBody").innerHTML = lines.join("");
           setMsg("dimRepMsg", `Tren laba per ${r.dimension} (${r.from} s/d ${r.to}) dimuat`, "ok");
+        } catch (e) { setMsg("dimRepMsg", e.message, "err"); }
+      };
+      $("dimRepBudget").onclick = async () => {
+        try {
+          const q = new URLSearchParams({ dimension: $("dimRepDim").value, period: $("dimBudPeriod").value });
+          const r = await api("/reports/budget-vs-actual-by-dimension?" + q.toString());
+          const pct = (v) => v === null || v === undefined ? "-" : `${v}%`;
+          $("dimBudgetBody").innerHTML = r.rows.map((x) => `<tr><td>${x.dimensionName}</td><td>${x.accountCode} ${x.accountName}</td><td class="num">${money(x.budget)}</td><td class="num">${money(x.actual)}</td><td class="num">${money(x.variance)}</td><td class="num">${pct(x.variancePct)}</td></tr>`).join("")
+            + `<tr><td><b>Total</b></td><td></td><td class="num"><b>${money(r.totals.budget)}</b></td><td class="num"><b>${money(r.totals.actual)}</b></td><td class="num"><b>${money(r.totals.variance)}</b></td><td class="num"><b>${pct(r.totals.variancePct)}</b></td></tr>`;
+          setMsg("dimRepMsg", `Anggaran vs realisasi per ${r.dimension} ${r.period} dimuat`, "ok");
         } catch (e) { setMsg("dimRepMsg", e.message, "err"); }
       };
       $("dimRepCmp").onclick = async () => {

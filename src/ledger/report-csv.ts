@@ -112,7 +112,7 @@ import {
   projectMaterialsDetailReport,
 } from "./contractor.service.js";
 import { orderWorkReport, orderWorkMaterialsReport, orderWorkCompletionReport } from "./inventory-extras.service.js";
-import { profitLossByDimensionComparison, profitLossByDimensionTrend } from "./dimension-reports.service.js";
+import { budgetVsActualByDimension, profitLossByDimensionComparison, profitLossByDimensionTrend } from "./dimension-reports.service.js";
 
 type Cell = string | number | null | undefined;
 type Table = { filename: string; header: string[]; rows: Cell[][] };
@@ -173,6 +173,7 @@ export async function buildReportCsv(
     account?: string;
     source?: string;
     dimension?: string;
+    period?: string;
     dimensionId?: string;
     compareFrom?: string;
     compareTo?: string;
@@ -1416,6 +1417,17 @@ export async function buildReportCsv(
         rows: [
           ...r.rows.map((x) => row(x.dimensionName, x)),
           row("Total", r.totals),
+        ],
+      };
+    }
+    case "budget-vs-actual-by-dimension": {
+      const r = await budgetVsActualByDimension(db, companyId, q.dimension, q.period);
+      return {
+        filename: `anggaran-realisasi-per-${r.dimension}-${r.period}.csv`,
+        header: ["Dimensi", "Kode Akun", "Nama Akun", "Anggaran", "Realisasi", "Selisih", "Selisih %", "Melebihi Anggaran"],
+        rows: [
+          ...r.rows.map((x) => [x.dimensionName, x.accountCode, x.accountName, x.budget, x.actual, x.variance, x.variancePct ?? "", x.overBudget ? "YA" : "TIDAK"]),
+          ...[["Total", "", "", r.totals.budget, r.totals.actual, r.totals.variance, r.totals.variancePct ?? "", ""]],
         ],
       };
     }

@@ -593,3 +593,142 @@ export async function profitLossByDimensionComparison(
     totals: fmtComparison(totalCur, totalPrev),
   };
 }
+
+export async function budgetVsActualByDimension(
+  db: Queryable,
+  companyId: string,
+  dimensionRaw: string | undefined,
+  periodRaw?: string,
+) {
+  const dimension = requireDimension(dimensionRaw);
+  if (!periodRaw) throw new LedgerError("period required", 400);
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodRaw)) throw new LedgerError("Invalid period", 400);
+  const period = periodRaw;
+  const [py, pm] = period.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(py, pm, 0)).getUTCDate();
+  const from = `${period}-01`;
+  const to = `${period}-${String(lastDay).padStart(2, "0")}`;
+  const meta = DIMENSION_META[dimension];
+  const col = meta.column;
+
+  const budRes = await db.query<{
+    dim_id: string; dim_name: string | null; account_id: string; code: string; name: string; amount: string;
+  }>(
+    `SELECT b.dimension_id AS dim_id, m.name AS dim_name, b.account_id, a.code, a.name, b.amount
+       FROM budgets b
+       JOIN accounts a ON a.id = b.account_id
+       LEFT JOIN ${meta.table} m ON m.id = b.dimension_id AND m.company_id = b.company_id
+      WHERE b.company_id = $1 AND b.dimension_type = $2 AND b.period = $3`,
+    [companyId, dimension, period],
+  );
+  const actRes = await db.query<{
+    dim_id: string; dim_name: string | null; account_id: string; code: string; name: string; actual: string;
+  }>(
+    `SELECT jl.${col} AS dim_id, m.name AS dim_name, jl.account_id, a.code, a.name,
+            COALESCE(SUM(jl.debit - jl.credit), 0) AS actual
+       FROM journal_lines jl
+       JOIN journals j ON j.id = jl.journal_id AND j.status = 'POSTED'
+       JOIN accounts a ON a.id = jl.account_id
+       LEFT JOIN ${meta.table} m ON m.id = jl.${col} AND m.company_id = jl.company_id
+      WHERE jl.company_id = $1 AND jl.${col} IS NOT NULL
+        AND j.date >= $2 AND j.date <= $3 AND a.type = 'EXPENSE'
+      GROUP BY jl.${col}, m.name, jl.account_id, a.code, a.name`,
+    [companyId, from, to],
+  );
+
+  const merged = new Map<
+    string,
+    { dimensionId: string; dimensionName: string; accountId: string; accountCode: string; accountName: string; budget: bigint; actual: bigint }
+  >();
+  const ensure = (dimId: string, dimName: string | null, accId: string, code: string, name: string) => {
+    const key = `${dimId}|${accId}`;
+    let row = merged.get(key);
+    if (!row) {
+      row = {
+        dimensionId: dimId,
+        dimensionName: dimName ?? NO_DIMENSION_NAME,
+        accountId: accId,
+        accountCode: code,
+        accountName: name,
+        budget: 0n,
+        actual: 0n,
+      };
+      merged.set(key, row);
+    }
+    return row;
+  };
+  for (const b of budRes.rows) {
+    ensure(b.dim_id, b.dim_name, b.account_id, b.code, b.name).budget += dec(b.amount);
+  }
+  for (const a of actRes.rows) {
+    ensure(a.dim_id, a.dim_name, a.account_id, a.code, a.name).actual += dec(a.actual);
+  }
+
+  const rows = [...merged.values()]
+    .sort((x, y) =>
+      x.dimensionName === y.dimensionName ? x.accountCode.localeCompare(y.accountCode) : x.dimensionName.localeCompare(y.dimensionName),
+    )
+    .map((x) => {
+      const variance = x.budget - x.actual;
+      const pct = x.actual > 0n ? (Math.round((Number(variance) * 10000) / Number(x.actual)) / 100).toFixed(2) : null;
+      return {
+        dimensionId: x.dimensionId,
+        dimensionName: x.dimensionName,
+        accountId: x.accountId,
+        accountCode: x.accountCode,
+        accountName: x.accountName,
+        budget: fmt(x.budget),
+        actual: fmt(x.actual),
+        variance: fmt(variance),
+        variancePct: pct,
+        overBudget: x.actual > x.budget,
+      };
+    });
+
+  const dimMap = new Map<string, { dimensionId: string; dimensionName: string; budget: bigint; actual: bigint }>();
+  let totBudget = 0n;
+  let totActual = 0n;
+  for (const x of merged.values()) {
+    let d = dimMap.get(x.dimensionId);
+    if (!d) {
+      d = { dimensionId: x.dimensionId, dimensionName: x.dimensionName, budget: 0n, actual: 0n };
+      dimMap.set(x.dimensionId, d);
+    }
+    d.budget += x.budget;
+    d.actual += x.actual;
+    totBudget += x.budget;
+    totActual += x.actual;
+  }
+  const byDimension = [...dimMap.values()]
+    .sort((a, b) => a.dimensionName.localeCompare(b.dimensionName))
+    .map((d) => {
+      const variance = d.budget - d.actual;
+      const pct = d.actual > 0n ? (Math.round((Number(variance) * 10000) / Number(d.actual)) / 100).toFixed(2) : null;
+      return {
+        dimensionId: d.dimensionId,
+        dimensionName: d.dimensionName,
+        budget: fmt(d.budget),
+        actual: fmt(d.actual),
+        variance: fmt(variance),
+        variancePct: pct,
+        overBudget: d.actual > d.budget,
+      };
+    });
+  const totVariance = totBudget - totActual;
+  const totPct = totActual > 0n ? (Math.round((Number(totVariance) * 10000) / Number(totActual)) / 100).toFixed(2) : null;
+
+  return {
+    dimension,
+    period,
+    from,
+    to,
+    rows,
+    byDimension,
+    totals: {
+      budget: fmt(totBudget),
+      actual: fmt(totActual),
+      variance: fmt(totVariance),
+      variancePct: totPct,
+    },
+  };
+}
