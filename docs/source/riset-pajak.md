@@ -392,7 +392,7 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
 - **Aturan penting**: hanya bisa dipakai setelah **Impor Faktur Pajak** (data faktur pajak keluaran sudah
   masuk); pencocokan kunci adalah NSFP sehingga NSFP harus terisi benar di faktur penjualan; email harus
   valid dan bisa dikirim dari server aplikasi/PJAP; template email diatur pengguna.
-- **Status di accurate-replica**: **BELUM**. Tidak ada pengiriman email faktur pajak maupun pencocokan NSFP.
+- **Status di accurate-replica**: **SEBAGIAN (F188)** — `GET /api/v1/tax-invoices/email-queue?month=` (antrean faktur pajak keluaran POSTED yang `emailed_at` masih kosong, email pelanggan dicocokkan via pelanggan faktur penjualan → NPWP → nama lawan, flag `ready`), `POST /api/v1/tax-invoices/email-batch` (body `{ month }` atau `{ ids }`; kirim SMTP massal per faktur, hasil `sent`/`skipped` beralasan, faktur yang terkirim hilang dari antrean karena `emailed_at` terisi); UI panel Faktur Pajak (input Bulan, Lihat Antrean, Email Massal). Impor faktur pajak dari file PJAP dan template email khusus faktur pajak belum ada (pakai template email transaksi). Test `test/f188-tax-invoice-email-batch.test.ts`.
 
 ### 2.17 SPT Masa PPN / PPNBM dan ekspor e-Faktur (CSV/XML)
 

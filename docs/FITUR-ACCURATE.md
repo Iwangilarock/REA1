@@ -1262,3 +1262,11 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - UI: `public/index.html` — tombol "Jurnal Aset Tetap" + "CSV Jurnal Aset Tetap" (filter aset lewat kolom pihak).
 - Test: `test/f187-asset-journal-report.test.ts` (2 test) — 4 jenis jurnal + filter aset/rentang + error + CSV; perusahaan kosong.
 - Docs: `docs/source/riset-laporan.md` (Aset Tetap: Histori Aset; Jurnal Aset → ADA_F187).
+
+### F188 — Email Faktur Pajak Keluaran Massal
+- Service: `src/ledger/tax.service.ts` `taxInvoiceEmailQueue(db, companyId, month?)` — antrean faktur pajak `direction='OUT'`, `status='POSTED'`, `emailed_at IS NULL` (opsional filter bulan `YYYY-MM`); email penerima dicocokkan berurutan: pelanggan pada faktur penjualan (`sales_invoices.so_id` → `sales_orders.customer_id` → `contacts.email`), lalu kontak dengan NPWP sama, lalu kontak dengan nama sama; hasil `data`, `total`, `ready`, `missingEmail`.
+- Service: `emailTaxInvoiceBatch(db, ctx, { month?, ids? })` — validasi `month or ids required` / `Invalid tax invoice id` / `SMTP not configured` (400); kirim tiap faktur via `emailTaxInvoice`, catat `sent` (id, taxInvoiceNo, to, emailedAt) dan `skipped` (alasan `Recipient email required`, `Invalid recipient email`, atau error kirim); faktur terkirim keluar dari antrean.
+- Route: `GET /api/v1/tax-invoices/email-queue?month=`; `POST /api/v1/tax-invoices/email-batch` (izin modul `tax`, write).
+- UI: `public/index.html` — input Bulan + tombol "Lihat Antrean" dan "Email Massal", tabel antrean (Tanggal, No Internal, NSFP, Lawan, Email Pelanggan, Siap).
+- Test: `test/f188-tax-invoice-email-batch.test.ts` (2 test) — validasi parameter/SMTP; antrean cocok nama & NPWP, batch kirim 2 dari 3 (1 tanpa email dilewati), faktur void & masukan tidak masuk antrean, kirim by ids hanya yang belum terkirim.
+- Docs: `docs/source/riset-pajak.md` (2.16 → SEBAGIAN F188); `docs/source/riset-pengaturan.md` (status F188).

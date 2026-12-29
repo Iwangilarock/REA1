@@ -2179,6 +2179,13 @@
             <label style="display:inline-flex;gap:4px;align-items:center"><input id="tiCreditable" type="checkbox" checked /> Dapat dikreditkan</label>
             <button id="tiSave">Terbitkan Faktur Pajak</button>
           </div>
+          <div class="row" style="margin-top:8px">
+            <label>Email Massal Faktur Pajak Keluaran — Bulan (YYYY-MM)<input id="tiEmailMonth" placeholder="2026-01" /></label>
+            <button id="tiEmailQueue" class="ghost">Lihat Antrean</button>
+            <button id="tiEmailBatch">Email Massal</button>
+          </div>
+          <p id="tiEmailMsg" class="msg"></p>
+          <table><thead><tr><th>Tanggal</th><th>No Internal</th><th>NSFP</th><th>Lawan</th><th>Email Pelanggan</th><th>Siap</th></tr></thead><tbody id="tiEmailBody"></tbody></table>
           <p id="tiMsg" class="msg"></p>
           <table><thead><tr><th>No Internal</th><th>Tanggal</th><th>NSFP</th><th>Arah</th><th>Lawan</th><th>NPWP</th><th>Kode</th><th class="num">DPP</th><th class="num">PPN</th><th class="num">PPNBM</th><th>Kredit</th><th>Status</th><th>Email</th><th></th></tr></thead><tbody id="tiBody"></tbody></table>
           <div class="row" style="margin-top:8px">
@@ -8026,6 +8033,24 @@
           $("tiPartner").value = ""; $("tiNpwp").value = ""; $("tiDpp").value = ""; $("tiPpn").value = ""; $("tiPpnbm").value = "";
           await loadTaxTab();
         } catch (e) { setMsg("tiMsg", e.message, "err"); }
+      };
+      $("tiEmailQueue").onclick = async () => {
+        try {
+          const m = $("tiEmailMonth").value.trim();
+          const r = await api(`/tax-invoices/email-queue${m ? `?month=${encodeURIComponent(m)}` : ""}`);
+          $("tiEmailBody").innerHTML = (r.data || []).map((x) => `<tr><td>${x.date}</td><td>${x.number}</td><td>${x.taxInvoiceNo}</td><td>${x.partnerName}</td><td>${x.email || "(kosong)"}</td><td>${x.ready ? "Siap" : "Tidak"}</td></tr>`).join("");
+          setMsg("tiEmailMsg", `Antrean ${r.total} faktur · ${r.ready} siap dikirim · ${r.missingEmail} tanpa email`, r.missingEmail ? "err" : "ok");
+        } catch (e) { setMsg("tiEmailMsg", e.message, "err"); }
+      };
+      $("tiEmailBatch").onclick = async () => {
+        const m = $("tiEmailMonth").value.trim();
+        if (!m) { setMsg("tiEmailMsg", "Isi bulan (YYYY-MM) terlebih dahulu", "err"); return; }
+        try {
+          const r = await api("/tax-invoices/email-batch", { method: "POST", body: JSON.stringify({ month: m }) });
+          const skipped = (r.skipped || []).map((x) => `${x.taxInvoiceNo}: ${x.reason}`).join("; ");
+          setMsg("tiEmailMsg", `Terkirim ${r.sentCount} dari ${r.total} faktur${r.skippedCount ? ` · dilewati ${r.skippedCount}${skipped ? ` (${skipped})` : ""}` : ""}`, r.skippedCount ? "err" : "ok");
+          await loadTaxTab();
+        } catch (e) { setMsg("tiEmailMsg", e.message, "err"); }
       };
       const vatQuery = () => {
         const q = new URLSearchParams();

@@ -935,6 +935,115 @@ export async function emailTaxInvoice(
   };
 }
 
+// F188: email faktur pajak keluaran massal — antrean faktur POSTED belum terkirim
+// dicocokkan ke email pelanggan lewat faktur penjualan/PO, NPWP, lalu nama lawan.
+const EMAIL_QUEUE_SELECT = `
+  SELECT ti.id, ti.number, ti.tax_invoice_no, ti.date, ti.partner_name, ti.partner_npwp,
+         ti.dpp, ti.ppn, ti.ppnbm,
+         COALESCE(
+           (SELECT NULLIF(c.email, '') FROM sales_invoices si
+              JOIN sales_orders so ON so.id = si.so_id AND so.company_id = si.company_id
+              JOIN contacts c ON c.id = so.customer_id AND c.company_id = si.company_id
+             WHERE si.id = ti.sales_invoice_id AND si.company_id = ti.company_id LIMIT 1),
+           (SELECT NULLIF(c.email, '') FROM contacts c
+             WHERE c.company_id = ti.company_id AND ti.partner_npwp <> '' AND c.npwp = ti.partner_npwp LIMIT 1),
+           (SELECT NULLIF(c.email, '') FROM contacts c
+             WHERE c.company_id = ti.company_id AND lower(c.name) = lower(ti.partner_name) LIMIT 1),
+           ''
+         ) AS email
+    FROM tax_invoices ti
+   WHERE ti.company_id = $1 AND ti.status = 'POSTED' AND ti.direction = 'OUT' AND ti.emailed_at IS NULL`;
+
+interface EmailQueueRow {
+  id: string; number: string; tax_invoice_no: string; date: string | Date;
+  partner_name: string; partner_npwp: string; dpp: string; ppn: string; ppnbm: string; email: string;
+}
+
+export async function taxInvoiceEmailQueue(db: Queryable, companyId: string, month?: string) {
+  const m = month ? validMonth(month) : null;
+  const r = await db.query<EmailQueueRow>(
+    `${EMAIL_QUEUE_SELECT} AND ($2::text IS NULL OR to_char(ti.date, 'YYYY-MM') = $2)
+      ORDER BY ti.date, ti.number`,
+    [companyId, m],
+  );
+  const data = r.rows.map((x) => ({
+    id: x.id, number: x.number, taxInvoiceNo: x.tax_invoice_no, date: dateIso(x.date),
+    partnerName: x.partner_name, partnerNpwp: x.partner_npwp ?? "",
+    dpp: x.dpp, ppn: x.ppn, ppnbm: x.ppnbm ?? "0", email: x.email ?? "",
+    ready: isValidEmail(String(x.email ?? "").trim()),
+  }));
+  return {
+    month: m,
+    data,
+    total: data.length,
+    ready: data.filter((x) => x.ready).length,
+    missingEmail: data.filter((x) => !x.ready).length,
+  };
+}
+
+export async function emailTaxInvoiceBatch(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  body: { month?: string; ids?: string[] } = {},
+) {
+  const month = body?.month ? validMonth(body.month) : null;
+  const rawIds = Array.isArray(body?.ids) ? body.ids : [];
+  const ids = rawIds.map((v) => String(v ?? "").trim()).filter(Boolean);
+  if (!month && !ids.length) throw new LedgerError("month or ids required", 400);
+  if (ids.some((id) => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))) {
+    throw new LedgerError("Invalid tax invoice id", 400);
+  }
+  const smtp = await db.query<{ smtp_host: string }>(
+    `SELECT smtp_host FROM company_settings WHERE company_id = $1`,
+    [ctx.companyId],
+  );
+  if (!smtp.rows[0]?.smtp_host) throw new LedgerError("SMTP not configured", 400);
+
+  let rows: EmailQueueRow[];
+  if (ids.length) {
+    const r = await db.query<EmailQueueRow>(
+      `${EMAIL_QUEUE_SELECT} AND ti.id = ANY($2::uuid[]) ORDER BY ti.date, ti.number`,
+      [ctx.companyId, ids],
+    );
+    rows = r.rows;
+  } else {
+    const r = await db.query<EmailQueueRow>(
+      `${EMAIL_QUEUE_SELECT} AND to_char(ti.date, 'YYYY-MM') = $2 ORDER BY ti.date, ti.number`,
+      [ctx.companyId, month],
+    );
+    rows = r.rows;
+  }
+
+  const sent: { id: string; taxInvoiceNo: string; to: string; emailedAt: unknown }[] = [];
+  const skipped: { id: string; taxInvoiceNo: string; partnerName: string; reason: string }[] = [];
+  for (const row of rows) {
+    const to = String(row.email ?? "").trim();
+    if (!to) {
+      skipped.push({ id: row.id, taxInvoiceNo: row.tax_invoice_no, partnerName: row.partner_name, reason: "Recipient email required" });
+      continue;
+    }
+    if (!isValidEmail(to)) {
+      skipped.push({ id: row.id, taxInvoiceNo: row.tax_invoice_no, partnerName: row.partner_name, reason: "Invalid recipient email" });
+      continue;
+    }
+    try {
+      const out = await emailTaxInvoice(db, ctx, row.id, { to });
+      sent.push({ id: row.id, taxInvoiceNo: row.tax_invoice_no, to, emailedAt: out.emailedAt });
+    } catch (e) {
+      if (!(e instanceof LedgerError)) throw e;
+      skipped.push({ id: row.id, taxInvoiceNo: row.tax_invoice_no, partnerName: row.partner_name, reason: e.message });
+    }
+  }
+  return {
+    month,
+    total: rows.length,
+    sentCount: sent.length,
+    skippedCount: skipped.length,
+    sent,
+    skipped,
+  };
+}
+
 function escapeHtml(v: string): string {
   return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
 }

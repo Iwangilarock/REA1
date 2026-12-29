@@ -4,7 +4,7 @@ import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
 import { toCsv } from "./report-csv.js";
-import { efakturCsv, efakturXml, emailTaxInvoice, vatReturnCsv } from "./tax.service.js";
+import { efakturCsv, efakturXml, emailTaxInvoice, emailTaxInvoiceBatch, taxInvoiceEmailQueue, vatReturnCsv } from "./tax.service.js";
 import { getSptPpn1111, sptPpn1111CoretaxCsv, sptPpn1111IndukCsv, sptPpn1111LampiranCsv } from "./spt-ppn.service.js";
 import {
   createSerial,
@@ -226,6 +226,21 @@ export class TaxController {
     await requireModulePermission(db, ctx, "tax");
     requireWrite(ctx);
     return emailTaxInvoice(db, ctx, id, body ?? {});
+  }
+
+  @Get("tax-invoices/email-queue")
+  async emailQueue(@Req() req: Request, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return taxInvoiceEmailQueue(db, ctx.companyId, month || undefined);
+  }
+
+  @Post("tax-invoices/email-batch")
+  async emailBatch(@Req() req: Request, @Body() body: { month?: string; ids?: string[] }) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    return emailTaxInvoiceBatch(db, ctx, body ?? {});
   }
 
   @Post("tax-invoices/:id/replace")
