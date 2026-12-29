@@ -579,8 +579,12 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   + total) dan `GET /reports/payroll-summary`; UI menampilkan tabel SPT Masa PPN (keluaran/masukan) dan
   payroll. **F213**: Daftar PPN Keluaran & Masukan terpisah `GET /reports/vat-invoice-list` (+`.csv`) dengan
   filter tipe (`ALL|OUTPUT|INPUT`), masa `month` atau rentang `from`/`to`, status kredit
-  (`CREDITED|NOT_CREDITED`), ringkasan total + per-arah, faktur VOID dikecualikan, UI tab Pajak. Sisa: belum
-  ada rekap 1721/23/15/4(2), belum ada filter cabang.
+  (`CREDITED|NOT_CREDITED`), ringkasan total + per-arah, faktur VOID dikecualikan, UI tab Pajak. **F214**: rekap
+  PPh potong/pungut lintas jenis per masa `GET /reports/withholding-recap` (+`.csv`) — satukan
+  `pph21_withholdings`, `pph23_withholdings`, `pph_final_withholdings` (jenis `PPH21|PPH23|PPH15|PPH42|PPH22|PPH24|PPH26|PPH_FINAL`),
+  filter `year`/`month`/`kind`/`type` (`WITHHELD|RECEIVED`), ringkasan total, per jenis, per arah, baris di-group
+  per bulan × jenis × arah, status VOID dikecualikan; UI tab Pajak bagian "Rekap PPh Potong/Pungut per Masa".
+  Sisa: belum ada filter cabang.
 
 ---
 

@@ -2343,6 +2343,19 @@
           <p id="vatListSummary"></p>
           <table><thead><tr><th>Tipe</th><th>Tanggal</th><th>No Internal</th><th>NSFP</th><th>Lawan</th><th>NPWP</th><th>Kode</th><th class="num">DPP</th><th class="num">PPN</th><th class="num">PPNBM</th><th>Kredit</th><th>Keterangan</th></tr></thead><tbody id="vatListBody"></tbody></table>
 
+          <h4 style="font-size:13px;color:var(--mut);margin-top:16px">Rekap PPh Potong/Pungut per Masa (21/23/15/4(2)/22/24/26/Final)</h4>
+          <div class="row" style="margin-bottom:8px">
+            <label>Tahun (YYYY)<input id="whRecapYear" placeholder="2026" /></label>
+            <label>Bulan (YYYY-MM)<input id="whRecapMonth" placeholder="2026-01" /></label>
+            <label>Jenis<select id="whRecapKind"><option value="">Semua</option><option value="PPH21">PPh 21</option><option value="PPH23">PPh 23</option><option value="PPH15">PPh 15</option><option value="PPH42">PPh 4(2)</option><option value="PPH22">PPh 22</option><option value="PPH24">PPh 24</option><option value="PPH26">PPh 26</option><option value="PPH_FINAL">PPh Final</option></select></label>
+            <label>Arah<select id="whRecapType"><option value="ALL">Semua</option><option value="WITHHELD">Dipotong</option><option value="RECEIVED">Diterima</option></select></label>
+            <button id="whRecapLoad">Tampilkan Rekap PPh</button>
+            <button id="whRecapCsv" class="ghost">CSV Rekap PPh</button>
+          </div>
+          <p id="whRecapMsg" class="msg"></p>
+          <p id="whRecapSummary"></p>
+          <table><thead><tr><th>Bulan</th><th>Jenis Pajak</th><th>Arah</th><th class="num">Jumlah</th><th class="num">DPP</th><th class="num">Pajak</th></tr></thead><tbody id="whRecapBody"></tbody></table>
+
           <h4 style="font-size:13px;color:var(--mut);margin-top:16px">Formulir 1111 (SPT Masa PPN)</h4>
           <div class="row" style="margin-bottom:8px">
             <label>PPN Disetor Dimuka<input id="vat1111Advance" type="number" step="0.01" /></label>
@@ -8479,6 +8492,26 @@
         } catch (e) { setMsg("vatListMsg", e.message, "err"); }
       };
       $("vatListCsv").onclick = () => { const qs = vatListQuery(); downloadAuthed(`/reports/vat-invoice-list.csv${qs ? `?${qs}` : ""}`, "vatListMsg"); };
+      // F214: Rekap PPh potong/pungut lintas jenis per masa.
+      const whRecapQuery = () => {
+        const q = new URLSearchParams();
+        if ($("whRecapYear").value) q.set("year", $("whRecapYear").value.trim());
+        if ($("whRecapMonth").value) q.set("month", $("whRecapMonth").value.trim());
+        if ($("whRecapKind").value) q.set("kind", $("whRecapKind").value);
+        if ($("whRecapType").value && $("whRecapType").value !== "ALL") q.set("type", $("whRecapType").value);
+        return q.toString();
+      };
+      $("whRecapLoad").onclick = async () => {
+        try {
+          const qs = whRecapQuery();
+          const r = await api(`/reports/withholding-recap${qs ? `?${qs}` : ""}`);
+          const h = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+          $("whRecapBody").innerHTML = (r.rows || []).map((x) => `<tr><td>${h(x.month)}</td><td>${h(x.label)}</td><td>${h(x.directionLabel)}</td><td class="num">${x.count}</td><td class="num">${money(x.base)}</td><td class="num">${money(x.amount)}</td></tr>`).join("");
+          $("whRecapSummary").innerHTML = `Rekap PPh ${r.count} baris · Dipotong <b>${money(r.byType.withheld.amount)}</b> (${r.byType.withheld.count}) · Diterima <b>${money(r.byType.received.amount)}</b> (${r.byType.received.count}) · Total DPP <b>${money(r.summary.base)}</b> · Total Pajak <b>${money(r.summary.amount)}</b>`;
+          setMsg("whRecapMsg", `Rekap PPh: ${r.count} baris`, "ok");
+        } catch (e) { setMsg("whRecapMsg", e.message, "err"); }
+      };
+      $("whRecapCsv").onclick = () => { const qs = whRecapQuery(); downloadAuthed(`/reports/withholding-recap.csv${qs ? `?${qs}` : ""}`, "whRecapMsg"); };
       function vat1111Query() {
         const prior = $("vatPrior").value;
         const advance = $("vat1111Advance").value;

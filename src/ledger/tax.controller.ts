@@ -17,6 +17,10 @@ import {
 import { getSptPpn1111, sptPpn1111CoretaxCsv, sptPpn1111IndukCsv, sptPpn1111LampiranCsv } from "./spt-ppn.service.js";
 import { vatInvoiceList as vatInvoiceListSvc, vatInvoiceListCsv as vatInvoiceListCsvSvc } from "./vat-list.service.js";
 import {
+  withholdingRecap as withholdingRecapSvc,
+  withholdingRecapCsv as withholdingRecapCsvSvc,
+} from "./withholding-recap.service.js";
+import {
   createSerial,
   createTax,
   createTaxInvoice,
@@ -486,6 +490,37 @@ export class TaxController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
     const table = await vatInvoiceListCsvSvc(db, ctx.companyId, { type, month, from, to, creditable });
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  // F214: Rekap PPh potong/pungut lintas jenis per masa (21/23/15/4(2)/22/24/26/Final) + CSV.
+  @Get("reports/withholding-recap")
+  async withholdingRecap(
+    @Req() req: Request,
+    @Query("year") year?: string,
+    @Query("month") month?: string,
+    @Query("kind") kind?: string,
+    @Query("type") type?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return withholdingRecapSvc(db, ctx.companyId, { year, month, kind, type });
+  }
+
+  @Get("reports/withholding-recap.csv")
+  async withholdingRecapCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("year") year?: string,
+    @Query("month") month?: string,
+    @Query("kind") kind?: string,
+    @Query("type") type?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await withholdingRecapCsvSvc(db, ctx.companyId, { year, month, kind, type });
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));
