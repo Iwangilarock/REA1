@@ -7832,13 +7832,27 @@
         try {
           const r = await api("/tax-invoices");
           $("tiBody").innerHTML = (r.data || []).map((x) => `<tr><td>${x.number}</td><td>${x.date}</td><td>${x.tax_invoice_no}</td><td>${x.direction}</td><td>${x.partner_name}</td><td>${x.partner_npwp || ""}</td><td>${x.transaction_code || ""}</td>
-            <td class="num">${money(x.dpp)}</td><td class="num">${money(x.ppn)}</td><td class="num">${money(x.ppnbm)}</td><td>${x.creditable === false ? "Tidak" : "Ya"}</td><td>${x.status}</td>
+            <td class="num">${money(x.dpp)}</td><td class="num">${money(x.ppn)}</td><td class="num">${money(x.ppnbm)}</td><td>${x.creditable === false ? "Tidak" : "Ya"}</td><td>${x.status === "REPLACED" ? "Diganti" : x.replacement_seq ? `Pengganti ${x.replacement_seq} dari ${x.replaces_number || ""}` : x.status}</td>
             <td>${x.emailed_at ? `Terkirim ke ${x.emailed_to || ""}` : ""}</td>
-            <td>${x.status === "POSTED" ? `<button class="ghost tiEmail" data-id="${x.id}">Email</button> <button class="ghost tiVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
+            <td>${x.status === "POSTED" ? `<button class="ghost tiEmail" data-id="${x.id}">Email</button> <button class="ghost tiReplace" data-id="${x.id}">Pengganti</button> <button class="ghost tiVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
           $("tiBody").querySelectorAll(".tiEmail").forEach((b) => b.onclick = async () => {
             const to = prompt("Email tujuan faktur pajak");
             if (!to) return;
             try { await api(`/tax-invoices/${b.dataset.id}/email`, { method: "POST", body: JSON.stringify({ to }) }); setMsg("tiMsg", "Email faktur pajak terkirim", "ok"); await loadTaxTab(); }
+            catch (e2) { setMsg("tiMsg", e2.message, "err"); }
+          });
+          $("tiBody").querySelectorAll(".tiReplace").forEach((b) => b.onclick = async () => {
+            const dpp = prompt("DPP baru (kosong = sama dengan faktur lama)");
+            if (dpp === null) return;
+            const ppn = prompt("PPN baru (kosong = sama)");
+            if (ppn === null) return;
+            const description = prompt("Keterangan baru (kosong = sama)");
+            if (description === null) return;
+            const body: any = {};
+            if (dpp !== "") body.dpp = dpp;
+            if (ppn !== "") body.ppn = ppn;
+            if (description !== "") body.description = description;
+            try { await api(`/tax-invoices/${b.dataset.id}/replace`, { method: "POST", body: JSON.stringify(body) }); setMsg("tiMsg", "Faktur pajak pengganti diterbitkan", "ok"); await loadTaxTab(); }
             catch (e2) { setMsg("tiMsg", e2.message, "err"); }
           });
           $("tiBody").querySelectorAll(".tiVoid").forEach((b) => b.onclick = async () => {

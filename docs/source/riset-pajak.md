@@ -342,8 +342,11 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   `dpp`, `ppn`, `tax_invoice_no` unik per perusahaan, `sales_invoice_id` opsional yang mengambil DPP/PPN dari
   faktur penjualan), `POST /tax-invoices` (wajib tersedia seri NSFP, nomor internal `FP-…`, tanpa jurnal),
   `GET /tax-invoices?direction=&month=`, `POST /tax-invoices/:id/void` (status VOID, ditolak bila sudah VOID);
-  UI tabel Faktur Pajak + tombol void. Belum ada alur khusus faktur pajak masukan (impor dari lawan, kode
-  transaksi), belum ada faktur pajak pengganti, belum ada tautan otomatis ke faktur pembelian.
+  UI tabel Faktur Pajak + tombol void. Faktur pajak pengganti (F186): `POST /tax-invoices/:id/replace`
+  menerbitkan versi baru dengan NSFP sama, `replaces_id`/`replacement_seq`, faktur lama menjadi `REPLACED`
+  (tidak bisa di-void/diganti ulang), `FG_PENGGANTI=1` di CSV e-Faktur dan `<Pengganti>` di XML. Belum ada
+  alur khusus faktur pajak masukan (impor dari lawan, kode transaksi), belum ada tautan otomatis ke faktur
+  pembelian.
 
 ### 2.14 SmartLink Tax — e-Faktur CTAS
 

@@ -495,24 +495,124 @@ export async function createTaxInvoice(
     transaction_code: transactionCode,
     creditable,
     status: "POSTED",
+    replaces_id: null,
+    replacement_seq: 0,
+  };
+}
+
+// F186: Faktur Pajak Pengganti — terbitkan faktur pengganti dengan NSFP yang sama;
+// faktur lama menjadi REPLACED sehingga laporan/e-Faktur hanya memuat versi terbaru.
+export async function replaceTaxInvoice(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  id: string,
+  body: {
+    date?: string;
+    partnerName?: string;
+    partnerNpwp?: string;
+    dpp?: string | number;
+    ppn?: string | number;
+    ppnbm?: string | number;
+    description?: string;
+    transactionCode?: string;
+    creditable?: boolean;
+  } = {},
+) {
+  await assertModuleEnabled(db, ctx.companyId, "tax");
+  const cur = await db.query<{
+    id: string; number: string; date: string; tax_invoice_no: string; direction: string; partner_name: string;
+    dpp: string; ppn: string; ppnbm: string; description: string; sales_invoice_id: string | null;
+    partner_npwp: string; transaction_code: string; creditable: boolean; status: string; replacement_seq: number;
+  }>(
+    `SELECT id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, ppnbm, description,
+            sales_invoice_id, partner_npwp, transaction_code, creditable, status, replacement_seq
+       FROM tax_invoices WHERE id = $1 AND company_id = $2`,
+    [id, ctx.companyId],
+  );
+  const orig = cur.rows[0];
+  if (!orig) throw new LedgerError("Tax invoice not found", 404);
+  if (orig.status === "VOID") throw new LedgerError("Cannot replace voided tax invoice", 400);
+  if (orig.status === "REPLACED") throw new LedgerError("Tax invoice already replaced", 400);
+
+  const date = body.date === undefined || body.date === null || body.date === "" ? dateIso(orig.date) : String(body.date).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new LedgerError("Invalid date", 400);
+  const partnerName = body.partnerName ? String(body.partnerName) : orig.partner_name;
+  if (!partnerName) throw new LedgerError("partnerName required", 400);
+  const partnerNpwp = body.partnerNpwp === undefined ? orig.partner_npwp : String(body.partnerNpwp);
+  const transactionCode = body.transactionCode ? String(body.transactionCode) : orig.transaction_code || "04";
+  if (!/^\d{2}$/.test(transactionCode)) throw new LedgerError("transactionCode must be 2 digits", 400);
+  if (body.creditable !== undefined && typeof body.creditable !== "boolean") {
+    throw new LedgerError("creditable must be a boolean", 400);
+  }
+  const creditable = body.creditable ?? orig.creditable;
+  const description = body.description === undefined ? orig.description : String(body.description);
+
+  const pick = (v: string | number | undefined, fallback: string) =>
+    v === undefined || v === null || v === "" ? dec(fallback) : dec(v);
+  const dpp = pick(body.dpp, orig.dpp);
+  const ppn = pick(body.ppn, orig.ppn);
+  const ppnbm = pick(body.ppnbm, orig.ppnbm);
+  if (dpp < 0n || ppn < 0n || ppnbm < 0n) throw new LedgerError("DPP, PPN and PPNBM must be non-negative", 400);
+  if (dpp === 0n && ppn === 0n) throw new LedgerError("DPP and PPN cannot both be zero", 400);
+
+  const seq = Number(orig.replacement_seq ?? 0) + 1;
+  const newId = randomUUID();
+  const number = await nextNumber(db, ctx.companyId, "FP", "tax_invoices", undefined, ctx.userId);
+
+  await db.query(`UPDATE tax_invoices SET status = 'REPLACED' WHERE id = $1 AND company_id = $2`, [orig.id, ctx.companyId]);
+  await db.query(
+    `INSERT INTO tax_invoices
+       (id, company_id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, ppnbm, description,
+        sales_invoice_id, partner_npwp, transaction_code, creditable, replaces_id, replacement_seq)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+    [newId, ctx.companyId, number, date, orig.tax_invoice_no, orig.direction, partnerName, fmt(dpp), fmt(ppn), fmt(ppnbm),
+      description, orig.sales_invoice_id, partnerNpwp, transactionCode, creditable, orig.id, seq],
+  );
+  await audit(db, {
+    companyId: ctx.companyId, userId: ctx.userId, action: "POST", entity: "tax_invoice", entityId: newId,
+    detail: { number, taxInvoiceNo: orig.tax_invoice_no, replaces: orig.number, replacementSeq: seq },
+  });
+  return {
+    id: newId,
+    number,
+    date,
+    tax_invoice_no: orig.tax_invoice_no,
+    direction: orig.direction,
+    partner_name: partnerName,
+    dpp: fmt(dpp),
+    ppn: fmt(ppn),
+    ppnbm: fmt(ppnbm),
+    description,
+    sales_invoice_id: orig.sales_invoice_id,
+    partner_npwp: partnerNpwp,
+    transaction_code: transactionCode,
+    creditable,
+    status: "POSTED",
+    replaces_id: orig.id,
+    replaces_number: orig.number,
+    replacement_seq: seq,
   };
 }
 
 export async function listTaxInvoices(db: Queryable, companyId: string, direction?: string, month?: string) {
-  const where = ["company_id = $1"];
+  const where = ["t.company_id = $1"];
   const params: unknown[] = [companyId];
-  if (direction) { params.push(direction); where.push(`direction = $${params.length}`); }
-  if (month) { params.push(month); where.push(`to_char(date,'YYYY-MM') = $${params.length}`); }
+  if (direction) { params.push(direction); where.push(`t.direction = $${params.length}`); }
+  if (month) { params.push(month); where.push(`to_char(t.date,'YYYY-MM') = $${params.length}`); }
   const r = await db.query<{
     id: string; number: string; date: string; tax_invoice_no: string; direction: string; partner_name: string;
     dpp: string; ppn: string; ppnbm: string; description: string; sales_invoice_id: string | null;
     partner_npwp: string; transaction_code: string; creditable: boolean; status: string; created_at: string;
     emailed_at: string | null; emailed_to: string | null;
+    replaces_id: string | null; replacement_seq: number; replaces_number: string | null;
   }>(
-    `SELECT id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, ppnbm, description,
-            sales_invoice_id, partner_npwp, transaction_code, creditable, status, created_at, emailed_at, emailed_to
-       FROM tax_invoices WHERE ${where.join(" AND ")}
-      ORDER BY date DESC, number DESC`,
+    `SELECT t.id, t.number, t.date, t.tax_invoice_no, t.direction, t.partner_name, t.dpp, t.ppn, t.ppnbm, t.description,
+            t.sales_invoice_id, t.partner_npwp, t.transaction_code, t.creditable, t.status, t.created_at, t.emailed_at, t.emailed_to,
+            t.replaces_id, t.replacement_seq, o.number AS replaces_number
+       FROM tax_invoices t
+       LEFT JOIN tax_invoices o ON o.id = t.replaces_id AND o.company_id = t.company_id
+      WHERE ${where.join(" AND ")}
+      ORDER BY t.date DESC, t.number DESC`,
     params,
   );
   return {
@@ -541,6 +641,7 @@ export interface EfakturRow {
   description: string;
   sales_invoice_id: string | null;
   so_number?: string | null;
+  replacement_seq?: number | null;
 }
 
 // F156: referensi nomor faktur pajak / nomor pesanan pada output e-Faktur mengikuti preferensi profil pajak.
@@ -630,7 +731,7 @@ export async function efakturCsv(
   const prefs = await getSettings(db, companyId);
   const r = await db.query<EfakturRow>(
     `SELECT t.number, t.date, t.tax_invoice_no, t.direction, t.partner_name, t.partner_npwp, t.transaction_code,
-            t.dpp, t.ppn, t.ppnbm, t.description, t.sales_invoice_id, so.number AS so_number
+            t.dpp, t.ppn, t.ppnbm, t.description, t.sales_invoice_id, so.number AS so_number, t.replacement_seq
        FROM tax_invoices t
        LEFT JOIN sales_invoices si ON si.id = t.sales_invoice_id AND si.company_id = t.company_id
        LEFT JOIN sales_orders so ON so.id = si.so_id AND so.company_id = t.company_id
@@ -651,7 +752,7 @@ export async function efakturCsv(
       return [
         "FK",
         row.transaction_code || "04",
-        "0",
+        row.replacement_seq ? "1" : "0",
         row.tax_invoice_no.split("-").pop() ?? "",
         mm,
         yyyy,
@@ -688,7 +789,7 @@ export async function efakturCsv(
     const fkBase: (string | number)[] = [
       "FK",
       inv.transaction_code || "04",
-      "0",
+      inv.replacement_seq ? "1" : "0",
       nomor,
       mm,
       yyyy,
@@ -846,6 +947,7 @@ export async function voidTaxInvoice(db: Queryable, ctx: { companyId: string; us
   const row = r.rows[0];
   if (!row) throw new LedgerError("Tax invoice not found", 404);
   if (row.status === "VOID") throw new LedgerError("Tax invoice already void", 400);
+  if (row.status === "REPLACED") throw new LedgerError("Tax invoice already replaced", 400);
   await db.query(`UPDATE tax_invoices SET status = 'VOID' WHERE id = $1 AND company_id = $2`, [id, ctx.companyId]);
   await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "VOID", entity: "tax_invoice", entityId: id, detail: { number: row.number } });
   return { id, number: row.number, status: "VOID" };
@@ -994,10 +1096,10 @@ export async function efakturXml(db: Queryable, companyId: string, direction?: s
   const r = await db.query<{
     number: string; date: string; tax_invoice_no: string; direction: string; partner_name: string;
     partner_npwp: string; transaction_code: string; dpp: string; ppn: string; ppnbm: string; description: string;
-    so_number: string | null;
+    so_number: string | null; replacement_seq: number | null;
   }>(
     `SELECT t.number, t.date, t.tax_invoice_no, t.direction, t.partner_name, t.partner_npwp, t.transaction_code,
-            t.dpp, t.ppn, t.ppnbm, t.description, so.number AS so_number
+            t.dpp, t.ppn, t.ppnbm, t.description, so.number AS so_number, t.replacement_seq
        FROM tax_invoices t
        LEFT JOIN sales_invoices si ON si.id = t.sales_invoice_id AND si.company_id = t.company_id
        LEFT JOIN sales_orders so ON so.id = si.so_id AND so.company_id = t.company_id
@@ -1020,6 +1122,7 @@ export async function efakturXml(db: Queryable, companyId: string, direction?: s
     lines.push(`    <PPN>${xmlEscape(fmt(dec(row.ppn)))}</PPN>`);
     lines.push(`    <PPNBM>${xmlEscape(fmt(dec(row.ppnbm)))}</PPNBM>`);
     lines.push(`    <Keterangan>${xmlEscape(row.description)}</Keterangan>`);
+    if (row.replacement_seq) lines.push(`    <Pengganti>${xmlEscape(String(row.replacement_seq))}</Pengganti>`);
     const ref = efakturRefText(row, prefs);
     if (ref) lines.push(`    <Referensi>${xmlEscape(ref)}</Referensi>`);
     lines.push("  </Faktur>");

@@ -14,6 +14,7 @@ import {
   listSerials,
   listTaxInvoices,
   listTaxes,
+  replaceTaxInvoice,
   updateTax,
   vatReturn,
   voidTaxInvoice,
@@ -225,6 +226,22 @@ export class TaxController {
     await requireModulePermission(db, ctx, "tax");
     requireWrite(ctx);
     return emailTaxInvoice(db, ctx, id, body ?? {});
+  }
+
+  @Post("tax-invoices/:id/replace")
+  async replaceInvoice(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body()
+    body: {
+      date?: string; partnerName?: string; partnerNpwp?: string; dpp?: string | number; ppn?: string | number;
+      ppnbm?: string | number; description?: string; transactionCode?: string; creditable?: boolean;
+    },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    return replaceTaxInvoice(db, ctx, id, body ?? {});
   }
 
   @Post("tax-invoices/:id/void")
