@@ -1096,3 +1096,10 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - UI: `public/index.html` — opsi "Harian" pada select `numReset`.
 - Test: `test/f167-numbering-daily-reset.test.ts` — counter reset tiap hari (`2026-12-29` → 001/002, `2026-12-30` → 001/002), daftar counter per tanggal, set counter via `date`, period key bulanan/tanggal invalid ditolak 400, preview per hari, `Invalid reset period` untuk `WEEKLY`.
 - Docs: `docs/source/riset-pengaturan.md` Penomoran → reset `NONE`/`YEARLY`/`MONTHLY`/`DAILY` (F167); tidak ada route baru.
+
+### F168 — Rentang Umur Piutang/Utang Kustom
+- Preferensi: `src/ledger/module-preferences.service.ts` — field `general.agingRanges` (string, pola `^\d+(,\d+)*$`, default `""` = otomatis 30/60/90), validasi pola di `normalizeValue` (400 `Invalid Rentang Umur Piutang/Utang ...`).
+- Service: `src/ledger/reports.service.ts` — `agingConfig()` mem-parse `agingRanges` (mis. `"14,30,60"`) menjadi `bounds` + `buckets` (`1_14`, `15_30`, `31_60`, `OVER_60`); nilai tidak menaik/bukan bulat positif diabaikan → default; `agingBucket()` memakai `bounds`; `agingResult()` mengembalikan `buckets`; `agingChart()` membangun daftar & label bucket dari `cfg.buckets` (label `1-14`, `15-30`, `>60`) sehingga umur piutang, umur utang, grafik, dan CSV ikut menyesuaikan.
+- UI: field baru otomatis tampil di Preferensi Modul → Umum (input teks).
+- Test: `test/f168-aging-ranges.test.ts` — 5 faktur umur 10/29/60/121 hari + belum jatuh tempo → bucket kustom (`d1_14`, `d15_30`, `d31_60`, `over_60`, `current`), grafik label `1-14`/`>60`, CSV memuat `>60`, pola invalid 400, rentang tidak menaik → kembali default 30/60/90.
+- Docs: `docs/source/riset-pengaturan.md` 1.7 Tab Lain-lain → rentang umur kustom ADA (F168).

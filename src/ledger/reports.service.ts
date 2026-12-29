@@ -26,6 +26,7 @@ function daysBetween(from: string, to: string): number {
 type AgingConfig = {
   base: "INVOICE_DATE" | "DUE_DATE";
   days: number;
+  bounds: number[];
   buckets: string[];
 };
 
@@ -34,15 +35,31 @@ async function agingConfig(db: Queryable, companyId: string): Promise<AgingConfi
   const base = String(p.agingBase) === "INVOICE_DATE" ? "INVOICE_DATE" : "DUE_DATE";
   const raw = Number(p.defaultReceivableAgingDays);
   const days = Number.isInteger(raw) && raw >= 1 ? raw : 30;
-  return { base, days, buckets: ["1_" + days, `${days + 1}_${days * 2}`, `${days * 2 + 1}_${days * 3}`, `OVER_${days * 3}`] };
+  // F168: rentang umur kustom (mis. "14,30,60,90"); nilai tidak menaik diabaikan → default.
+  let bounds = [days, days * 2, days * 3];
+  const rawRanges = String(p.agingRanges ?? "").trim();
+  if (rawRanges) {
+    const parsed = rawRanges.split(",").map((x) => Number(x.trim()));
+    if (parsed.length && parsed.every((n, i) => Number.isInteger(n) && n >= 1 && (i === 0 || n > parsed[i - 1]))) {
+      bounds = parsed;
+    }
+  }
+  const buckets: string[] = [];
+  let prev = 1;
+  for (const b of bounds) {
+    buckets.push(`${prev}_${b}`);
+    prev = b + 1;
+  }
+  buckets.push(`OVER_${bounds[bounds.length - 1]}`);
+  return { base, days, bounds, buckets };
 }
 
 function agingBucket(days: number, cfg: AgingConfig): string {
   if (days <= 0) return "CURRENT";
-  if (days <= cfg.days) return cfg.buckets[0];
-  if (days <= cfg.days * 2) return cfg.buckets[1];
-  if (days <= cfg.days * 3) return cfg.buckets[2];
-  return cfg.buckets[3];
+  for (let i = 0; i < cfg.bounds.length; i++) {
+    if (days <= cfg.bounds[i]) return cfg.buckets[i];
+  }
+  return cfg.buckets[cfg.buckets.length - 1];
 }
 
 function agingTotalKey(bucket: string): string {
@@ -57,7 +74,7 @@ function agingResult(cfg: AgingConfig, sums: Record<string, bigint>) {
     total += sums[k];
   }
   out.total = fmt(total);
-  return { aging_base: cfg.base, bucket_days: cfg.days, totals: out };
+  return { aging_base: cfg.base, bucket_days: cfg.days, buckets: cfg.buckets, totals: out };
 }
 
 export async function agingReceivable(db: Queryable, companyId: string, asOfRaw: string | undefined) {
@@ -203,15 +220,9 @@ export async function agingChart(db: Queryable, companyId: string, kindRaw: stri
   const base = kind === "PAYABLE"
     ? await agingPayable(db, companyId, asOfRaw)
     : await agingReceivable(db, companyId, asOfRaw);
-  const d = Number(base.bucket_days) || 30;
-  const bucketKeys = ["CURRENT", `1_${d}`, `${d + 1}_${d * 2}`, `${d * 2 + 1}_${d * 3}`, `OVER_${d * 3}`];
-  const labels: Record<string, string> = {
-    CURRENT: "Belum Jatuh Tempo",
-    [`1_${d}`]: `1-${d}`,
-    [`${d + 1}_${d * 2}`]: `${d + 1}-${d * 2}`,
-    [`${d * 2 + 1}_${d * 3}`]: `${d * 2 + 1}-${d * 3}`,
-    [`OVER_${d * 3}`]: `>${d * 3}`,
-  };
+  const bucketKeys = ["CURRENT", ...(base.buckets || [])];
+  const labelFor = (k: string) =>
+    k === "CURRENT" ? "Belum Jatuh Tempo" : k.startsWith("OVER_") ? `>${k.slice(5)}` : k.replace("_", "-");
 
   const total = dec(base.totals.total);
   const rows = base.rows as (typeof base.rows[number] & { [k: string]: unknown })[];
@@ -222,7 +233,7 @@ export async function agingChart(db: Queryable, companyId: string, kindRaw: stri
     return {
       key: agingTotalKey(k),
       bucket: k,
-      label: labels[k],
+      label: labelFor(k),
       amount: fmt(amount),
       invoices,
       percent: fmt(divAmount(amount * 100n, total)),

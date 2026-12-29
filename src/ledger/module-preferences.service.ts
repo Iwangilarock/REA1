@@ -12,6 +12,7 @@ export interface PreferenceFieldSpec {
   min?: number;
   max?: number;
   options?: string[];
+  pattern?: string;
   column?: string;
 }
 
@@ -32,6 +33,7 @@ export const MODULE_SPECS: Record<string, ModuleSpec> = {
       defaultReceivableAgingDays: { label: "Umur Piutang Default (hari)", kind: "int", default: 30, min: 1, max: 3650, column: "default_receivable_aging_days" },
       defaultInventoryAgingDays: { label: "Umur Persediaan Default (hari)", kind: "int", default: 30, min: 1, max: 3650, column: "default_inventory_aging_days" },
       agingBase: { label: "Dasar Umur Piutang", kind: "enum", default: "DUE_DATE", options: ["DUE_DATE", "INVOICE_DATE"], column: "aging_base" },
+      agingRanges: { label: "Rentang Umur Piutang/Utang (hari, pisah koma; kosong = otomatis)", kind: "string", default: "", pattern: "^\\d+(,\\d+)*$" },
       decimalFormat: { label: "Format Desimal Angka", kind: "enum", default: "ID", options: ["ID", "EN"], column: "decimal_format" },
       commissionBase: { label: "Dasar Komisi", kind: "enum", default: "INVOICE", options: ["INVOICE", "PAID"], column: "commission_base" },
       salesEnabled: { label: "Fitur Penjualan Aktif", kind: "bool", default: true },
@@ -265,6 +267,8 @@ function normalizeValue(field: PreferenceFieldSpec, value: unknown): string | nu
   }
   const s = value === null || value === undefined ? "" : String(value);
   if (field.kind === "enum" && !(field.options || []).includes(s))
+    throw new LedgerError(`Invalid ${field.label}`, 400);
+  if (field.pattern && s !== "" && !new RegExp(field.pattern).test(s))
     throw new LedgerError(`Invalid ${field.label}`, 400);
   return s;
 }
