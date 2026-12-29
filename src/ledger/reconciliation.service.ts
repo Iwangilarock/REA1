@@ -20,6 +20,71 @@ export const RECON_MODULES = [
 
 type ReconModule = (typeof RECON_MODULES)[number];
 
+// F206: sumber dokumen per modul untuk tautan otomatis (ref, date, amount, status).
+const SOURCE_SQL: Record<ReconModule, string> = {
+  SALES_ORDER: `SELECT number AS ref, date, total AS amount, status FROM sales_orders WHERE company_id = $1`,
+  DELIVERY_ORDER: `SELECT number AS ref, date, total AS amount, status FROM deliveries WHERE company_id = $1`,
+  SALES_INVOICE: `SELECT number AS ref, date, total AS amount, status FROM sales_invoices WHERE company_id = $1`,
+  SALES_PAYMENT: `SELECT number AS ref, date, amount, status FROM sales_receipts WHERE company_id = $1`,
+  PURCHASE_ORDER: `SELECT number AS ref, date, total AS amount, status FROM purchase_orders WHERE company_id = $1`,
+  GOODS_RECEIPT: `SELECT number AS ref, date, total AS amount, status FROM goods_receipts WHERE company_id = $1`,
+  PURCHASE_INVOICE: `SELECT number AS ref, date, total AS amount, status FROM purchase_invoices WHERE company_id = $1`,
+  PURCHASE_PAYMENT: `SELECT number AS ref, date, amount, status FROM purchase_payments WHERE company_id = $1`,
+  BANK_TRANSACTION: `SELECT COALESCE(NULLIF(ref, ''), id::text) AS ref, date, amount, status FROM cash_transactions WHERE company_id = $1`,
+  JOURNAL: `SELECT j.number AS ref, j.date,
+                   COALESCE((SELECT SUM(l.debit) FROM journal_lines l WHERE l.journal_id = j.id), 0) AS amount,
+                   j.status
+              FROM journals j WHERE j.company_id = $1`,
+  STOCK_OPNAME: `SELECT o.number AS ref, o.date,
+                        COALESCE((SELECT SUM(l.amount) FROM stock_opname_lines l WHERE l.opname_id = o.id), 0) AS amount,
+                        o.status
+                   FROM stock_opnames o WHERE o.company_id = $1`,
+  ITEM_TRANSFER: `SELECT number AS ref, date, amount, status FROM item_transfers WHERE company_id = $1`,
+  ITEM_ADJUSTMENT: `SELECT m.id::text AS ref, m.date, ABS(m.amount) AS amount, 'POSTED' AS status
+                      FROM item_movements m LEFT JOIN journals j ON j.id = m.journal_id
+                     WHERE m.company_id = $1 AND m.type = 'ADJUSTMENT' AND m.ref_type = 'ADJ'
+                       AND COALESCE(j.status, 'POSTED') <> 'VOID'`,
+};
+
+export interface ReconSource {
+  ref: string;
+  date: string;
+  amount: string;
+}
+
+async function queryReconSources(
+  db: Queryable,
+  companyId: string,
+  module: ReconModule,
+  filters: { from?: string; to?: string; ref?: string } = {},
+): Promise<ReconSource[]> {
+  const params: unknown[] = [companyId];
+  const conds = ["status <> 'VOID'"];
+  if (filters.ref !== undefined) conds.push(`ref = $${params.push(filters.ref)}`);
+  if (filters.from !== undefined) conds.push(`date >= $${params.push(filters.from)}::date`);
+  if (filters.to !== undefined) conds.push(`date <= $${params.push(filters.to)}::date`);
+  const r = await db.query(
+    `SELECT ref, date, amount FROM (${SOURCE_SQL[module]}) s WHERE ${conds.join(" AND ")} ORDER BY date, ref`,
+    params,
+  );
+  return r.rows.map((x: Record<string, any>) => ({
+    ref: String(x.ref),
+    date: x.date instanceof Date ? x.date.toISOString().slice(0, 10) : String(x.date).slice(0, 10),
+    amount: String(x.amount),
+  }));
+}
+
+// Dokumen sumber tunggal berdasarkan modul + nomor ref.
+export async function resolveReconSource(
+  db: Queryable,
+  companyId: string,
+  module: ReconModule,
+  ref: string,
+): Promise<ReconSource | null> {
+  const rows = await queryReconSources(db, companyId, module, { ref });
+  return rows[0] ?? null;
+}
+
 export interface ManualReconRow {
   id: string;
   date: string;
@@ -104,17 +169,38 @@ export async function createManualReconciliation(
   const refB = String(body?.refB ?? "").trim();
   if (!refA) throw new LedgerError("refA required", 400);
   if (!refB) throw new LedgerError("refB required", 400);
-  if (body?.amountA === undefined || body?.amountA === null || body?.amountA === "") {
-    throw new LedgerError("amountA required", 400);
+  const hasAmountA = body?.amountA !== undefined && body?.amountA !== null && body?.amountA !== "";
+  const hasAmountB = body?.amountB !== undefined && body?.amountB !== null && body?.amountB !== "";
+  let linkedA = false;
+  let linkedB = false;
+  let resolvedDateA: string | undefined;
+  let resolvedDateB: string | undefined;
+  let amountA: bigint;
+  let amountB: bigint;
+  if (hasAmountA) {
+    amountA = dec(body.amountA as string | number);
+  } else {
+    const src = await resolveReconSource(db, ctx.companyId, moduleA, refA);
+    if (!src) throw new LedgerError("amountA required", 400);
+    amountA = dec(src.amount);
+    linkedA = true;
+    resolvedDateA = src.date;
   }
-  if (body?.amountB === undefined || body?.amountB === null || body?.amountB === "") {
-    throw new LedgerError("amountB required", 400);
+  if (hasAmountB) {
+    amountB = dec(body.amountB as string | number);
+  } else {
+    const src = await resolveReconSource(db, ctx.companyId, moduleB, refB);
+    if (!src) throw new LedgerError("amountB required", 400);
+    amountB = dec(src.amount);
+    linkedB = true;
+    resolvedDateB = src.date;
   }
-  const amountA = dec(body.amountA as string | number);
-  const amountB = dec(body.amountB as string | number);
   const difference = amountA - amountB;
   const status = difference === 0n ? "MATCHED" : "DIFFERENCE";
-  const date = body?.date === undefined || body?.date === "" ? new Date().toISOString().slice(0, 10) : body.date;
+  const date =
+    body?.date === undefined || body?.date === ""
+      ? (resolvedDateA ?? resolvedDateB ?? new Date().toISOString().slice(0, 10))
+      : body.date;
   if (!validDate(date)) throw new LedgerError("Invalid date", 400);
 
   const dup = await db.query(
@@ -153,9 +239,9 @@ export async function createManualReconciliation(
     action: "CREATE",
     entity: "manual_reconciliation",
     entityId: id,
-    detail: { moduleA, refA, moduleB, refB, difference: fmt(difference), status },
+    detail: { moduleA, refA, moduleB, refB, difference: fmt(difference), status, linkedA, linkedB },
   });
-  return getRow(db, ctx.companyId, id);
+  return { ...(await getRow(db, ctx.companyId, id)), linked: { a: linkedA, b: linkedB } };
 }
 
 export async function voidManualReconciliation(
@@ -267,4 +353,150 @@ export function manualReconciliationsCsv(result: Awaited<ReturnType<typeof listM
       r.note,
     ]),
   };
+}
+
+
+export interface ReconCandidate {
+  date: string;
+  dateA: string;
+  dateB: string;
+  moduleA: string;
+  refA: string;
+  amountA: string;
+  moduleB: string;
+  refB: string;
+  amountB: string;
+  difference: string;
+  exact: boolean;
+  daysApart: number;
+}
+
+function diffDays(a: string, b: string) {
+  return Math.round(Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86400000);
+}
+
+function pairKey(ma: string, ra: string, mb: string, rb: string) {
+  return ma < mb ? `${ma}|${ra}|${mb}|${rb}` : `${mb}|${rb}|${ma}|${ra}`;
+}
+
+// F206: kandidat pasangan dokumen dari modul A dan B untuk rekonsiliasi manual.
+export async function reconcileCandidates(
+  db: Queryable,
+  companyId: string,
+  filters: {
+    moduleA?: string;
+    moduleB?: string;
+    from?: string;
+    to?: string;
+    tolerance?: string | number;
+    days?: string | number;
+  } = {},
+) {
+  const moduleA = cleanModule(filters.moduleA, "moduleA");
+  const moduleB = cleanModule(filters.moduleB, "moduleB");
+  if (moduleA === moduleB) throw new LedgerError("moduleA and moduleB must differ", 400);
+  const from = optDateArg(filters.from);
+  const to = optDateArg(filters.to);
+  const tolRaw = filters.tolerance === undefined || filters.tolerance === "" ? 0 : filters.tolerance;
+  const tolerance = dec(tolRaw as string | number);
+  if (tolerance < 0n) throw new LedgerError("tolerance must be non-negative", 400);
+  const daysRaw = filters.days === undefined || filters.days === "" ? 7 : Number(filters.days);
+  if (!Number.isInteger(daysRaw) || daysRaw < 0) {
+    throw new LedgerError("days must be a non-negative integer", 400);
+  }
+
+  const [aRows, bRows] = await Promise.all([
+    queryReconSources(db, companyId, moduleA, { from, to }),
+    queryReconSources(db, companyId, moduleB, { from, to }),
+  ]);
+  const ex = await db.query(
+    `SELECT module_a, ref_a, module_b, ref_b FROM manual_reconciliations
+      WHERE company_id = $1 AND status <> 'VOID'
+        AND ((module_a = $2 AND module_b = $3) OR (module_a = $3 AND module_b = $2))`,
+    [companyId, moduleA, moduleB],
+  );
+  const existing = new Set(
+    ex.rows.map((r: Record<string, any>) => pairKey(String(r.module_a), String(r.ref_a), String(r.module_b), String(r.ref_b))),
+  );
+
+  const usedB = new Set<string>();
+  const data: ReconCandidate[] = [];
+  for (const a of aRows) {
+    const aAmt = dec(a.amount);
+    let best: { b: ReconSource; absDiff: bigint; dayDiff: number } | null = null;
+    for (const b of bRows) {
+      if (usedB.has(b.ref)) continue;
+      if (existing.has(pairKey(moduleA, a.ref, moduleB, b.ref))) continue;
+      const d = aAmt - dec(b.amount);
+      const absDiff = d < 0n ? -d : d;
+      if (absDiff > tolerance) continue;
+      const dayDiff = diffDays(a.date, b.date);
+      if (dayDiff > daysRaw) continue;
+      if (
+        !best ||
+        absDiff < best.absDiff ||
+        (absDiff === best.absDiff && (dayDiff < best.dayDiff || (dayDiff === best.dayDiff && b.ref < best.b.ref)))
+      ) {
+        best = { b, absDiff, dayDiff };
+      }
+    }
+    if (!best) continue;
+    usedB.add(best.b.ref);
+    const diff = aAmt - dec(best.b.amount);
+    data.push({
+      date: a.date,
+      dateA: a.date,
+      dateB: best.b.date,
+      moduleA,
+      refA: a.ref,
+      amountA: fmt(aAmt),
+      moduleB,
+      refB: best.b.ref,
+      amountB: fmt(dec(best.b.amount)),
+      difference: fmt(diff),
+      exact: best.absDiff === 0n,
+      daysApart: best.dayDiff,
+    });
+  }
+  return {
+    data,
+    totals: {
+      candidates: data.length,
+      exact: data.filter((c) => c.exact).length,
+      near: data.filter((c) => !c.exact).length,
+    },
+  };
+}
+
+// F206: buat rekonsiliasi manual otomatis dari pasangan kandidat.
+export async function autoReconcileManual(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  body: {
+    moduleA?: string;
+    moduleB?: string;
+    from?: string;
+    to?: string;
+    tolerance?: string | number;
+    days?: string | number;
+    note?: string;
+  } = {},
+) {
+  const result = await reconcileCandidates(db, ctx.companyId, body);
+  const created = [];
+  for (const c of result.data) {
+    created.push(
+      await createManualReconciliation(db, ctx, {
+        date: c.date,
+        moduleA: c.moduleA,
+        refA: c.refA,
+        amountA: c.amountA,
+        moduleB: c.moduleB,
+        refB: c.refB,
+        amountB: c.amountB,
+        note: body.note ?? "Auto-match F206",
+      }),
+    );
+  }
+  return { created: created.length, data: created };
 }

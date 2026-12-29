@@ -18,9 +18,11 @@ import {
 } from "./shipping.service.js";
 import { sendTransactionEmail } from "./doc-email.service.js";
 import {
+  autoReconcileManual,
   createManualReconciliation,
   listManualReconciliations,
   manualReconciliationsCsv,
+  reconcileCandidates,
   voidManualReconciliation,
 } from "./reconciliation.service.js";
 import {
@@ -381,6 +383,41 @@ export class MiscController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "reports");
     return listManualReconciliations(db, ctx.companyId, { from, to, moduleA, moduleB, status, ref });
+  }
+
+  @Get("manual-reconciliations/candidates")
+  async manualReconciliationCandidates(
+    @Req() req: Request,
+    @Query("moduleA") moduleA?: string,
+    @Query("moduleB") moduleB?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("tolerance") tolerance?: string,
+    @Query("days") days?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "reports");
+    return reconcileCandidates(db, ctx.companyId, { moduleA, moduleB, from, to, tolerance, days });
+  }
+
+  @Post("manual-reconciliations/auto-match")
+  async autoReconcileManual(
+    @Req() req: Request,
+    @Body()
+    body: {
+      moduleA?: string;
+      moduleB?: string;
+      from?: string;
+      to?: string;
+      tolerance?: string | number;
+      days?: string | number;
+      note?: string;
+    },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "reports");
+    requireWrite(ctx);
+    return autoReconcileManual(db, ctx, body ?? {});
   }
 
   @Post("manual-reconciliations/:id/void")
