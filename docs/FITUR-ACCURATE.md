@@ -1270,3 +1270,10 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - UI: `public/index.html` — input Bulan + tombol "Lihat Antrean" dan "Email Massal", tabel antrean (Tanggal, No Internal, NSFP, Lawan, Email Pelanggan, Siap).
 - Test: `test/f188-tax-invoice-email-batch.test.ts` (2 test) — validasi parameter/SMTP; antrean cocok nama & NPWP, batch kirim 2 dari 3 (1 tanpa email dilewati), faktur void & masukan tidak masuk antrean, kirim by ids hanya yang belum terkirim.
 - Docs: `docs/source/riset-pajak.md` (2.16 → SEBAGIAN F188); `docs/source/riset-pengaturan.md` (status F188).
+
+### F189 — Rate Limit API Publik (API Token & OAuth)
+- Service: `src/auth/auth.service.ts` — `checkApiRateLimit(key, limit?, now?)` jendela geser 1 detik per token (MAP `apiHits`), limit default 8 dari env `API_RATE_LIMIT_PER_SEC`, kelebihan → `LedgerError("Rate limit exceeded: max N requests per second", 429)`; dipanggil di `authenticate()` untuk `api:<id>` dan `oauth:<id>`; `clearApiRateLimits()` untuk reset. Token sesi internal tetap tanpa batas.
+- Route: otomatis pada seluruh route `/api/v1/*` yang memakai token API/OAuth (tanpa route baru).
+- Test: `test/f189-api-rate-limit.test.ts` (3 test) — unit 8 lolos/ke-9 429/pulih setelah jendela; API token HTTP 429 + token sesi bebas; OAuth access token 429.
+- Docs: `docs/source/riset-integrasi.md` (§8 API Publik → ADA F134/F189); `docs/source/riset-pengaturan.md` (status F189).
+- Belum: batas 8 proses paralel, header `Retry-After`.

@@ -223,9 +223,7 @@ atau penyimpanan kredensial integrasi.
 yang belum selesai; melewati batas menghasilkan error. Access token punya masa berlaku
 (`expires_in` dalam detik) dan harus diperbarui dengan refresh token.
 
-**Status di accurate-replica.** Belum ada. Autentikasi saat ini bearer token internal +
-`X-Company-Id`; belum ada OAuth, scope, API Token per perusahaan, `X-Session-ID`, maupun batas
-laju.
+**Status di accurate-replica.** **ADA (F134, F189)** — OAuth 2.0 client credentials (`oauth_clients`, `oauth_access_tokens`, `oauth-clients` 3 route, `oauth/token`, `oauth/revoke`), API Token per perusahaan (`api-tokens` 3 route, scope, `X-Company-Id`), autentikasi bearer token internal + `X-Company-Id`. Rate limit F189: maksimal **8 request/detik per token API/OAuth** (jendela geser 1 detik, `checkApiRateLimit` di `src/auth/auth.service.ts`, env `API_RATE_LIMIT_PER_SEC`, default 8); lewat batas → HTTP 429 `Rate limit exceeded: max 8 requests per second`. Token sesi internal tidak terkena batas ini. Belum: batas 8 proses paralel, header `Retry-After`.
 
 ---
 

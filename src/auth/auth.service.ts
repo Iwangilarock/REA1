@@ -240,6 +240,22 @@ export async function acceptInvitation(
   };
 }
 
+// F189: public API rate limit (API tokens & OAuth) — 8 requests/second per token.
+const API_RATE_LIMIT = Math.max(1, Number(process.env.API_RATE_LIMIT_PER_SEC ?? 8) || 8);
+const apiHits = new Map<string, number[]>();
+
+export function checkApiRateLimit(key: string, limit = API_RATE_LIMIT, now = Date.now()): void {
+  const cutoff = now - 1000;
+  const hits = (apiHits.get(key) ?? []).filter((t) => t > cutoff);
+  if (hits.length >= limit) throw new LedgerError(`Rate limit exceeded: max ${limit} requests per second`, 429);
+  hits.push(now);
+  apiHits.set(key, hits);
+}
+
+export function clearApiRateLimits(): void {
+  apiHits.clear();
+}
+
 export interface AuthContext {
   userId: string;
   email: string;
@@ -280,6 +296,7 @@ export async function authenticate(db: Queryable, bearer: string | undefined, co
       if (!oauthToken) throw new LedgerError("Invalid token", 401);
       if (!companyId) throw new LedgerError("Missing X-Company-Id header", 400);
       if (oauthToken.company_id !== companyId) throw new LedgerError("Token not valid for company", 403);
+      checkApiRateLimit(`oauth:${oauthToken.id}`);
       await db.query(`UPDATE oauth_access_tokens SET last_used_at = now() WHERE id = $1`, [oauthToken.id]);
       const scopes = oauthToken.scopes.split(/\s+/);
       const role: Role = scopes.includes("write") || scopes.includes("*") ? "ADMIN" : "VIEWER";
@@ -293,6 +310,7 @@ export async function authenticate(db: Queryable, bearer: string | undefined, co
     }
     if (!companyId) throw new LedgerError("Missing X-Company-Id header", 400);
     if (apiToken.company_id !== companyId) throw new LedgerError("Token not valid for company", 403);
+    checkApiRateLimit(`api:${apiToken.id}`);
     await db.query(`UPDATE api_tokens SET last_used_at = now() WHERE id = $1`, [apiToken.id]);
     return {
       userId: apiToken.created_by ?? "",
