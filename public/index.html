@@ -1684,6 +1684,10 @@
             <button class="ghost" data-advcsv="umkm-final-tax">CSV PPh Final UMKM 0,5%</button>
             <button class="ghost" data-adv="expense-detail">Rincian Beban</button>
             <button class="ghost" data-advcsv="expense-detail">CSV Rincian Beban</button>
+            <button class="ghost" data-adv="project-journals">Jurnal Proyek</button>
+            <button class="ghost" data-advcsv="project-journals">CSV Jurnal Proyek</button>
+            <button class="ghost" data-adv="project-summary">Ringkasan Proyek</button>
+            <button class="ghost" data-advcsv="project-summary">CSV Ringkasan Proyek</button>
             <button class="ghost" data-adv="ar-ledger">Buku Besar Piutang</button>
             <button class="ghost" data-adv="ap-ledger">Buku Besar Utang</button>
             <button class="ghost" data-adv="payments-receipts">Penerimaan/Pembayaran</button>
@@ -6855,6 +6859,7 @@
             if (src) q.set("year", src.slice(0, 4));
           }
           if (name === "expense-detail" && $("advParty").value.trim()) q.set("account", $("advParty").value.trim());
+          if ((name === "project-journals" || name === "project-summary") && $("advParty").value.trim()) q.set("project", $("advParty").value.trim());
           if (name === "fixed-asset-journal" && $("advParty").value.trim()) q.set("assetId", $("advParty").value.trim());
               if ((name === "stock-adjustments" || name === "stock-adjustments-detail") && $("advParty").value.trim()) q.set("warehouse", $("advParty").value.trim());
               if ((name === "stock-adjustments" || name === "stock-adjustments-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
@@ -7003,6 +7008,10 @@
             q.delete("party"); q.delete("type");
             if (party) q.set("account", party);
           }
+          if (name === "project-journals" || name === "project-summary") {
+            q.delete("party"); q.delete("type");
+            if (party) q.set("project", party);
+          }
           if (name === "fixed-asset-journal") {
             q.delete("party"); q.delete("type");
             if (party) q.set("assetId", party);
@@ -7064,6 +7073,25 @@
             $("advBody").innerHTML = rows.map((x) => `<tr><td>${x.date}</td><td>${x.journalNumber}</td><td>${x.source}</td><td>${x.accountCode}</td><td>${x.accountName}</td><td>${x.memo}</td><td class="num">${x.debit}</td><td class="num">${x.credit}</td><td class="num">${x.amount}</td></tr>`).join("");
             const accs = (r.byAccount || []).map((a) => `${a.accountCode} ${a.accountName}: <b>${a.amount}</b>`).join(" · ");
             $("advSummary").innerHTML = `Total beban: <b>${r.totals.amount}</b> · Debit: <b>${r.totals.debit}</b> · Kredit: <b>${r.totals.credit}</b> · ${r.totals.lines} baris · ${r.totals.accounts} akun · ${r.totals.journals} jurnal<br>${accs}`;
+            setMsg("advMsg", `${rows.length} baris`, "ok");
+            return;
+          }
+          if (name === "project-journals") {
+            const rows = r.rows || [];
+            $("nwChart").style.display = "none";
+            $("advHead").innerHTML = `<tr><th>Proyek</th><th>Tanggal</th><th>No. Jurnal</th><th>Sumber</th><th>Kode Akun</th><th>Nama Akun</th><th>Jenis Akun</th><th>Memo</th><th class="num">Debit</th><th class="num">Kredit</th></tr>`;
+            $("advBody").innerHTML = rows.map((x) => `<tr><td>${x.projectName}</td><td>${x.date}</td><td>${x.journalNumber}</td><td>${x.source}</td><td>${x.accountCode}</td><td>${x.accountName}</td><td>${x.accountType}</td><td>${x.memo}</td><td class="num">${x.debit}</td><td class="num">${x.credit}</td></tr>`).join("");
+            const prs = (r.byProject || []).map((a) => `${a.projectName}: <b>D ${a.debit} / K ${a.credit}</b> (${a.lines} baris)`).join(" · ");
+            $("advSummary").innerHTML = `Total debit: <b>${r.totals.debit}</b> · Total kredit: <b>${r.totals.credit}</b> · ${r.totals.lines} baris · ${r.totals.journals} jurnal · ${r.totals.projects} proyek<br>${prs}`;
+            setMsg("advMsg", `${rows.length} baris`, "ok");
+            return;
+          }
+          if (name === "project-summary") {
+            const rows = r.rows || [];
+            $("nwChart").style.display = "none";
+            $("advHead").innerHTML = `<tr><th>Proyek</th><th>Pelanggan</th><th class="num">Pendapatan</th><th class="num">HPP</th><th class="num">Laba Kotor</th><th class="num">Beban</th><th class="num">Laba</th><th class="num">Margin (%)</th></tr>`;
+            $("advBody").innerHTML = rows.map((x) => `<tr><td>${x.projectName}</td><td>${x.customerName}</td><td class="num">${x.revenue}</td><td class="num">${x.cogs}</td><td class="num">${x.grossProfit}</td><td class="num">${x.expenses}</td><td class="num">${x.profit}</td><td class="num">${x.marginPct}</td></tr>`).join("");
+            $("advSummary").innerHTML = `${r.totals.projects} proyek · Pendapatan: <b>${r.totals.revenue}</b> · HPP: <b>${r.totals.cogs}</b> · Beban: <b>${r.totals.expenses}</b> · Laba: <b>${r.totals.profit}</b> · Margin: <b>${r.totals.marginPct}%</b>`;
             setMsg("advMsg", `${rows.length} baris`, "ok");
             return;
           }

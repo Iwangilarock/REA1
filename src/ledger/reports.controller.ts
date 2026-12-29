@@ -40,6 +40,8 @@ import {
   salesMatrix,
   umkmFinalTaxReport,
   expenseDetailReport,
+  projectJournalsReport,
+  projectSummaryReport,
   priceAdjustmentReport,
   profitAfterTax,
   netWorthChart,
@@ -707,6 +709,30 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return expenseDetailReport(db, ctx.companyId, from, to, account, source);
+  }
+
+  @Get("reports/project-journals")
+  async projectJournals(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("project") project?: string,
+    @Query("projectId") projectId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return projectJournalsReport(db, ctx.companyId, from, to, project, projectId);
+  }
+
+  @Get("reports/project-summary")
+  async projectSummary(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("project") project?: string,
+    @Query("projectId") projectId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return projectSummaryReport(db, ctx.companyId, from, to, project, projectId);
   }
 
   @Get("reports/price-adjustments")

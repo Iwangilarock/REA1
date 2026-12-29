@@ -38,6 +38,8 @@ import {
   salesMatrix,
   umkmFinalTaxReport,
   expenseDetailReport,
+  projectJournalsReport,
+  projectSummaryReport,
   priceAdjustmentReport,
   netWorthChart,
   salesVsProfit,
@@ -149,6 +151,7 @@ export async function buildReportCsv(
     branchId?: string;
     departmentId?: string;
     projectId?: string;
+    project?: string;
     salesCategoryId?: string;
     year?: string;
     groupBy?: string;
@@ -761,6 +764,28 @@ export async function buildReportCsv(
         rows: [
           ...r.rows.map((x: any) => [x.date, x.journalNumber, x.source, x.accountCode, x.accountName, x.memo, x.debit, x.credit, x.amount]),
           ["TOTAL", "", "", "", "", "", r.totals.debit, r.totals.credit, r.totals.amount],
+        ],
+      };
+    }
+    case "project-journals": {
+      const r = await projectJournalsReport(db, companyId, q.from, q.to, q.project, q.projectId);
+      return {
+        filename: `jurnal-proyek${suffix([from, to, r.project])}.csv`,
+        header: ["Proyek", "Tanggal", "No. Jurnal", "Sumber", "Kode Akun", "Nama Akun", "Jenis Akun", "Memo", "Debit", "Kredit"],
+        rows: [
+          ...r.rows.map((x: any) => [x.projectName, x.date, x.journalNumber, x.source, x.accountCode, x.accountName, x.accountType, x.memo, x.debit, x.credit]),
+          ["TOTAL", "", "", "", "", "", "", "", r.totals.debit, r.totals.credit],
+        ],
+      };
+    }
+    case "project-summary": {
+      const r = await projectSummaryReport(db, companyId, q.from, q.to, q.project, q.projectId);
+      return {
+        filename: `ringkasan-proyek${suffix([from, to, r.project])}.csv`,
+        header: ["Proyek", "Pelanggan", "Pendapatan", "HPP", "Laba Kotor", "Beban", "Laba", "Margin (%)"],
+        rows: [
+          ...r.rows.map((x: any) => [x.projectName, x.customerName, x.revenue, x.cogs, x.grossProfit, x.expenses, x.profit, x.marginPct]),
+          ["TOTAL", "", r.totals.revenue, r.totals.cogs, r.totals.grossProfit, r.totals.expenses, r.totals.profit, r.totals.marginPct],
         ],
       };
     }

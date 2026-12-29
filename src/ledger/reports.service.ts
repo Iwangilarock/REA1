@@ -7155,3 +7155,142 @@ export async function expenseDetailReport(
     },
   };
 }
+
+// F195: Jurnal Proyek (project journals) — jurnal terposting per proyek dari
+// journal_lines.project_id; Ringkasan Proyek (project summary) — pendapatan,
+// HPP, beban, laba per proyek. ponytail: tanpa filter cabang/departemen; tambah bila UI membutuhkannya.
+export async function projectJournalsReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  projectRaw?: string,
+  projectIdRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const project = projectRaw?.trim() || null;
+  const projectId = projectIdRaw?.trim() || null;
+  const params: unknown[] = [companyId];
+  const cond = [
+    "jl.company_id = $1",
+    "j.status = 'POSTED'",
+    "j.source <> 'CLOSE'",
+    "jl.project_id IS NOT NULL",
+  ];
+  if (from) { params.push(from); cond.push(`j.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`j.date <= $${params.length}`); }
+  if (projectId) { params.push(projectId); cond.push(`jl.project_id = $${params.length}::uuid`); }
+  if (project) { params.push(`%${project}%`); cond.push(`p.name ILIKE $${params.length}`); }
+  const r = await db.query<{
+    project_id: string; project_name: string; date: string; number: string; memo: string; source: string;
+    code: string; name: string; account_type: string; debit: string; credit: string;
+  }>(
+    `SELECT p.id AS project_id, p.name AS project_name, to_char(j.date, 'YYYY-MM-DD') AS date,
+            j.number, j.memo, j.source, a.code, a.name, a.type AS account_type, jl.debit, jl.credit
+       FROM journal_lines jl
+       JOIN journals j ON j.id = jl.journal_id AND j.company_id = jl.company_id
+       JOIN accounts a ON a.id = jl.account_id AND a.company_id = jl.company_id
+       JOIN projects p ON p.id = jl.project_id AND p.company_id = jl.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY p.name, j.date, j.number, a.code, jl.id`,
+    params,
+  );
+  const projMap = new Map<string, { projectId: string; projectName: string; debit: bigint; credit: bigint; lines: number; journals: Set<string> }>();
+  const journals = new Set<string>();
+  let tDebit = 0n, tCredit = 0n;
+  const rows = r.rows.map((x) => {
+    const d = dec(x.debit), c = dec(x.credit);
+    tDebit += d; tCredit += c;
+    journals.add(x.number);
+    const pr = projMap.get(x.project_id) ?? { projectId: x.project_id, projectName: x.project_name, debit: 0n, credit: 0n, lines: 0, journals: new Set<string>() };
+    pr.debit += d; pr.credit += c; pr.lines += 1; pr.journals.add(x.number);
+    projMap.set(x.project_id, pr);
+    return {
+      projectId: x.project_id, projectName: x.project_name,
+      date: x.date, journalNumber: x.number, memo: x.memo, source: x.source,
+      accountCode: x.code, accountName: x.name, accountType: x.account_type,
+      debit: fmt(d), credit: fmt(c),
+    };
+  });
+  const byProject = [...projMap.values()]
+    .sort((a, b) => a.projectName.localeCompare(b.projectName))
+    .map((a) => ({ projectId: a.projectId, projectName: a.projectName, debit: fmt(a.debit), credit: fmt(a.credit), lines: a.lines, journals: a.journals.size }));
+  return {
+    from: from ?? null, to: to ?? null, project, projectId,
+    rows, byProject,
+    totals: { debit: fmt(tDebit), credit: fmt(tCredit), lines: rows.length, journals: journals.size, projects: byProject.length },
+    rule: "Jurnal proyek = baris jurnal terposting yang memiliki project_id (sumber <> 'CLOSE').",
+  };
+}
+
+export async function projectSummaryReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  projectRaw?: string,
+  projectIdRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const project = projectRaw?.trim() || null;
+  const projectId = projectIdRaw?.trim() || null;
+  const params: unknown[] = [companyId];
+  const cond = [
+    "jl.company_id = $1",
+    "j.status = 'POSTED'",
+    "j.source <> 'CLOSE'",
+    "jl.project_id IS NOT NULL",
+    "a.type IN ('REVENUE','EXPENSE')",
+  ];
+  if (from) { params.push(from); cond.push(`j.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`j.date <= $${params.length}`); }
+  if (projectId) { params.push(projectId); cond.push(`jl.project_id = $${params.length}::uuid`); }
+  if (project) { params.push(`%${project}%`); cond.push(`p.name ILIKE $${params.length}`); }
+  const cogsExpr = `(a.code LIKE '51%' OR a.name ILIKE '%harga pokok penjualan%' OR a.name ILIKE '%hpp%')`;
+  const r = await db.query<{
+    project_id: string; project_name: string; customer_name: string | null;
+    revenue: string; cogs: string; expenses: string;
+  }>(
+    `SELECT p.id AS project_id, p.name AS project_name, p.customer_name,
+            COALESCE(SUM(CASE WHEN a.type = 'REVENUE' THEN jl.credit - jl.debit ELSE 0 END), 0) AS revenue,
+            COALESCE(SUM(CASE WHEN a.type = 'EXPENSE' AND ${cogsExpr} THEN jl.debit - jl.credit ELSE 0 END), 0) AS cogs,
+            COALESCE(SUM(CASE WHEN a.type = 'EXPENSE' AND NOT ${cogsExpr} THEN jl.debit - jl.credit ELSE 0 END), 0) AS expenses
+       FROM journal_lines jl
+       JOIN journals j ON j.id = jl.journal_id AND j.company_id = jl.company_id
+       JOIN accounts a ON a.id = jl.account_id AND a.company_id = jl.company_id
+       JOIN projects p ON p.id = jl.project_id AND p.company_id = jl.company_id
+      WHERE ${cond.join(" AND ")}
+      GROUP BY p.id, p.name, p.customer_name
+      ORDER BY p.name`,
+    params,
+  );
+  let tRevenue = 0n, tCogs = 0n, tExpenses = 0n;
+  const rows = r.rows.map((x) => {
+    const revenue = dec(x.revenue), cogs = dec(x.cogs), expenses = dec(x.expenses);
+    const grossProfit = revenue - cogs;
+    const profit = grossProfit - expenses;
+    tRevenue += revenue; tCogs += cogs; tExpenses += expenses;
+    const marginPct = revenue === 0n ? "0.00" : ((profit * 10000n) / revenue).toString();
+    return {
+      projectId: x.project_id, projectName: x.project_name, customerName: x.customer_name ?? "",
+      revenue: fmt(revenue), cogs: fmt(cogs), grossProfit: fmt(grossProfit),
+      expenses: fmt(expenses), profit: fmt(profit),
+      marginPct: revenue === 0n ? "0.00" : `${(Number(marginPct) / 100).toFixed(2)}`,
+    };
+  });
+  const tGross = tRevenue - tCogs;
+  const tProfit = tGross - tExpenses;
+  return {
+    from: from ?? null, to: to ?? null, project, projectId,
+    rows,
+    totals: {
+      projects: rows.length,
+      revenue: fmt(tRevenue), cogs: fmt(tCogs), grossProfit: fmt(tGross),
+      expenses: fmt(tExpenses), profit: fmt(tProfit),
+      marginPct: tRevenue === 0n ? "0.00" : `${(Number(tProfit * 10000n / tRevenue) / 100).toFixed(2)}`,
+    },
+    rule: "Laba per proyek = pendapatan − HPP − beban dari baris jurnal terposting ber-project_id (sumber <> 'CLOSE'); HPP = akun 51% atau nama mengandung 'harga pokok penjualan'/'hpp'.",
+  };
+}
