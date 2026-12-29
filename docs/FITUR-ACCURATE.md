@@ -1294,3 +1294,12 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - Test: `test/f191-report-column-view.test.ts` (3 test) — unit `applyReportView` (subset/urutan/kolom tak dikenal/kosong); CRUD + validasi 400/409/404; export CSV memakai view (header jadi `Saldo,Kode Akun,Nama Akun`, tanpa view tetap urutan asli), laporan beda 400, kolom salah 400.
 - Docs: `docs/source/riset-laporan.md` (Kustomisasi Laporan → SEBAGIAN F191), `docs/source/riset-pengaturan.md` (Status F191).
 - Belum: urutan baris/sort per view, filter nilai tersimpan di view, kolom skrip terhitung.
+
+### F192 — Sortir & Filter Baris pada View Kolom Laporan
+- Migrasi: `db/migrations/0108_f192_report_view_sort_filter.sql` — tambah `report_views.sort_column`, `sort_dir` (default `asc`), `filters` JSONB (default `[]`).
+- Service: `src/ledger/report-view.service.ts` — `ReportView` kini memuat `sortColumn`, `sortDir`, `filters`; validasi `cleanSortColumn` (string/null), `cleanSortDir` (`asc|desc`, lain → 400), `cleanFilters` (array maks 10, `{column, op, value}`, op `eq|neq|gt|gte|lt|lte|contains`, kolom kosong/op asing/value kosong → 400); `applyReportViewRules(header, rows, {columns, sortColumn, sortDir, filters})` memfilter baris (angka dibanding numerik, teks case-insensitive), menyortir (numerik/locale), lalu memilih & mengurutkan kolom; kolom filter/sort tak dikenal → 400 `Unknown column in view: <nama>`.
+- Route: `POST/PATCH /api/v1/report-views` menerima `sortColumn`, `sortDir`, `filters`; `GET /api/v1/reports/export?report=...&view=<id>` menerapkan filter → sort → kolom.
+- UI: `public/index.html` — input "Urutkan Kolom", pilihan "Arah" (Naik/Turun), input "Filter" (sintaks `Kolom>nilai; Kolom~teks`, op `>= <= != = > < ~`), kolom tabel "Urut & Filter".
+- Test: `test/f192-report-view-sort-filter.test.ts` (3 test) — unit `applyReportViewRules` (filter contains/numerik gt, sort asc/desc, kolom tak dikenal); validasi + PATCH aturan; export CSV terfilter (`Kode Akun=1100`) dan error 400 untuk kolom filter/sort tak dikenal.
+- Docs: `docs/source/riset-laporan.md` (Kustomisasi Laporan → SEBAGIAN F191/F192), `docs/source/riset-pengaturan.md` (Status F192).
+- Belum: kolom skrip terhitung, filter rentang tanggal, filter OR.

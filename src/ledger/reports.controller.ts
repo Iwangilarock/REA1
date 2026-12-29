@@ -176,7 +176,7 @@ import {
   updateReportFormat,
 } from "./report-format.service.js";
 import {
-  applyReportView,
+  applyReportViewRules,
   createReportView,
   deleteReportView,
   getReportView,
@@ -466,13 +466,20 @@ export class ReportsController {
   }
 
   @Post("report-views")
-  async createReportView(@Req() req: Request, @Body() body: { name?: unknown; report?: unknown; columns?: unknown }) {
+  async createReportView(
+    @Req() req: Request,
+    @Body() body: { name?: unknown; report?: unknown; columns?: unknown; sortColumn?: unknown; sortDir?: unknown; filters?: unknown },
+  ) {
     const { db, ctx } = await ctxOf(req);
     return createReportView(db, ctx, body ?? {});
   }
 
   @Patch("report-views/:id")
-  async updateReportView(@Req() req: Request, @Param("id") id: string, @Body() body: { name?: unknown; report?: unknown; columns?: unknown }) {
+  async updateReportView(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() body: { name?: unknown; report?: unknown; columns?: unknown; sortColumn?: unknown; sortDir?: unknown; filters?: unknown },
+  ) {
     const { db, ctx } = await ctxOf(req);
     return updateReportView(db, ctx, id, body ?? {});
   }
@@ -594,7 +601,15 @@ export class ReportsController {
     if (view) {
       const v = await getReportView(db, ctx.companyId, view);
       if (report && v.report !== report) throw new LedgerError(`View "${v.name}" is for report ${v.report}`, 400);
-      table = { ...table, ...applyReportView(table.header, table.rows as (string | number | null)[][], v.columns) };
+      table = {
+        ...table,
+        ...applyReportViewRules(table.header, table.rows as (string | number | null)[][], {
+          columns: v.columns,
+          sortColumn: v.sortColumn,
+          sortDir: v.sortDir,
+          filters: v.filters,
+        }),
+      };
     }
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
