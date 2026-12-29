@@ -793,3 +793,5 @@ GET /api/v1/reports/finished-goods-detail
 GET /api/v1/reports/best-selling-items
 PUT /api/v1/contractor/projects/:id/rab-settings
 PATCH /api/v1/contractor/projects/:id/rab-status
+GET /api/v1/reports/profit-loss-by-dimension-trend
+GET /api/v1/reports/profit-loss-by-dimension-comparison

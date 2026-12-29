@@ -112,6 +112,7 @@ import {
   projectMaterialsDetailReport,
 } from "./contractor.service.js";
 import { orderWorkReport, orderWorkMaterialsReport, orderWorkCompletionReport } from "./inventory-extras.service.js";
+import { profitLossByDimensionComparison, profitLossByDimensionTrend } from "./dimension-reports.service.js";
 
 type Cell = string | number | null | undefined;
 type Table = { filename: string; header: string[]; rows: Cell[][] };
@@ -171,6 +172,10 @@ export async function buildReportCsv(
     sort?: string;
     account?: string;
     source?: string;
+    dimension?: string;
+    dimensionId?: string;
+    compareFrom?: string;
+    compareTo?: string;
   },
 ): Promise<Table> {
   const asOf = optDate(q.asOf);
@@ -1386,6 +1391,32 @@ export async function buildReportCsv(
         filename: `penyelesaian-pesanan${suffix([from, to])}.csv`,
         header: ["No Pekerjaan Pesanan", "Tanggal", "Kode Barang Jadi", "Nama Barang Jadi", "Satuan", "Qty Selesai", "Harga Satuan", "Total Biaya", "Kode Pesanan Penjualan", "Nomor Jurnal", "Tanggal Jurnal", "Status Jurnal"],
         rows: [...r.rows.map((x) => [x.number, x.date, x.itemCode, x.itemName, x.unit, x.qty, x.unitCost, x.totalCost, x.soNumber ?? "", x.journalNumber ?? "", x.journalDate ?? "", x.journalStatus ?? ""]), ["Total", "", "", "", "", r.totals.qty, "", r.totals.cost, "", "", "", ""]],
+      };
+    }
+    case "profit-loss-by-dimension-trend": {
+      const r = await profitLossByDimensionTrend(db, companyId, q.dimension, q.from, q.to, q.dimensionId);
+      return {
+        filename: `tren-laba-per-${r.dimension}${suffix([r.from, r.to])}.csv`,
+        header: ["Dimensi", "Bulan", "Pendapatan", "HPP", "Beban", "Laba Kotor", "Laba Bersih"],
+        rows: [
+          ...r.rows.flatMap((d) => d.months.map((m) => [d.dimensionName, m.month, m.revenue, m.cogs, m.expenses, m.grossProfit, m.netProfit])),
+          ...r.series.map((m) => ["Total", m.month, m.revenue, m.cogs, m.expenses, m.grossProfit, m.netProfit]),
+        ],
+      };
+    }
+    case "profit-loss-by-dimension-comparison": {
+      const r = await profitLossByDimensionComparison(db, companyId, q.dimension, q.from, q.to, q.compareFrom, q.compareTo);
+      const row = (name: string, x: { current: any; previous: any; delta: any; deltaPct: any }) => [
+        name, x.current.revenue, x.current.cogs, x.current.expenses, x.current.grossProfit, x.current.netProfit,
+        x.previous.netProfit, x.delta.netProfit, x.deltaPct.netProfit, x.deltaPct.revenue,
+      ];
+      return {
+        filename: `perbandingan-laba-per-${r.dimension}${suffix([r.from, r.to])}.csv`,
+        header: ["Dimensi", "Pendapatan Kini", "HPP Kini", "Beban Kini", "Laba Kotor Kini", "Laba Bersih Kini", "Laba Bersih Pembanding", "Selisih Laba Bersih", "Selisih % Laba Bersih", "Selisih % Pendapatan"],
+        rows: [
+          ...r.rows.map((x) => row(x.dimensionName, x)),
+          row("Total", r.totals),
+        ],
       };
     }
     default:

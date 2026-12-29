@@ -317,7 +317,7 @@ Legenda status (dicek ke kode `src/ledger`, `src/auth`, `db/migrations`, `docs/F
 
 **Aturan penting.** Saldo Awal boleh kosong; Sub.Dept/Sub Proyek membuat hierarki; akses pengguna per departemen diatur di tab Daftar Pengguna.
 
-**Status.** **BELUM** — tidak ada tabel `departments`/`projects` maupun kolom dimensi di `journal_lines`. `budgets` dipakai untuk anggaran akun, bukan departemen.
+**Status.** **ADA (F77, F198)** — tabel `departments`/`projects`/`branches`, kolom dimensi di `journal_lines`, laporan `reports/profit-loss-by-dimension`/`balance-by-dimension`, tren bulanan & perbandingan periode per dimensi (`profit-loss-by-dimension-trend`/`-comparison`). `budgets` tetap untuk anggaran akun, bukan per departemen.
 
 ---
 

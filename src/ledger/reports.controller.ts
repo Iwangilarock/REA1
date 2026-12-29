@@ -162,7 +162,12 @@ import {
   stockAvailabilityCsv,
 } from "./cash-inventory-reports.service.js";
 import { budgetVariance } from "./misc.service.js";
-import { balanceByDimension, profitLossByDimension } from "./dimension-reports.service.js";
+import {
+  balanceByDimension,
+  profitLossByDimension,
+  profitLossByDimensionComparison,
+  profitLossByDimensionTrend,
+} from "./dimension-reports.service.js";
 import {
   projectProgressReport,
   projectSurveysReport,
@@ -561,12 +566,20 @@ export class ReportsController {
     @Query("includeZero") includeZero?: string,
     @Query("account") account?: string,
     @Query("source") source?: string,
+    @Query("dimension") dimension?: string,
+    @Query("dimensionId") dimensionId?: string,
+    @Query("compareFrom") compareFrom?: string,
+    @Query("compareTo") compareTo?: string,
     @Query("view") view?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     let table = await buildReportCsv(db, ctx.companyId, report, {
       account,
       source,
+      dimension,
+      dimensionId,
+      compareFrom,
+      compareTo,
       assetId,
       warehouse,
       item,
@@ -635,6 +648,31 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return profitLossByDimension(db, ctx.companyId, dimension, from, to);
+  }
+
+  @Get("reports/profit-loss-by-dimension-trend")
+  async profitLossByDimensionTrend(
+    @Req() req: Request,
+    @Query("dimension") dimension?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("dimensionId") dimensionId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return profitLossByDimensionTrend(db, ctx.companyId, dimension, from, to, dimensionId);
+  }
+
+  @Get("reports/profit-loss-by-dimension-comparison")
+  async profitLossByDimensionComparison(
+    @Req() req: Request,
+    @Query("dimension") dimension?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("compareFrom") compareFrom?: string,
+    @Query("compareTo") compareTo?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return profitLossByDimensionComparison(db, ctx.companyId, dimension, from, to, compareFrom, compareTo);
   }
 
   @Get("reports/balance-by-dimension")

@@ -2831,10 +2831,19 @@
             <label>s/d<input id="dimRepTo" type="date" /></label>
             <button id="dimRepLoad">Tampil Laba Rugi</button>
             <button id="dimRepBal" class="ghost">Tampil Mutasi Saldo</button>
+            <button id="dimRepTrend" class="ghost">Tren Bulanan</button>
+            <button id="dimRepCmp" class="ghost">Bandingkan Periode</button>
+          </div>
+          <div class="row" style="margin-bottom:8px">
+            <label>Pembanding dari<input id="dimCmpFrom" type="date" /></label>
+            <label>s/d<input id="dimCmpTo" type="date" /></label>
+            <span style="color:var(--mut);font-size:12px">Kosongkan untuk periode sebelumnya otomatis</span>
           </div>
           <p id="dimRepMsg" class="msg"></p>
           <table><thead><tr><th>Dimensi</th><th class="num">Pendapatan</th><th class="num">HPP</th><th class="num">Beban</th><th class="num">Laba Kotor</th><th class="num">Laba Bersih</th></tr></thead><tbody id="dimPlBody"></tbody></table>
           <table style="margin-top:8px"><thead><tr><th>Dimensi</th><th class="num">Saldo Awal</th><th class="num">Debit</th><th class="num">Kredit</th><th class="num">Net</th><th class="num">Saldo Akhir</th></tr></thead><tbody id="dimBalBody"></tbody></table>
+          <table style="margin-top:8px"><thead><tr><th>Dimensi</th><th>Bulan</th><th class="num">Pendapatan</th><th class="num">HPP</th><th class="num">Beban</th><th class="num">Laba Kotor</th><th class="num">Laba Bersih</th></tr></thead><tbody id="dimTrendBody"></tbody></table>
+          <table style="margin-top:8px"><thead><tr><th>Dimensi</th><th class="num">Laba Bersih Kini</th><th class="num">Laba Bersih Lalu</th><th class="num">Selisih</th><th class="num">Δ% Pendapatan</th><th class="num">Δ% Laba Bersih</th></tr></thead><tbody id="dimCmpBody"></tbody></table>
 
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Saldo Awal per Dimensi</h3>
           <div class="row" style="margin-bottom:8px">
@@ -9498,6 +9507,33 @@
           $("dimBalBody").innerHTML = r.rows.map((x) => `<tr><td>${x.dimensionName}</td><td class="num">${money(x.openingNet)}</td><td class="num">${money(x.totalDebit)}</td><td class="num">${money(x.totalCredit)}</td><td class="num">${money(x.net)}</td><td class="num">${money(x.closingNet)}</td></tr>`).join("")
             + `<tr><td><b>Total</b></td><td class="num"><b>${money(r.totals.openingNet)}</b></td><td class="num"><b>${money(r.totals.totalDebit)}</b></td><td class="num"><b>${money(r.totals.totalCredit)}</b></td><td class="num"><b>${money(r.totals.net)}</b></td><td class="num"><b>${money(r.totals.closingNet)}</b></td></tr>`;
           setMsg("dimRepMsg", `Mutasi saldo per ${r.dimension} dimuat`, "ok");
+        } catch (e) { setMsg("dimRepMsg", e.message, "err"); }
+      };
+      $("dimRepTrend").onclick = async () => {
+        try {
+          const q = new URLSearchParams({ dimension: $("dimRepDim").value });
+          if ($("dimRepFrom").value) q.set("from", $("dimRepFrom").value);
+          if ($("dimRepTo").value) q.set("to", $("dimRepTo").value);
+          const r = await api("/reports/profit-loss-by-dimension-trend?" + q.toString());
+          const lines = [];
+          for (const d of r.rows) for (const m of d.months) lines.push(`<tr><td>${d.dimensionName}</td><td>${m.month}</td><td class="num">${money(m.revenue)}</td><td class="num">${money(m.cogs)}</td><td class="num">${money(m.expenses)}</td><td class="num">${money(m.grossProfit)}</td><td class="num">${money(m.netProfit)}</td></tr>`);
+          for (const m of r.series) lines.push(`<tr><td><b>Total</b></td><td>${m.month}</td><td class="num"><b>${money(m.revenue)}</b></td><td class="num"><b>${money(m.cogs)}</b></td><td class="num"><b>${money(m.expenses)}</b></td><td class="num"><b>${money(m.grossProfit)}</b></td><td class="num"><b>${money(m.netProfit)}</b></td></tr>`);
+          $("dimTrendBody").innerHTML = lines.join("");
+          setMsg("dimRepMsg", `Tren laba per ${r.dimension} (${r.from} s/d ${r.to}) dimuat`, "ok");
+        } catch (e) { setMsg("dimRepMsg", e.message, "err"); }
+      };
+      $("dimRepCmp").onclick = async () => {
+        try {
+          const q = new URLSearchParams({ dimension: $("dimRepDim").value });
+          if ($("dimRepFrom").value) q.set("from", $("dimRepFrom").value);
+          if ($("dimRepTo").value) q.set("to", $("dimRepTo").value);
+          if ($("dimCmpFrom").value) q.set("compareFrom", $("dimCmpFrom").value);
+          if ($("dimCmpTo").value) q.set("compareTo", $("dimCmpTo").value);
+          const r = await api("/reports/profit-loss-by-dimension-comparison?" + q.toString());
+          const pct = (v) => v === null || v === undefined ? "-" : `${v}%`;
+          const rowHtml = (name, x) => `<tr><td>${name}</td><td class="num">${money(x.current.netProfit)}</td><td class="num">${money(x.previous.netProfit)}</td><td class="num">${money(x.delta.netProfit)}</td><td class="num">${pct(x.deltaPct.revenue)}</td><td class="num">${pct(x.deltaPct.netProfit)}</td></tr>`;
+          $("dimCmpBody").innerHTML = r.rows.map((x) => rowHtml(x.dimensionName, x)).join("") + rowHtml("<b>Total</b>", r.totals);
+          setMsg("dimRepMsg", `Perbandingan ${r.from} s/d ${r.to} vs ${r.compareFrom} s/d ${r.compareTo} dimuat`, "ok");
         } catch (e) { setMsg("dimRepMsg", e.message, "err"); }
       };
 
