@@ -124,7 +124,7 @@
             <button id="jPost">Posting Jurnal</button>
           </div>
           <p id="jMsg" class="msg"></p>
-          <h3 style="font-size:14px;color:var(--mut)">Jurnal</h3>
+          <h3 style="font-size:14px;color:var(--mut)">Jurnal <button id="jCsv" class="ghost">CSV Jurnal Umum</button></h3>
           <table>
             <thead><tr><th>Nomor</th><th>Tanggal</th><th>Memo</th><th>Status</th><th></th></tr></thead>
             <tbody id="jBody"></tbody>
@@ -3619,6 +3619,7 @@
       }
       $("lineAdd").onclick = addLine;
 
+      $("jCsv").onclick = () => downloadAuthed("/journals.csv", "jMsg");
       $("jPost").onclick = async () => {
         try {
           const lines = [...$("lineBody").querySelectorAll("tr")].map((tr) => ({

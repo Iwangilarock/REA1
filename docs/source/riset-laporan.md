@@ -51,7 +51,7 @@ Status di `accurate-replica` dinilai dari endpoint runtime (`docs/audit/runtime-
 | Buku Besar | Rincian Buku Besar | Transaksi per akun dengan saldo berjalan | ADA — `reports/ledger`; varian CSV lewat `reports/export` |
 | Buku Besar | Neraca Percobaan | Uji keseimbangan seluruh akun per tanggal | ADA — `reports/trial-balance`, `asOf`, CSV |
 | Buku Besar | Daftar Akun Perkiraan (COA) | Bagan akun: kode, nama, tipe, saldo normal | ADA — master akun/COA (bukan endpoint laporan) |
-| Buku Besar | Jurnal Umum; Keseluruhan Jurnal; Histori Buku Besar | Daftar kronologis jurnal seluruh transaksi | ADA untuk daftar jurnal (modul jurnal); CSV khusus BELUM |
+| Buku Besar | Jurnal Umum; Keseluruhan Jurnal; Histori Buku Besar | Daftar kronologis jurnal seluruh transaksi | ADA untuk daftar jurnal (modul jurnal); ADA (F210) — CSV semua baris jurnal kronologis `GET /journals.csv?from=&to=&accountId=&source=&status=` (12 kolom termasuk nama dimensi, filter status POSTED/VOID) |
 | Buku Besar | Rincian Jurnal Akun (dan CSV-nya) | Semua debit/kredit yang membentuk mutasi satu akun | ADA (F77) — `reports/ledger` + `reports/export` |
 | Buku Besar | Laba/Rugi Terealisasi; Laba/Rugi Tidak Terealisasi | Selisih kurs valas yang sudah direalisasi vs masih terbuka | ADA (F154) — `reports/fx-gain-loss?from=&to=&asOf=&currency=` (CSV `export?report=fx-gain-loss`); terealisasi dari penerimaan faktur valas vs kurs faktur, tidak terealisasi dari saldo `fx_accounts` pada kurs `asOf` |
 | Buku Besar | Ringkasan dan Rincian Pencatatan Beban | Daftar beban akrual dan status pembayarannya | ADA (F77) — `reports/expense-accruals` (+`.csv`), `expense_accruals` (`0017_master_accruals.sql`) |

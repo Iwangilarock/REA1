@@ -1441,3 +1441,10 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - UI: `public/index.html` — panel Faktur Pajak: textarea "Impor Faktur Pajak Keluaran dari File PJAP/e-Faktur" + tombol "Impor PJAP" (otomatis mendeteksi XML bila diawali `<`, selain itu CSV), laporan `Diimpor N · dilewati N · gagal N`.
 - Test: `test/f209-pjap-tax-import.test.ts` (4 test) — CSV e-Faktur + tanggal DD/MM/YYYY + tautan faktur penjualan + serial sendiri tidak terbakar; re-impor file sama → skipped; XML 2 blok (1 valid, 1 tanpa Nama gagal); validasi body kosong/header/XML → 400.
 - Docs: `docs/source/riset-pajak.md` (§2.15 status → SEBAGIAN F209; §2.16 sisa BELUM impor faktur pajak dari file PJAP ditutup F209).
+
+### F210 — Ekspor CSV Jurnal Umum (Semua Baris Jurnal Kronologis)
+- Service: `src/ledger/journal-export.service.ts` — `journalLinesReport(db, companyId, {from,to,accountId,source,status})` mengembalikan seluruh baris `journal_lines` JOIN `journals` + `accounts` + nama dimensi (`branches`/`departments`/`projects`), urut `date, number, jl.id`; filter `from`/`to` (tanggal), `accountId` (UUID; invalid → 400), `source` (persis), `status` (`POSTED`/`VOID`; nilai lain → 400). Baris CSV: `Tanggal,Nomor Jurnal,Sumber,Status,Memo,Kode Akun,Nama Akun,Cabang,Departemen,Proyek,Debit,Kredit`; memo ber-koma di-quote; total debit/kredit dijumlahkan dari `dec()`.
+- Route: `src/ledger/ledger.controller.ts` — `GET /api/v1/journals.csv?from=&to=&accountId=&source=&status=` (modul `journals`), header `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment; filename="journal-lines[-from][-to].csv"`.
+- UI: `public/index.html` — tombol "CSV Jurnal Umum" (`jCsv`) di panel Jurnal memanggil `downloadAuthed("/journals.csv", "jMsg")`.
+- Test: `test/f210-journal-csv-export.test.ts` (3 test) — header CSV + 2 baris POSTED jurnal modal, 2 baris VOID dari jurnal terbalik, memo ber-koma ter-quote, filter tanggal/status/source/akun, status & accountId invalid → 400, rentang kosong → header saja.
+- Docs: `docs/source/riset-laporan.md` — baris Buku Besar "Jurnal Umum; Keseluruhan Jurnal" → ADA (F210) `GET /journals.csv`.

@@ -1,6 +1,8 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, Req } from "@nestjs/common";
+import { Body, Controller, Get, Param, Patch, Post, Query, Req, Res } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
-import type { Request } from "express";
+import type { Request, Response } from "express";
+import { toCsv } from "./report-csv.js";
+import { JOURNAL_CSV_HEADER, journalLinesReport } from "./journal-export.service.js";
 import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
@@ -150,6 +152,25 @@ export class LedgerController {
       limit,
       total: total.rows[0]?.n ?? 0,
     };
+  }
+
+  @Get("journals.csv")
+  async journalLinesCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("accountId") accountId?: string,
+    @Query("source") source?: string,
+    @Query("status") status?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "journals");
+    const rep = await journalLinesReport(db, ctx.companyId, { from, to, accountId, source, status });
+    const parts = [from, to].filter(Boolean).map((p) => `-${p}`).join("");
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="journal-lines${parts}.csv"`);
+    res.status(200).send(toCsv(JOURNAL_CSV_HEADER, rep.rows));
   }
 
   @Get("journals/:id")
