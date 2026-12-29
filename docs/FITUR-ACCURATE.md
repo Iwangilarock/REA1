@@ -1312,3 +1312,11 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - Test: `test/f193-report-view-between-or.test.ts` (3 test) — unit between numerik, between tanggal lintas format (DD/MM/YYYY), mode any/all; validasi 400 (`filtersMatch` invalid, between tanpa value2, rentang terbalik) + parsing `a..b` + PATCH; export CSV mode OR memuat 1100 & 4100, mode DAN kosong.
 - Docs: `docs/source/riset-laporan.md` (Kustomisasi Laporan → SEBAGIAN F191–F193), `docs/source/riset-pengaturan.md` (Status F193).
 - Belum: kolom skrip terhitung.
+
+### F194 — Kolom Skrip Terhitung (Computed Columns) pada View Laporan
+- Migrasi: `db/migrations/0110_f194_report_view_computed_columns.sql` — tambah `report_views.computed_columns` JSONB NOT NULL DEFAULT `'[]'`.
+- Service: `src/ledger/report-view.service.ts` — `ReportComputedColumn {label, expr}`; `cleanComputedColumns` (array maks 10, label wajib unik ≤60, expr wajib ≤200, sintaks divalidasi parser → 400 `Invalid expression: <expr>`); parser rekursif-descend (`parseExpr`) + evaluator (`evalExpr`): angka, `[Nama Kolom]` atau nama kolom tanpa spasi, `+ - * / %`, unary minus, kurung, fungsi `round/abs/ceil/floor/min/max`; sel kosong/non-angka = 0, pembagian/modulo nol = 0, kolom acuan tak dikenal → 400 `Unknown column in view: <nama>`, label bentrok kolom laporan → 400; `applyReportViewRules` menerima `computed` dan menambah kolom terhitung (boleh merujuk kolom skrip sebelumnya) → filter → sort → pilih/urutkan kolom; urutan `ReportView` kini memuat `computedColumns` (create/update/list/get menyimpan `computed_columns`).
+- Route: `POST/PATCH /api/v1/report-views` menerima `computedColumns`; `GET /api/v1/reports/export?view=<id>` meneruskan `computed: v.computedColumns`.
+- UI: `public/index.html` — input "Kolom Skrip" (pisah `;`, sintaks `Label=ekspresi`, cth `Dobel=[Saldo]*2; Pajak=round([Saldo]/11)`), kolom tabel view menampilkan label + ekspresi skrip.
+- Test: `test/f194-report-view-computed-columns.test.ts` (3 test) — unit hitung berantai (`[Qty]*[Harga]` lalu `round([Total]/3)`), filter/sort memakai kolom hitung, kolom/label tidak valid, bagi nol = 0; validasi 400 + simpan/PATCH; export CSV memuat header kolom terhitung + filter, kolom acuan hantu → 400.
+- Docs: `docs/source/riset-laporan.md` (Kustomisasi Laporan → SEBAGIAN F191–F194), `docs/source/riset-pengaturan.md` (Status F194).

@@ -12,6 +12,11 @@ export interface ReportFilter {
 }
 export const REPORT_FILTER_OPS: ReportFilterOp[] = ["eq", "neq", "gt", "gte", "lt", "lte", "contains", "between"];
 
+export interface ReportComputedColumn {
+  label: string;
+  expr: string;
+}
+
 export interface ReportView {
   id: string;
   name: string;
@@ -21,6 +26,7 @@ export interface ReportView {
   sortDir: "asc" | "desc";
   filters: ReportFilter[];
   filtersMatch: ReportFiltersMatch;
+  computedColumns: ReportComputedColumn[];
   createdAt: string;
   updatedAt: string;
 }
@@ -38,6 +44,9 @@ function row(r: Record<string, unknown>): ReportView {
         return out;
       })
     : [];
+  const computedColumns: ReportComputedColumn[] = Array.isArray(r.computed_columns)
+    ? (r.computed_columns as Record<string, unknown>[]).map((c) => ({ label: String(c.label ?? ""), expr: String(c.expr ?? "") }))
+    : [];
   return {
     id: String(r.id),
     name: String(r.name),
@@ -47,6 +56,7 @@ function row(r: Record<string, unknown>): ReportView {
     sortDir: r.sort_dir === "desc" ? "desc" : "asc",
     filters,
     filtersMatch: r.filters_match === "any" ? "any" : "all",
+    computedColumns,
     createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at ?? ""),
     updatedAt: r.updated_at instanceof Date ? r.updated_at.toISOString() : String(r.updated_at ?? ""),
   };
@@ -120,6 +130,169 @@ function cleanFilters(raw: unknown): ReportFilter[] {
   });
 }
 
+/** Parser ekspresi kolom skrip: angka, [Nama Kolom], + - * / %, kurung, fungsi round/abs/min/max/ceil/floor. */
+type ExprNode =
+  | { t: "num"; v: number }
+  | { t: "col"; name: string }
+  | { t: "neg"; x: ExprNode }
+  | { t: "bin"; op: string; a: ExprNode; b: ExprNode }
+  | { t: "call"; fn: string; args: ExprNode[] };
+
+const EXPR_FUNCS: Record<string, (...a: number[]) => number> = {
+  round: (x) => Math.round(x),
+  abs: (x) => Math.abs(x),
+  ceil: (x) => Math.ceil(x),
+  floor: (x) => Math.floor(x),
+  min: (...a) => Math.min(...a),
+  max: (...a) => Math.max(...a),
+};
+
+function parseExpr(expr: string): ExprNode {
+  type Tok = { k: "num"; v: number } | { k: "id"; v: string } | { k: "op"; v: string };
+  const toks: Tok[] = [];
+  let i = 0;
+  while (i < expr.length) {
+    const ch = expr[i];
+    if (/\s/.test(ch)) { i++; continue; }
+    if (/[0-9.]/.test(ch)) {
+      const m = /^\d*\.?\d+/.exec(expr.slice(i));
+      if (!m) throw new LedgerError(`Invalid expression: ${expr}`, 400);
+      toks.push({ k: "num", v: Number(m[0]) });
+      i += m[0].length;
+      continue;
+    }
+    if (ch === "[") {
+      const end = expr.indexOf("]", i + 1);
+      if (end === -1) throw new LedgerError(`Invalid expression: ${expr}`, 400);
+      const name = expr.slice(i + 1, end).trim();
+      if (!name) throw new LedgerError(`Invalid expression: ${expr}`, 400);
+      toks.push({ k: "id", v: name });
+      i = end + 1;
+      continue;
+    }
+    if (/[A-Za-z_][A-Za-z0-9_ ]*/.test(ch) && /[A-Za-z_]/.test(ch)) {
+      const m = /^[A-Za-z_][A-Za-z0-9_]*/.exec(expr.slice(i))!;
+      toks.push({ k: "id", v: m[0] });
+      i += m[0].length;
+      continue;
+    }
+    if ("+-*/%(),".includes(ch)) {
+      toks.push({ k: "op", v: ch });
+      i++;
+      continue;
+    }
+    throw new LedgerError(`Invalid expression: ${expr}`, 400);
+  }
+  let p = 0;
+  const peek = () => toks[p];
+  const eat = (v: string) => {
+    const t = toks[p];
+    if (!t || t.k !== "op" || t.v !== v) throw new LedgerError(`Invalid expression: ${expr}`, 400);
+    p++;
+  };
+  function parseAdd(): ExprNode {
+    let left = parseMul();
+    while (peek() && peek()!.k === "op" && ((peek()!.v === "+") || (peek()!.v === "-"))) {
+      const op = String(toks[p++].v);
+      left = { t: "bin", op, a: left, b: parseMul() };
+    }
+    return left;
+  }
+  function parseMul(): ExprNode {
+    let left = parseUnary();
+    while (peek() && peek()!.k === "op" && ["*", "/", "%"].includes(String(peek()!.v))) {
+      const op = String(toks[p++].v);
+      left = { t: "bin", op, a: left, b: parseUnary() };
+    }
+    return left;
+  }
+  function parseUnary(): ExprNode {
+    const t = peek();
+    if (t && t.k === "op" && (t.v === "-" || t.v === "+")) {
+      p++;
+      const x = parseUnary();
+      return t.v === "-" ? { t: "neg", x } : x;
+    }
+    return parsePrimary();
+  }
+  function parsePrimary(): ExprNode {
+    const t = peek();
+    if (!t) throw new LedgerError(`Invalid expression: ${expr}`, 400);
+    if (t.k === "num") { p++; return { t: "num", v: t.v }; }
+    if (t.k === "id") {
+      p++;
+      if (peek() && peek()!.k === "op" && peek()!.v === "(" && EXPR_FUNCS[t.v] !== undefined) {
+        p++;
+        const args: ExprNode[] = [];
+        if (!(peek() && peek()!.k === "op" && peek()!.v === ")")) {
+          args.push(parseAdd());
+          while (peek() && peek()!.k === "op" && peek()!.v === ",") { p++; args.push(parseAdd()); }
+        }
+        eat(")");
+        return { t: "call", fn: t.v, args };
+      }
+      return { t: "col", name: t.v };
+    }
+    if (t.v === "(") {
+      p++;
+      const x = parseAdd();
+      eat(")");
+      return x;
+    }
+    throw new LedgerError(`Invalid expression: ${expr}`, 400);
+  }
+  const ast = parseAdd();
+  if (p !== toks.length) throw new LedgerError(`Invalid expression: ${expr}`, 400);
+  return ast;
+}
+
+function evalExpr(node: ExprNode, header: string[], row: (string | number | null)[]): number {
+  switch (node.t) {
+    case "num": return node.v;
+    case "col": {
+      const i = header.indexOf(node.name);
+      if (i === -1) throw new LedgerError(`Unknown column in view: ${node.name}`, 400);
+      const n = toNumber(row[i] ?? null);
+      return n ?? 0;
+    }
+    case "neg": return -evalExpr(node.x, header, row);
+    case "bin": {
+      const a = evalExpr(node.a, header, row);
+      const b = evalExpr(node.b, header, row);
+      if (node.op === "+") return a + b;
+      if (node.op === "-") return a - b;
+      if (node.op === "*") return a * b;
+      if (node.op === "/") return b === 0 ? 0 : a / b;
+      return b === 0 ? 0 : a % b;
+    }
+    case "call": {
+      const fn = EXPR_FUNCS[node.fn];
+      if (!fn) throw new LedgerError(`Unknown function: ${node.fn}`, 400);
+      return fn(...node.args.map((x) => evalExpr(x, header, row)));
+    }
+  }
+}
+
+function cleanComputedColumns(raw: unknown): ReportComputedColumn[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) throw new LedgerError("computedColumns must be an array", 400);
+  if (raw.length > 10) throw new LedgerError("Too many computed columns (max 10)", 400);
+  const seen = new Set<string>();
+  return raw.map((c) => {
+    const o = (c ?? {}) as Record<string, unknown>;
+    const label = typeof o.label === "string" ? o.label.trim() : "";
+    if (!label) throw new LedgerError("Computed column label required", 400);
+    if (label.length > 60) throw new LedgerError("Computed column label too long", 400);
+    if (seen.has(label)) throw new LedgerError(`Duplicate computed column: ${label}`, 400);
+    seen.add(label);
+    const expr = typeof o.expr === "string" ? o.expr.trim() : "";
+    if (!expr) throw new LedgerError(`Computed column expression required: ${label}`, 400);
+    if (expr.length > 200) throw new LedgerError("Computed column expression too long", 400);
+    parseExpr(expr);
+    return { label, expr };
+  });
+}
+
 function cleanColumns(raw: unknown): string[] {
   if (raw === undefined || raw === null) return [];
   if (!Array.isArray(raw)) throw new LedgerError("columns must be an array", 400);
@@ -149,7 +322,7 @@ export async function listReportViews(db: Queryable, companyId: string, report?:
     where += ` AND report = $${params.length}`;
   }
   const r = await db.query(
-    `SELECT id, name, report, columns, sort_column, sort_dir, filters, filters_match, created_at, updated_at FROM report_views
+    `SELECT id, name, report, columns, sort_column, sort_dir, filters, filters_match, computed_columns, created_at, updated_at FROM report_views
       WHERE ${where} ORDER BY report, name`,
     params,
   );
@@ -158,7 +331,7 @@ export async function listReportViews(db: Queryable, companyId: string, report?:
 
 export async function getReportView(db: Queryable, companyId: string, id: string) {
   const r = await db.query(
-    `SELECT id, name, report, columns, sort_column, sort_dir, filters, filters_match, created_at, updated_at FROM report_views
+    `SELECT id, name, report, columns, sort_column, sort_dir, filters, filters_match, computed_columns, created_at, updated_at FROM report_views
       WHERE company_id = $1 AND id = $2`,
     [companyId, id],
   );
@@ -169,7 +342,7 @@ export async function getReportView(db: Queryable, companyId: string, id: string
 export async function createReportView(
   db: Queryable,
   ctx: { companyId: string; userId: string },
-  body: { name?: unknown; report?: unknown; columns?: unknown; sortColumn?: unknown; sortDir?: unknown; filters?: unknown; filtersMatch?: unknown },
+  body: { name?: unknown; report?: unknown; columns?: unknown; sortColumn?: unknown; sortDir?: unknown; filters?: unknown; filtersMatch?: unknown; computedColumns?: unknown },
 ) {
   const name = typeof body?.name === "string" ? body.name.trim() : "";
   if (!name) throw new LedgerError("name required", 400);
@@ -180,12 +353,13 @@ export async function createReportView(
   const sortDir = cleanSortDir(body?.sortDir);
   const filters = cleanFilters(body?.filters);
   const filtersMatch = cleanFiltersMatch(body?.filtersMatch);
+  const computedColumns = cleanComputedColumns(body?.computedColumns);
   const id = randomUUID();
   try {
     await db.query(
-      `INSERT INTO report_views (id, company_id, name, report, columns, sort_column, sort_dir, filters, filters_match, created_by)
-       VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8::jsonb,$9,$10)`,
-      [id, ctx.companyId, name, report, JSON.stringify(columns), sortColumn, sortDir, JSON.stringify(filters), filtersMatch, ctx.userId],
+      `INSERT INTO report_views (id, company_id, name, report, columns, sort_column, sort_dir, filters, filters_match, computed_columns, created_by)
+       VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8::jsonb,$9,$10::jsonb,$11)`,
+      [id, ctx.companyId, name, report, JSON.stringify(columns), sortColumn, sortDir, JSON.stringify(filters), filtersMatch, JSON.stringify(computedColumns), ctx.userId],
     );
   } catch (e: unknown) {
     if ((e as { code?: string }).code === "23505") throw new LedgerError("Nama view sudah dipakai", 409);
@@ -206,7 +380,7 @@ export async function updateReportView(
   db: Queryable,
   ctx: { companyId: string; userId: string },
   id: string,
-  body: { name?: unknown; report?: unknown; columns?: unknown; sortColumn?: unknown; sortDir?: unknown; filters?: unknown; filtersMatch?: unknown },
+  body: { name?: unknown; report?: unknown; columns?: unknown; sortColumn?: unknown; sortDir?: unknown; filters?: unknown; filtersMatch?: unknown; computedColumns?: unknown },
 ) {
   const cur = await getReportView(db, ctx.companyId, id);
   const name = body?.name === undefined ? cur.name : typeof body.name === "string" ? body.name.trim() : "";
@@ -218,12 +392,13 @@ export async function updateReportView(
   const sortDir = body?.sortDir === undefined ? cur.sortDir : cleanSortDir(body.sortDir);
   const filters = body?.filters === undefined ? cur.filters : cleanFilters(body.filters);
   const filtersMatch = body?.filtersMatch === undefined ? cur.filtersMatch : cleanFiltersMatch(body.filtersMatch);
+  const computedColumns = body?.computedColumns === undefined ? cur.computedColumns : cleanComputedColumns(body.computedColumns);
   try {
     await db.query(
       `UPDATE report_views SET name = $3, report = $4, columns = $5::jsonb, sort_column = $6, sort_dir = $7,
-              filters = $8::jsonb, filters_match = $9, updated_at = now()
+              filters = $8::jsonb, filters_match = $9, computed_columns = $10::jsonb, updated_at = now()
         WHERE company_id = $1 AND id = $2`,
-      [ctx.companyId, id, name, report, JSON.stringify(columns), sortColumn, sortDir, JSON.stringify(filters), filtersMatch],
+      [ctx.companyId, id, name, report, JSON.stringify(columns), sortColumn, sortDir, JSON.stringify(filters), filtersMatch, JSON.stringify(computedColumns)],
     );
   } catch (e: unknown) {
     if ((e as { code?: string }).code === "23505") throw new LedgerError("Nama view sudah dipakai", 409);
@@ -311,13 +486,29 @@ function matchFilter(cell: string | number | null, f: ReportFilter): boolean {
 export function applyReportViewRules<T extends string | number | null>(
   header: string[],
   rows: T[][],
-  rules: { columns?: string[]; sortColumn?: string | null; sortDir?: "asc" | "desc"; filters?: ReportFilter[]; filtersMatch?: ReportFiltersMatch },
-): { header: string[]; rows: T[][] } {
-  let out = rows;
+  rules: { columns?: string[]; sortColumn?: string | null; sortDir?: "asc" | "desc"; filters?: ReportFilter[]; filtersMatch?: ReportFiltersMatch; computed?: ReportComputedColumn[] },
+): { header: string[]; rows: (T | number)[][] } {
+  let extHeader: string[] = header;
+  let out: (string | number | null)[][] = rows;
+  const computed = rules.computed ?? [];
+  if (computed.length) {
+    const baseLen = header.length;
+    const asts = computed.map((c) => {
+      if (extHeader.includes(c.label)) throw new LedgerError(`Computed column label already exists: ${c.label}`, 400);
+      const ast = parseExpr(c.expr);
+      extHeader = [...extHeader, c.label];
+      return ast;
+    });
+    out = out.map((r) => {
+      const next = [...r];
+      asts.forEach((ast, k) => next.push(evalExpr(ast, extHeader.slice(0, baseLen + k), next)));
+      return next;
+    });
+  }
   const filters = rules.filters ?? [];
   if (filters.length) {
     const fidx = filters.map((f) => {
-      const i = header.indexOf(f.column);
+      const i = extHeader.indexOf(f.column);
       if (i === -1) throw new LedgerError(`Unknown column in view: ${f.column}`, 400);
       return i;
     });
@@ -325,7 +516,7 @@ export function applyReportViewRules<T extends string | number | null>(
     out = out.filter((r) => (any ? filters.some((f, k) => matchFilter(r[fidx[k]], f)) : filters.every((f, k) => matchFilter(r[fidx[k]], f))));
   }
   if (rules.sortColumn) {
-    const si = header.indexOf(rules.sortColumn);
+    const si = extHeader.indexOf(rules.sortColumn);
     if (si === -1) throw new LedgerError(`Unknown column in view: ${rules.sortColumn}`, 400);
     const dir = rules.sortDir === "desc" ? -1 : 1;
     out = [...out].sort((x, y) => {
@@ -337,5 +528,5 @@ export function applyReportViewRules<T extends string | number | null>(
       return String(a ?? "").localeCompare(String(b ?? ""), undefined, { numeric: true, sensitivity: "base" }) * dir;
     });
   }
-  return applyReportView(header, out, rules.columns ?? []);
+  return applyReportView(extHeader, out as T[][], rules.columns ?? []) as { header: string[]; rows: (T | number)[][] };
 }

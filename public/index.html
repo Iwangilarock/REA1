@@ -1838,6 +1838,7 @@
             <label>Arah<select id="rvDir"><option value="asc">Naik</option><option value="desc">Turun</option></select></label>
             <label>Gabung Filter<select id="rvMatch"><option value="all">Semua (DAN)</option><option value="any">Salah satu (ATAU)</option></select></label>
             <label style="flex:1 1 240px">Filter (pisah ;, cth: Saldo&gt;0; Nama Akun~kas; Tanggal:2026-01-01..2026-01-31)<input id="rvFilters" placeholder="Saldo>0" /></label>
+            <label style="flex:1 1 260px">Kolom Skrip (pisah ;, cth: Dobel=[Saldo]*2; Pajak=round([Saldo]/11))<input id="rvComputed" placeholder="Dobel=[Saldo]*2" /></label>
             <button id="rvSave">Simpan View</button>
           </div>
           <p id="rvMsg" class="msg"></p>
@@ -7239,7 +7240,7 @@
             if ((v.filters || []).length > 1) parts.push(v.filtersMatch === "any" ? "gabung: ATAU" : "gabung: DAN");
             return parts.join("; ") || "-";
           };
-          $("rvBody").innerHTML = (r.data || []).map((v) => `<tr><td>${v.name}</td><td>${v.report}</td><td><code>${(v.columns || []).join(", ")}</code></td><td><code>${ruleText(v)}</code></td><td><button class="ghost" data-rv-export="${v.id}">Export CSV</button> <button class="ghost" data-rv-del="${v.id}">Hapus</button></td></tr>`).join("");
+          $("rvBody").innerHTML = (r.data || []).map((v) => `<tr><td>${v.name}</td><td>${v.report}</td><td><code>${(v.columns || []).concat((v.computedColumns || []).map((c) => c.label)).join(", ")}</code>${(v.computedColumns || []).length ? `<br><code>${v.computedColumns.map((c) => `${c.label}=${c.expr}`).join("; ")}</code>` : ""}</td><td><code>${ruleText(v)}</code></td><td><button class="ghost" data-rv-export="${v.id}">Export CSV</button> <button class="ghost" data-rv-del="${v.id}">Hapus</button></td></tr>`).join("");
           $("rvBody").querySelectorAll("[data-rv-export]").forEach((b) => b.onclick = () => {
             const v = (r.data || []).find((x) => x.id === b.dataset.rvExport);
             if (v) downloadCsv(v.report, { view: v.id }, "rvMsg");
@@ -7265,11 +7266,15 @@
             return { column: m[1].trim(), op: opMap[m[2]], value: m[3].trim() };
           });
           const filtersMatch = $("rvMatch").value === "any" ? "any" : "all";
+          const computedColumns = ($("rvComputed") ? $("rvComputed").value : "").split(";").map((s) => s.trim()).filter(Boolean).map((s) => {
+            const i = s.indexOf("=");
+            return i === -1 ? { label: s, expr: "" } : { label: s.slice(0, i).trim(), expr: s.slice(i + 1).trim() };
+          });
           if (!name || !report) return setMsg("rvMsg", "Nama & laporan wajib diisi", "err");
           try {
-            await api("/report-views", { method: "POST", body: JSON.stringify({ name, report, columns, sortColumn, sortDir, filters, filtersMatch }) });
+            await api("/report-views", { method: "POST", body: JSON.stringify({ name, report, columns, sortColumn, sortDir, filters, filtersMatch, computedColumns }) });
             setMsg("rvMsg", `View "${name}" disimpan`, "ok");
-            $("rvName").value = ""; $("rvCols").value = ""; $("rvSort").value = ""; $("rvFilters").value = "";
+            $("rvName").value = ""; $("rvCols").value = ""; $("rvSort").value = ""; $("rvFilters").value = ""; if ($("rvComputed")) $("rvComputed").value = "";
             loadReportViews();
           } catch (e) { setMsg("rvMsg", e.message, "err"); }
         };
