@@ -15,6 +15,7 @@ import {
   updateEfakturAuthority,
 } from "./efaktur-authority.service.js";
 import { getSptPpn1111, sptPpn1111CoretaxCsv, sptPpn1111IndukCsv, sptPpn1111LampiranCsv } from "./spt-ppn.service.js";
+import { vatInvoiceList as vatInvoiceListSvc, vatInvoiceListCsv as vatInvoiceListCsvSvc } from "./vat-list.service.js";
 import {
   createSerial,
   createTax,
@@ -452,6 +453,39 @@ export class TaxController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
     const table = await vatReturnCsv(db, ctx.companyId, month, priorCredit, { type, creditable });
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  // F213: Daftar PPN Keluaran & Masukan per faktur (status kredit + rentang tanggal) + CSV.
+  @Get("reports/vat-invoice-list")
+  async vatInvoiceList(
+    @Req() req: Request,
+    @Query("type") type?: string,
+    @Query("month") month?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("creditable") creditable?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return vatInvoiceListSvc(db, ctx.companyId, { type, month, from, to, creditable });
+  }
+
+  @Get("reports/vat-invoice-list.csv")
+  async vatInvoiceListCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("type") type?: string,
+    @Query("month") month?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("creditable") creditable?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await vatInvoiceListCsvSvc(db, ctx.companyId, { type, month, from, to, creditable });
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));

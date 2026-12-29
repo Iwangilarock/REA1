@@ -2329,6 +2329,20 @@
           <h4 style="font-size:13px;color:var(--mut);margin-top:12px">PPN Masukan</h4>
           <table><thead><tr><th>No</th><th>Tanggal</th><th>NSFP</th><th>Lawan</th><th class="num">DPP</th><th class="num">PPN</th><th>Status Kredit</th></tr></thead><tbody id="vatInBody"></tbody></table>
 
+          <h4 style="font-size:13px;color:var(--mut);margin-top:16px">Daftar PPN Keluaran &amp; Masukan</h4>
+          <div class="row" style="margin-bottom:8px">
+            <label>Tipe<select id="vatListType"><option value="ALL">Keluaran &amp; Masukan</option><option value="OUTPUT">Keluaran</option><option value="INPUT">Masukan</option></select></label>
+            <label>Bulan (YYYY-MM)<input id="vatListMonth" placeholder="2026-01" /></label>
+            <label>Dari<input id="vatListFrom" type="date" /></label>
+            <label>Sampai<input id="vatListTo" type="date" /></label>
+            <label>Status Kredit<select id="vatListCreditable"><option value="ALL">Semua</option><option value="CREDITED">Dikreditkan</option><option value="NOT_CREDITED">Tidak Dikreditkan</option></select></label>
+            <button id="vatListLoad">Tampilkan Daftar PPN</button>
+            <button id="vatListCsv" class="ghost">CSV Daftar PPN</button>
+          </div>
+          <p id="vatListMsg" class="msg"></p>
+          <p id="vatListSummary"></p>
+          <table><thead><tr><th>Tipe</th><th>Tanggal</th><th>No Internal</th><th>NSFP</th><th>Lawan</th><th>NPWP</th><th>Kode</th><th class="num">DPP</th><th class="num">PPN</th><th class="num">PPNBM</th><th>Kredit</th><th>Keterangan</th></tr></thead><tbody id="vatListBody"></tbody></table>
+
           <h4 style="font-size:13px;color:var(--mut);margin-top:16px">Formulir 1111 (SPT Masa PPN)</h4>
           <div class="row" style="margin-bottom:8px">
             <label>PPN Disetor Dimuka<input id="vat1111Advance" type="number" step="0.01" /></label>
@@ -8444,6 +8458,27 @@
           setMsg("vatMsg", `SPT Masa PPN ${r.month}: bayar ${money(r.payable)}`, "ok");
         } catch (e) { setMsg("vatMsg", e.message, "err"); }
       };
+      // F213: Daftar PPN Keluaran & Masukan per faktur (status kredit + rentang tanggal).
+      const vatListQuery = () => {
+        const q = new URLSearchParams();
+        if ($("vatListType").value && $("vatListType").value !== "ALL") q.set("type", $("vatListType").value);
+        if ($("vatListMonth").value) q.set("month", $("vatListMonth").value);
+        if ($("vatListFrom").value) q.set("from", $("vatListFrom").value);
+        if ($("vatListTo").value) q.set("to", $("vatListTo").value);
+        if ($("vatListCreditable").value && $("vatListCreditable").value !== "ALL") q.set("creditable", $("vatListCreditable").value);
+        return q.toString();
+      };
+      $("vatListLoad").onclick = async () => {
+        try {
+          const qs = vatListQuery();
+          const r = await api(`/reports/vat-invoice-list${qs ? `?${qs}` : ""}`);
+          const h = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+          $("vatListBody").innerHTML = (r.rows || []).map((x) => `<tr><td>${h(x.typeLabel)}</td><td>${h(x.date)}</td><td>${h(x.number)}</td><td>${h(x.taxInvoiceNo)}</td><td>${h(x.partnerName)}</td><td>${h(x.partnerNpwp)}</td><td>${h(x.transactionCode)}</td><td class="num">${money(x.dpp)}</td><td class="num">${money(x.ppn)}</td><td class="num">${money(x.ppnbm)}</td><td>${x.creditable ? "Dikreditkan" : "Tidak Dikreditkan"}</td><td>${h(x.description)}</td></tr>`).join("");
+          $("vatListSummary").innerHTML = `Daftar PPN ${r.count} faktur · Keluaran <b>${money(r.byDirection.output.ppn)}</b> (${r.byDirection.output.count}) · Masukan <b>${money(r.byDirection.input.ppn)}</b> (${r.byDirection.input.count}) · Total DPP <b>${money(r.summary.dpp)}</b> · Total PPN <b>${money(r.summary.ppn)}</b> · PPNBM <b>${money(r.summary.ppnbm)}</b>`;
+          setMsg("vatListMsg", `Daftar PPN: ${r.count} faktur`, "ok");
+        } catch (e) { setMsg("vatListMsg", e.message, "err"); }
+      };
+      $("vatListCsv").onclick = () => { const qs = vatListQuery(); downloadAuthed(`/reports/vat-invoice-list.csv${qs ? `?${qs}` : ""}`, "vatListMsg"); };
       function vat1111Query() {
         const prior = $("vatPrior").value;
         const advance = $("vat1111Advance").value;

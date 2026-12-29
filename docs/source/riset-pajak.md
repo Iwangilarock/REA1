@@ -577,8 +577,10 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   saldo PPN di laporan harus sama dengan saldo akun pajak di neraca bila semua transaksi memakai akun pajak.
 - **Status di accurate-replica**: **SEBAGIAN**. Ada `GET /reports/vat-return?month` (rincian keluar/masuk
   + total) dan `GET /reports/payroll-summary`; UI menampilkan tabel SPT Masa PPN (keluaran/masukan) dan
-  payroll. Belum ada Daftar PPN Masukan/Keluaran terpisah (dengan status kredit), belum masuk ekspor CSV 13
-  laporan F16, belum ada rekap 1721/23/15/4(2), belum ada filter cabang.
+  payroll. **F213**: Daftar PPN Keluaran & Masukan terpisah `GET /reports/vat-invoice-list` (+`.csv`) dengan
+  filter tipe (`ALL|OUTPUT|INPUT`), masa `month` atau rentang `from`/`to`, status kredit
+  (`CREDITED|NOT_CREDITED`), ringkasan total + per-arah, faktur VOID dikecualikan, UI tab Pajak. Sisa: belum
+  ada rekap 1721/23/15/4(2), belum ada filter cabang.
 
 ---
 
