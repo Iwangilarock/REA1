@@ -403,7 +403,11 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
 - **Output/laporan**: status faktur pajak tersinkron, daftar faktur pajak keluaran terkirim.
 - **Aturan penting**: tepat setelah migrasi ke Coretax, e-Faktur Legacy tidak lagi dipakai untuk
   pelaporan fiskal; arah migrasi adalah e-Faktur CTAS. Fitur ini opsional dan berbayar.
-- **Status di accurate-replica**: **BELUM**.
+- **Status di accurate-replica**: **SEBAGIAN (F209)** — impor berkas faktur pajak keluaran hasil e-Faktur/PJAP
+  lewat `POST /api/v1/tax-invoices/pjap-import` (CSV format e-Faktur `NOMOR_FAKTUR`/`TANGGAL_FAKTUR`/`KD_JENIS_TRANSAKSI`/`NAMA`/`NPWP`/`DPP`/`PPN`, CSV sederhana, atau XML `<FakturPajak>`); NSFP dipakai apa adanya
+  tanpa membakar blok serial, tanggal `DD/MM/YYYY` dinormalisasi, NSFP yang sudah ada dilewati (idempoten),
+  baris gagal dilaporkan per baris; panel UI di bagian Faktur Pajak. Sinkronisasi status approval DJP
+  dan kredensial PJAP tetap di luar inti (`djp` 4 route untuk unggah/status manual sudah ada).
 
 ### 2.16 SmartLink Tax — Email Faktur Pajak
 
@@ -418,7 +422,7 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
 - **Aturan penting**: hanya bisa dipakai setelah **Impor Faktur Pajak** (data faktur pajak keluaran sudah
   masuk); pencocokan kunci adalah NSFP sehingga NSFP harus terisi benar di faktur penjualan; email harus
   valid dan bisa dikirim dari server aplikasi/PJAP; template email diatur pengguna.
-- **Status di accurate-replica**: **SEBAGIAN (F188)** — `GET /api/v1/tax-invoices/email-queue?month=` (antrean faktur pajak keluaran POSTED yang `emailed_at` masih kosong, email pelanggan dicocokkan via pelanggan faktur penjualan → NPWP → nama lawan, flag `ready`), `POST /api/v1/tax-invoices/email-batch` (body `{ month }` atau `{ ids }`; kirim SMTP massal per faktur, hasil `sent`/`skipped` beralasan, faktur yang terkirim hilang dari antrean karena `emailed_at` terisi); UI panel Faktur Pajak (input Bulan, Lihat Antrean, Email Massal). **F208**: template email khusus faktur pajak — `company_settings.tax_email_subject`/`tax_email_body` (`PUT /settings`, field `taxEmailSubject`/`taxEmailBody`), placeholder `{{taxInvoiceNo}}`, `{{number}}`, `{{companyName}}`, `{{partnerName}}`, `{{partnerNpwp}}`, `{{date}}`, `{{dpp}}`, `{{ppn}}`, `{{ppnbm}}`, `{{description}}`; kosong = template bawaan; dipakai kirim tunggal & massal. Sisa BELUM: impor faktur pajak dari file PJAP. Test `test/f188-tax-invoice-email-batch.test.ts`, `test/f208-tax-email-template.test.ts`.
+- **Status di accurate-replica**: **SEBAGIAN (F188)** — `GET /api/v1/tax-invoices/email-queue?month=` (antrean faktur pajak keluaran POSTED yang `emailed_at` masih kosong, email pelanggan dicocokkan via pelanggan faktur penjualan → NPWP → nama lawan, flag `ready`), `POST /api/v1/tax-invoices/email-batch` (body `{ month }` atau `{ ids }`; kirim SMTP massal per faktur, hasil `sent`/`skipped` beralasan, faktur yang terkirim hilang dari antrean karena `emailed_at` terisi); UI panel Faktur Pajak (input Bulan, Lihat Antrean, Email Massal). **F208**: template email khusus faktur pajak — `company_settings.tax_email_subject`/`tax_email_body` (`PUT /settings`, field `taxEmailSubject`/`taxEmailBody`), placeholder `{{taxInvoiceNo}}`, `{{number}}`, `{{companyName}}`, `{{partnerName}}`, `{{partnerNpwp}}`, `{{date}}`, `{{dpp}}`, `{{ppn}}`, `{{ppnbm}}`, `{{description}}`; kosong = template bawaan; dipakai kirim tunggal & massal. Impor faktur pajak dari file PJAP ditutup F209 (`POST /tax-invoices/pjap-import`). Test `test/f188-tax-invoice-email-batch.test.ts`, `test/f208-tax-email-template.test.ts`, `test/f209-pjap-tax-import.test.ts`.
 
 ### 2.17 SPT Masa PPN / PPNBM dan ekspor e-Faktur (CSV/XML)
 

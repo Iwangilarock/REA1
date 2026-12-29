@@ -12,6 +12,7 @@ import {
   createTax,
   createTaxInvoice,
   importInputTaxInvoices,
+  importPjapOutTaxInvoices,
   deleteTax,
   listSerials,
   listTaxInvoices,
@@ -245,6 +246,15 @@ export class TaxController {
     await requireModulePermission(db, ctx, "tax");
     requireWrite(ctx);
     return importInputTaxInvoices(db, ctx, body ?? {});
+  }
+
+  // F209: impor faktur pajak keluaran dari file PJAP/e-Faktur (CSV/XML/JSON), idempoten per NSFP.
+  @Post("tax-invoices/pjap-import")
+  async importPjap(@Req() req: Request, @Body() body: { csv?: string; xml?: string; rows?: Record<string, unknown>[] }) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    return importPjapOutTaxInvoices(db, ctx, body ?? {});
   }
 
   @Get("tax-invoices")

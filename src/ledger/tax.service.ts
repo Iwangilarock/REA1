@@ -836,6 +836,105 @@ export async function importInputTaxInvoices(
   return { created: data.length, failed: errors.length, errors, data };
 }
 
+// F209: impor faktur pajak keluaran dari file PJAP/e-Faktur (CSV DJP, CSV sederhana, XML, atau JSON rows).
+// NSFP dipakai apa adanya dari file, tidak membakar blok serial; NSFP yang sudah ada dilewati (idempoten).
+const PJAP_COLUMNS: Record<string, string> = {
+  nomorfaktur: "taxInvoiceNo", nsfp: "taxInvoiceNo", taxinvoiceno: "taxInvoiceNo", nofakturpajak: "taxInvoiceNo",
+  tanggalfaktur: "date", tanggal: "date", date: "date",
+  namalawan: "partnerName", nama: "partnerName", partnername: "partnerName",
+  npwp: "partnerNpwp", partnernpwp: "partnerNpwp", npwplawan: "partnerNpwp",
+  kdjenistransaksi: "transactionCode", transactioncode: "transactionCode", kodetransaksi: "transactionCode",
+  dpp: "dpp", jumlahdpp: "dpp", ppn: "ppn", jumlahppn: "ppn", ppnbm: "ppnbm",
+  keterangan: "description", description: "description",
+  salesinvoiceid: "salesInvoiceId", fakturpenjualan: "salesInvoiceId",
+};
+
+function pjapNormDate(v: string): string {
+  const s = String(v ?? "").trim().slice(0, 20);
+  let m = /^(\d{4})[-/](\d{2})[-/](\d{2})/.exec(s);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  m = /^(\d{2})[-/](\d{2})[-/](\d{4})/.exec(s);
+  if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+  return s.slice(0, 10);
+}
+
+function pjapParseXml(xml: string): Record<string, unknown>[] {
+  const text = xml.replace(/<\?xml[\s\S]*?\?>/g, "").replace(/xmlns(:[\w-]+)?="[^"]*"/g, "");
+  const blocks = [...text.matchAll(/<FakturPajak[\s>][\s\S]*?<\/FakturPajak>/g)].map((m) => m[0]);
+  if (!blocks.length) throw new LedgerError("xml must contain FakturPajak elements", 400);
+  return blocks.map((block) => {
+    const obj: Record<string, unknown> = {};
+    for (const m of block.matchAll(/<([A-Za-z_][\w-]*)>([^<]*)<\/\1>/g)) {
+      const key = PJAP_COLUMNS[m[1].toLowerCase().replace(/[\s_-]/g, "")];
+      if (key) obj[key] = m[2].trim();
+    }
+    if (obj.date) obj.date = pjapNormDate(String(obj.date));
+    return obj;
+  });
+}
+
+function parsePjapRows(body: { csv?: string; xml?: string; rows?: Record<string, unknown>[] }): Record<string, unknown>[] {
+  if (Array.isArray(body.rows) && body.rows.length) return body.rows;
+  if (typeof body.xml === "string" && body.xml.trim()) return pjapParseXml(body.xml);
+  const text = typeof body.csv === "string" ? body.csv.replace(/^\uFEFF/, "").trim() : "";
+  if (!text) throw new LedgerError("csv, xml or rows required", 400);
+  const lines = text.split(/\r?\n/).filter((l) => l.trim() !== "");
+  if (lines.length < 2) throw new LedgerError("csv must contain header and at least one row", 400);
+  const header = parseCsvLine(lines[0]).map((h) => PJAP_COLUMNS[h.toLowerCase().replace(/[\s_-]/g, "")] ?? "");
+  if (!header.includes("taxInvoiceNo")) throw new LedgerError("csv header must include nomor_faktur or nsfp", 400);
+  return lines.slice(1).map((line) => {
+    const cells = parseCsvLine(line);
+    const obj: Record<string, unknown> = {};
+    header.forEach((key, idx) => { if (key) obj[key] = cells[idx] ?? ""; });
+    if (obj.date) obj.date = pjapNormDate(String(obj.date));
+    return obj;
+  });
+}
+
+export async function importPjapOutTaxInvoices(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  body: { csv?: string; xml?: string; rows?: Record<string, unknown>[] } = {},
+) {
+  const rows = parsePjapRows(body ?? {});
+  const data: Array<Record<string, unknown>> = [];
+  const skipped: Array<{ row: number; taxInvoiceNo: string; reason: string }> = [];
+  const errors: Array<{ row: number; taxInvoiceNo: string; error: string }> = [];
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    const taxInvoiceNo = String(r.taxInvoiceNo ?? "").trim();
+    try {
+      if (!taxInvoiceNo) throw new LedgerError("taxInvoiceNo required", 400);
+      const dup = await db.query(
+        `SELECT 1 FROM tax_invoices WHERE company_id = $1 AND tax_invoice_no = $2 LIMIT 1`,
+        [ctx.companyId, taxInvoiceNo],
+      );
+      if (dup.rows[0]) { skipped.push({ row: i + 1, taxInvoiceNo, reason: "already exists" }); continue; }
+      const created = await createTaxInvoice(db, ctx, {
+        direction: "OUT",
+        taxInvoiceNo,
+        date: r.date === undefined ? "" : String(r.date),
+        partnerName: r.partnerName === undefined ? "" : String(r.partnerName),
+        partnerNpwp: r.partnerNpwp === undefined ? undefined : String(r.partnerNpwp),
+        dpp: r.dpp as string | number | undefined,
+        ppn: r.ppn as string | number | undefined,
+        ppnbm: r.ppnbm as string | number | undefined,
+        transactionCode: r.transactionCode === undefined || String(r.transactionCode) === "" ? undefined : String(r.transactionCode),
+        description: r.description === undefined ? undefined : String(r.description),
+        salesInvoiceId: r.salesInvoiceId ? String(r.salesInvoiceId) : undefined,
+      });
+      data.push(created);
+    } catch (e) {
+      if (e instanceof LedgerError && e.status === 409) {
+        skipped.push({ row: i + 1, taxInvoiceNo, reason: "already exists" });
+      } else {
+        errors.push({ row: i + 1, taxInvoiceNo, error: e instanceof LedgerError ? e.message : "Import row failed" });
+      }
+    }
+  }
+  return { created: data.length, skipped: skipped.length, failed: errors.length, skippedRows: skipped, errors, data };
+}
+
 // e-Faktur CSV: one row per tax invoice, compatible with the DJP e-Faktur desktop import.
 export interface EfakturRow {
   number: string;

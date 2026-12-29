@@ -2253,6 +2253,11 @@
           </div>
           <p id="tiEmailMsg" class="msg"></p>
           <table><thead><tr><th>Tanggal</th><th>No Internal</th><th>NSFP</th><th>Lawan</th><th>Email Pelanggan</th><th>Siap</th></tr></thead><tbody id="tiEmailBody"></tbody></table>
+          <div class="row" style="margin-top:8px">
+            <label style="flex:1 1 100%">Impor Faktur Pajak Keluaran dari File PJAP/e-Faktur (CSV: nomor_faktur,tanggal,nama,npwp,dpp,ppn,kode_transaksi atau XML FakturPajak)<textarea id="tiPjapData" rows="3" placeholder="Tempel isi CSV/XML PJAP di sini"></textarea></label>
+            <button id="tiPjapImport">Impor PJAP</button>
+          </div>
+          <p id="tiPjapMsg" class="msg"></p>
           <p id="tiMsg" class="msg"></p>
           <table><thead><tr><th>No Internal</th><th>Tanggal</th><th>NSFP</th><th>Arah</th><th>Lawan</th><th>NPWP</th><th>Kode</th><th class="num">DPP</th><th class="num">PPN</th><th class="num">PPNBM</th><th>Kredit</th><th>Status</th><th>Email</th><th></th></tr></thead><tbody id="tiBody"></tbody></table>
           <div class="row" style="margin-top:8px">
@@ -8349,6 +8354,16 @@
           setMsg("tiEmailMsg", `Terkirim ${r.sentCount} dari ${r.total} faktur${r.skippedCount ? ` · dilewati ${r.skippedCount}${skipped ? ` (${skipped})` : ""}` : ""}`, r.skippedCount ? "err" : "ok");
           await loadTaxTab();
         } catch (e) { setMsg("tiEmailMsg", e.message, "err"); }
+      };
+      $("tiPjapImport").onclick = async () => {
+        const raw = $("tiPjapData").value.trim();
+        if (!raw) { setMsg("tiPjapMsg", "Tempel isi file CSV/XML PJAP terlebih dahulu", "err"); return; }
+        try {
+          const body = raw.startsWith("<") ? { xml: raw } : { csv: raw };
+          const r = await api("/tax-invoices/pjap-import", { method: "POST", body: JSON.stringify(body) });
+          setMsg("tiPjapMsg", `Diimpor ${r.created} faktur pajak · dilewati ${r.skipped} (sudah ada) · gagal ${r.failed}`, r.failed ? "err" : "ok");
+          if (r.created) await loadTaxTab();
+        } catch (e) { setMsg("tiPjapMsg", e.message, "err"); }
       };
       const vatQuery = () => {
         const q = new URLSearchParams();
