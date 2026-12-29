@@ -709,7 +709,7 @@ export async function buildReportCsv(
       return {
         filename: `sales-matrix-${r.rowDimension}${suffix([from, to])}.csv`,
         header: [
-          r.rowDimension === "item" ? "Barang" : "Pelanggan",
+          r.rowDimension === "customer" ? "Pelanggan" : "Barang",
           ...r.columns.map((c) => c.label),
           "Total Qty",
           "Total Nilai",

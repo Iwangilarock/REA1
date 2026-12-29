@@ -170,9 +170,9 @@ describe("F123: laporan Matriks Penjualan", () => {
   it("menolak dimensi baris tidak dikenal dan mengekspor CSV", async () => {
     const s = await setup();
     await seedSales(s);
-    const bad = await call("/api/v1/reports/sales-matrix?from=2026-05-01&to=2026-05-31&rows=warehouse", { token: s.token, companyId: s.companyId });
+    const bad = await call("/api/v1/reports/sales-matrix?from=2026-05-01&to=2026-05-31&rows=region", { token: s.token, companyId: s.companyId });
     expect(bad.status).toBe(400);
-    expect(String(bad.body.message ?? bad.body.error)).toContain("rows must be item or customer");
+    expect(String(bad.body.message ?? bad.body.error)).toContain("rows must be item, customer, or warehouse");
 
     const csv = await call("/api/v1/reports/export?report=sales-matrix&from=2026-05-01&to=2026-05-31&rows=customer", { token: s.token, companyId: s.companyId });
     expect(csv.status).toBe(200);

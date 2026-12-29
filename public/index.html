@@ -1509,7 +1509,7 @@
             <label>Pihak<input id="advParty" placeholder="Pelanggan/Pemasok" /></label>
             <label>Tipe<select id="advType"><option value="">Semua</option><option value="SALES">Penjualan</option><option value="PURCHASE">Pembelian</option></select></label>
             <label>Periode<select id="advGran"><option value="month">Bulan</option><option value="quarter">Kuartal</option><option value="year">Tahun</option></select></label>
-            <label>Baris<select id="advRows"><option value="item">Barang</option><option value="customer">Pelanggan</option></select></label>
+            <label>Baris<select id="advRows"><option value="item">Barang</option><option value="customer">Pelanggan</option><option value="warehouse">Barang per Gudang</option></select></label>
             <label>Kategori Jual<select id="advSalesCategory"><option value="">Semua</option></select></label>
             <label>Barang<select id="advItem"><option value="">Semua</option></select></label>
             <label>Rekening<select id="advBank"><option value="">Semua</option></select></label>
@@ -6934,7 +6934,7 @@
           if (name === "sales-matrix") {
             const cols = r.columns || [];
             $("nwChart").style.display = "none";
-            $("advHead").innerHTML = `<tr><th>${r.rowDimension === "item" ? "Barang" : "Pelanggan"}</th>${cols.map((c) => `<th class="num">${c.label}</th>`).join("")}<th class="num">Qty</th><th class="num">Nilai</th></tr>`;
+            $("advHead").innerHTML = `<tr><th>${r.rowDimension === "customer" ? "Pelanggan" : "Barang"}</th>${cols.map((c) => `<th class="num">${c.label}</th>`).join("")}<th class="num">Qty</th><th class="num">Nilai</th></tr>`;
             $("advBody").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.label}</td>${cols.map((c) => `<td class="num">${(x.cells || {})[c.key]?.amount ?? ""}</td>`).join("")}<td class="num">${x.qty}</td><td class="num">${x.amount}</td></tr>`).join("");
             $("advSummary").innerHTML = `Total qty: <b>${r.totals.qty}</b> · Total nilai: <b>${r.totals.amount}</b> · ${(r.rows || []).length} baris × ${cols.length} kolom`;
             setMsg("advMsg", `${(r.rows || []).length} baris`, "ok");

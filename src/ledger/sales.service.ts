@@ -614,11 +614,11 @@ export async function createDelivery(
   for (const l of prepared) {
     await db.query(
       `INSERT INTO delivery_lines
-         (id, company_id, delivery_id, so_line_id, description, qty, unit_price, amount)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+         (id, company_id, delivery_id, so_line_id, description, qty, unit_price, amount, warehouse_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
       [
         randomUUID(), ctx.companyId, id, l.soLineId, l.description,
-        fmt(l.qty), fmt(l.unitPrice), fmt(l.amount),
+        fmt(l.qty), fmt(l.unitPrice), fmt(l.amount), l.warehouseId,
       ],
     );
     if (l.itemId && l.warehouseId) {
