@@ -9,7 +9,7 @@ import {
 } from "../ledger.js";
 import { isValidDateStr } from "./terms.js";
 
-const RESET_PERIODS = ["NONE", "YEARLY", "MONTHLY"];
+const RESET_PERIODS = ["NONE", "YEARLY", "MONTHLY", "DAILY"];
 const PREFIX_RE = /^[A-Z0-9]{1,10}$/;
 
 interface NumberingFormatRow {
@@ -100,6 +100,7 @@ interface NumberingCounterRow {
 }
 
 function counterRefDate(resetPeriod: string, periodKey: string): string {
+  if (resetPeriod === "DAILY") return periodKey;
   if (resetPeriod === "MONTHLY") return `${periodKey}-01`;
   if (resetPeriod === "YEARLY") return `${periodKey}-01-01`;
   return new Date().toISOString().slice(0, 10);
@@ -112,6 +113,12 @@ function validatePeriodKey(resetPeriod: string, periodKey: string): void {
   }
   if (resetPeriod === "YEARLY") {
     if (!/^\d{4}$/.test(periodKey)) throw new LedgerError("Invalid period key", 400);
+    return;
+  }
+  if (resetPeriod === "DAILY") {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(periodKey) || !isValidDateStr(periodKey)) {
+      throw new LedgerError("Invalid period key", 400);
+    }
     return;
   }
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodKey)) throw new LedgerError("Invalid period key", 400);

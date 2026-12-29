@@ -300,7 +300,7 @@ describe("flexible numbering", () => {
     expect(badPattern.body.message).toBe("Invalid numbering pattern");
     const badReset = await s.api(`/numbering-formats/${fmt.body.id}`, {
       method: "PUT",
-      body: { resetPeriod: "DAILY" },
+      body: { resetPeriod: "WEEKLY" },
     });
     expect(badReset.status).toBe(400);
     expect(badReset.body.message).toBe("Invalid reset period");

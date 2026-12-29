@@ -1089,3 +1089,10 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - UI: `public/index.html` — tombol "Histori Proses Pembelian" & "CSV Histori Proses Pembelian" di Laporan Lanjutan; field Pihak dipakai sebagai filter pemasok.
 - Test: `test/f166-purchase-process-history.test.ts` — rantai lengkap sampai DIBAYAR, tahap PESANAN/DITERIMA/DIFAKTURKAN, filter periode & pemasok, CSV.
 - Docs: `docs/source/riset-laporan.md` Pembelian → Histori Proses Pembelian ADA (F166).
+
+### F167 — Penomoran Reset Harian (DAILY)
+- Service: `src/ledger.ts` — `numberingPeriodKey()` mendukung `DAILY` (period key = tanggal `YYYY-MM-DD`); `src/ledger/numbering.service.ts` — `RESET_PERIODS` ditambah `DAILY`, `validatePeriodKey` memvalidasi tanggal harian (`isValidDateStr`, `Invalid period key` 400 untuk `2027-01`/`2027-02-30`), `counterRefDate` memakai tanggal period key untuk pattern `{YYYY}{MM}{DD}`.
+- Migrasi: `db/migrations/0099_f167_numbering_daily_reset.sql` — constraint `numbering_formats_reset_period_check` mencakup `DAILY` (`NONE`,`YEARLY`,`MONTHLY`,`DAILY`).
+- UI: `public/index.html` — opsi "Harian" pada select `numReset`.
+- Test: `test/f167-numbering-daily-reset.test.ts` — counter reset tiap hari (`2026-12-29` → 001/002, `2026-12-30` → 001/002), daftar counter per tanggal, set counter via `date`, period key bulanan/tanggal invalid ditolak 400, preview per hari, `Invalid reset period` untuk `WEEKLY`.
+- Docs: `docs/source/riset-pengaturan.md` Penomoran → reset `NONE`/`YEARLY`/`MONTHLY`/`DAILY` (F167); tidak ada route baru.

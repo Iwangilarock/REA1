@@ -118,6 +118,7 @@ export function resolveNumberingPattern(prefix: string, pattern: string, date: s
 
 export function numberingPeriodKey(resetPeriod: string, date: string): string {
   if (resetPeriod === "NONE") return "ALL";
+  if (resetPeriod === "DAILY") return date;
   if (resetPeriod === "MONTHLY") return date.slice(0, 7);
   return date.slice(0, 4);
 }
