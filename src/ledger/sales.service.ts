@@ -22,6 +22,7 @@ import { defaultItemTaxId, getTaxRate, resolveTaxAccount, taxFromRateConfigured 
 import { applyPriceAdjustments } from "./price-adjustment.service.js";
 import { attachLineAttributes, mergeItemAttributes, saveLineAttributes } from "./custom-attribute.service.js";
 import { isValidEmail, MailerError, sendMail } from "../mailer.js";
+import { renderEmailTemplate } from "./doc-email.service.js";
 
 const SCALE = 10000n;
 
@@ -1256,11 +1257,12 @@ export async function sendSalesInvoiceEmail(
   const emailPrefs = await getModulePreferenceValues(db, ctx.companyId, "email");
   const from = String(emailPrefs.smtpFrom || cfgRow.smtp_from || "").trim();
   if (!from) throw new LedgerError("SMTP from address not configured", 400);
+  const fromName = String(emailPrefs.senderName ?? "").replace(/[\r\n]+/g, " ").trim();
 
   const companyName = cfgRow.company_name ?? "";
   const subjectBase = String(emailPrefs.invoiceSubject || "Faktur Penjualan");
   const subject = `${subjectBase} ${inv.number}`;
-  const text = [
+  let text = [
     `Faktur Penjualan: ${inv.number}`,
     `Perusahaan: ${companyName}`,
     `Tanggal: ${dateIso(inv.date)}`,
@@ -1275,7 +1277,7 @@ export async function sendSalesInvoiceEmail(
   const lineRows = (inv.lines as Array<{ description: string; qty: string; unit_price: string; amount: string }>).map((l) =>
     `<tr><td>${escapeHtml(l.description)}</td><td align="right">${fmt(dec(l.qty))}</td><td align="right">${fmt(dec(l.unit_price))}</td><td align="right">${fmt(dec(l.amount))}</td></tr>`,
   ).join("");
-  const html = `<h3>Faktur Penjualan ${escapeHtml(inv.number)}</h3>
+  let html = `<h3>Faktur Penjualan ${escapeHtml(inv.number)}</h3>
 <p><b>Perusahaan:</b> ${escapeHtml(companyName)}<br/>
 <b>Tanggal:</b> ${escapeHtml(dateIso(inv.date))}<br/>
 <b>Pelanggan:</b> ${escapeHtml(inv.customer_name)}</p>
@@ -1288,6 +1290,20 @@ ${lineRows}
 </table>
 ${inv.memo ? `<p><b>Memo:</b> ${escapeHtml(inv.memo)}</p>` : ""}`;
 
+  // F184: template isi email dari preferensi `email.bodyTemplate` (placeholder {{number}} dll).
+  const bodyTemplate = String(emailPrefs.bodyTemplate ?? "").trim();
+  if (bodyTemplate) {
+    text = renderEmailTemplate(bodyTemplate, {
+      number: inv.number,
+      company: companyName,
+      partner: inv.customer_name ?? "",
+      date: dateIso(inv.date),
+      total: fmt(dec(inv.total_receivable)),
+      memo: inv.memo ?? "",
+    });
+    html = `<p>${escapeHtml(text).replace(/\r?\n/g, "<br/>")}</p>`;
+  }
+
   try {
     await sendMail(
       {
@@ -1297,6 +1313,7 @@ ${inv.memo ? `<p><b>Memo:</b> ${escapeHtml(inv.memo)}</p>` : ""}`;
         user: cfgRow.smtp_user ?? "",
         pass: cfgRow.smtp_pass ?? "",
         from,
+        fromName,
       },
       { to, subject, text, html },
     );

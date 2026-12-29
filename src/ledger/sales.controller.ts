@@ -6,6 +6,7 @@ import { header } from "../auth/auth.controller.js";
 import { LedgerError } from "../ledger.js";
 import { createApprovalRequest, needsApproval } from "./approval.service.js";
 import { assertModuleEnabled } from "./module-preferences.service.js";
+import { sendTransactionEmail } from "./doc-email.service.js";
 import {
   confirmSalesOrder,
   createDelivery,
@@ -78,6 +79,14 @@ export class SalesController {
     await requireModulePermission(db, ctx, "sales");
     requireWrite(ctx);
     return updateSalesOrder(db, ctx, id, body);
+  }
+
+  @Post("sales-orders/:id/email")
+  async emailSo(@Req() req: Request, @Param("id") id: string, @Body() body: { to?: string }) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
+    requireWrite(ctx);
+    return sendTransactionEmail(db, ctx, "sales-order", id, body ?? {});
   }
 
   @Post("sales-orders/:id/confirm")

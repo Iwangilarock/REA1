@@ -16,6 +16,7 @@ import {
   listShippingMethods,
   updateShippingMethod,
 } from "./shipping.service.js";
+import { sendTransactionEmail } from "./doc-email.service.js";
 import {
   acceptQuotation,
   convertQuotation,
@@ -157,6 +158,14 @@ export class MiscController {
     await requireModulePermission(db, ctx, "sales");
     requireWrite(ctx);
     return updateQuotation(db, ctx, id, body);
+  }
+
+  @Post("quotations/:id/email")
+  async emailQuotation(@Req() req: Request, @Param("id") id: string, @Body() body: { to?: string }) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "sales");
+    requireWrite(ctx);
+    return sendTransactionEmail(db, ctx, "quotation", id, body ?? {});
   }
 
   @Post("quotations/:id/accept")

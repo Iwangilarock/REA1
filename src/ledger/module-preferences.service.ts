@@ -3,7 +3,7 @@
 import type { Queryable } from "../db.js";
 import { dec, fmt, LedgerError } from "../ledger.js";
 
-export type PreferenceKind = "string" | "account" | "warehouse" | "int" | "rate" | "bool" | "enum";
+export type PreferenceKind = "string" | "text" | "account" | "warehouse" | "int" | "rate" | "bool" | "enum";
 
 export interface PreferenceFieldSpec {
   label: string;
@@ -204,7 +204,12 @@ export const MODULE_SPECS: Record<string, ModuleSpec> = {
     label: "Email & Notifikasi",
     fields: {
       smtpFrom: { label: "Email Pengirim (From)", kind: "string", default: "", column: "smtp_from" },
+      senderName: { label: "Nama Pengirim", kind: "string", default: "" },
       invoiceSubject: { label: "Subjek Email Faktur", kind: "string", default: "Faktur Penjualan" },
+      quoteSubject: { label: "Subjek Email Penawaran", kind: "string", default: "Penawaran Penjualan" },
+      salesOrderSubject: { label: "Subjek Email Pesanan Penjualan", kind: "string", default: "Pesanan Penjualan" },
+      purchaseOrderSubject: { label: "Subjek Email Pesanan Pembelian", kind: "string", default: "Pesanan Pembelian" },
+      bodyTemplate: { label: "Template Isi Email (placeholder {{number}} {{company}} {{partner}} {{date}} {{total}} {{memo}})", kind: "text", default: "" },
       sendInvoiceEmail: { label: "Kirim Email Faktur Otomatis", kind: "bool", default: false },
     },
   },

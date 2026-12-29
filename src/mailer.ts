@@ -10,6 +10,7 @@ export interface SmtpConfig {
   user: string;
   pass: string;
   from: string;
+  fromName?: string;
 }
 
 export interface MailMessage {
@@ -126,11 +127,13 @@ function openSocket(cfg: SmtpConfig, timeoutMs: number): Promise<net.Socket> {
   });
 }
 
-function buildMessage(from: string, msg: MailMessage): string {
+function buildMessage(cfg: SmtpConfig, msg: MailMessage): string {
   const body = msg.html ?? msg.text;
   const contentType = msg.html ? "text/html; charset=utf-8" : "text/plain; charset=utf-8";
+  const fromName = String(cfg.fromName ?? "").replace(/[\r\n]+/g, " ").trim();
+  const fromHeader = fromName ? `${fromName} <${cfg.from}>` : cfg.from;
   const headers = [
-    `From: ${from}`,
+    `From: ${fromHeader}`,
     `To: ${msg.to}`,
     `Subject: ${msg.subject.replace(/[\r\n]+/g, " ")}`,
     `Date: ${new Date().toUTCString()}`,
@@ -161,7 +164,7 @@ export async function sendMail(cfg: SmtpConfig, msg: MailMessage, timeoutMs = 15
     await client.command(`MAIL FROM:<${cfg.from}>`, 250);
     await client.command(`RCPT TO:<${msg.to}>`, 250);
     await client.command("DATA", 354);
-    await client.rawData(buildMessage(cfg.from, msg) + "\r\n.\r\n");
+    await client.rawData(buildMessage(cfg, msg) + "\r\n.\r\n");
     const response = client.check(await client.expect(), 250, "DATA");
     try {
       await client.command("QUIT", 221);

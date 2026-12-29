@@ -7638,6 +7638,7 @@
         if (f.kind === "enum") return `<label>${f.label}<select id="${id}">` +
           (f.options || []).map((o) => `<option value="${o}" ${String(o) === String(v) ? "selected" : ""}>${o === "" ? "—" : o}</option>`).join("") + `</select></label>`;
         if (f.kind === "int") return `<label>${f.label}<input id="${id}" type="number" step="1" value="${v}" /></label>`;
+        if (f.kind === "text") return `<label>${f.label}<textarea id="${id}" rows="4" cols="60">${String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;")}</textarea></label>`;
         return `<label>${f.label}<input id="${id}" value="${String(v ?? "").replace(/"/g, "&quot;")}" /></label>`;
       }
       async function loadModulePrefs() {
