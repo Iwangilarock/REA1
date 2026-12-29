@@ -317,11 +317,18 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
 - **Aturan penting**: blok nomor tidak boleh tumpang tindih; satu blok Utama unik per tahun; nomor yang sudah
   terpakai pada faktur pajak VOID tidak bisa dipakai ulang (gunakan status batal sesuai aturan DJP); nomor
   tidak boleh meloncat melampaui blok.
-- **Status di accurate-replica**: **SEBAGIAN**. Tabel `tax_invoice_serials` (prefix, year, start_no, end_no,
-  next_no; unik per company+prefix+year), `POST /tax-invoice-serials`, penomoran otomatis
-  `PREFIX-YYYY-NNNNNNNN` dengan `next_no` maju saat `POST /tax-invoices`; jika blok habis → error 400
-  "No tax invoice serial available"; UI "Serial Faktur Pajak (NSFP)". Belum ada tipe Utama/Cadangan,
-  belum ada format NSFP Coretax 17 digit atau validasi 16 digit legacy, belum ada tab belum terpakai/Perbarui.
+- **Status di accurate-replica**: **ADA (F200)**. Tabel `tax_invoice_serials` (`prefix, year, start_no, end_no,
+  next_no, kind MAIN|BACKUP, format LEGACY|CORETAX`; unik per company+prefix+year+kind+format+start_no),
+  `POST /tax-invoice-serials` (terima `kind`, `format`; validasi rentang Legacy ≤ 99.999.999 dan Coretax
+  ≤ 99.999.999.999; rentang tumpang tindih pada kind+format sama → 400), `GET /tax-invoice-serials` (kolom
+  kind/format), `GET /tax-invoice-serials/unused?year=&prefix=&format=&limit=` (daftar nomor belum terpakai +
+  `totals{serials, remaining, returned}`), penomoran otomatis saat `POST /tax-invoices`: memilih serial CORETAX
+  lebih dulu lalu Utama lalu `next_no` terkecil, NSFP Coretax 17 digit `TTSSYYNNNNNNNNNNN` (kode transaksi 2 +
+  kode status/pengganti 2 + tahun 2 + 11 digit seri) atau Legacy `PREFIX-YYYY-NNNNNNNN`; body `format` dapat
+  memaksa LEGACY/CORETAX; blok habis → 400 "No tax invoice serial available". UI: form serial dengan Tipe
+  (Utama/Cadangan), Format (Legacy 16 digit/Coretax 17 digit), tabel serial ber-kolom Tipe/Format, tabel dan
+  tombol **Perbarui Nomor Belum Terpakai** (filter tahun/format). Belum: penomoran Coretax resmi dari DJP
+  (API) dan blokir peringatan nomor 75/120% e-Nofa.
 
 ### 2.13 Faktur Pajak Keluaran & Masukan
 

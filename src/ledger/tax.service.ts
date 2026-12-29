@@ -331,10 +331,24 @@ export async function deleteTax(
 
 // ------------------------------------------------------------ serials
 
+export const SERIAL_KINDS = ["MAIN", "BACKUP"] as const;
+export const SERIAL_FORMATS = ["LEGACY", "CORETAX"] as const;
+const LEGACY_MAX = 99_999_999;
+const CORETAX_MAX = 99_999_999_999;
+
+function formatNsnpNumber(format: string, prefix: string, year: number, seq: number, transactionCode = "04", statusCode = "00"): string {
+  if (format === "CORETAX") {
+    const yy = String((((year % 100) + 100) % 100)).padStart(2, "0");
+    // PER-11/PJ/2025: 2 digit kode transaksi + 2 digit kode status + 2 digit tahun + 11 digit nomor urut
+    return `${transactionCode}${statusCode}${yy}${String(seq).padStart(11, "0")}`;
+  }
+  return `${prefix}-${year}-${String(seq).padStart(8, "0")}`;
+}
+
 export async function listSerials(db: Queryable, companyId: string) {
   const r = await db.query(
-    `SELECT id, prefix, year, start_no, end_no, next_no, created_at
-       FROM tax_invoice_serials WHERE company_id = $1 ORDER BY year DESC, prefix`,
+    `SELECT id, prefix, year, start_no, end_no, next_no, kind, format, created_at
+       FROM tax_invoice_serials WHERE company_id = $1 ORDER BY year DESC, prefix, format DESC, kind`,
     [companyId],
   );
   return { data: r.rows };
@@ -343,33 +357,95 @@ export async function listSerials(db: Queryable, companyId: string) {
 export async function createSerial(
   db: Queryable,
   ctx: { companyId: string; userId: string },
-  body: { prefix?: string; year?: number; startNo?: number; endNo?: number },
+  body: { prefix?: string; year?: number; startNo?: number; endNo?: number; kind?: string; format?: string },
 ) {
   await assertModuleEnabled(db, ctx.companyId, "tax");
 
   if (!body?.prefix) throw new LedgerError("prefix required", 400);
+  const kind = body.kind ? String(body.kind) : "MAIN";
+  if (!(SERIAL_KINDS as readonly string[]).includes(kind)) throw new LedgerError("Invalid serial kind", 400);
+  const format = body.format ? String(body.format) : "LEGACY";
+  if (!(SERIAL_FORMATS as readonly string[]).includes(format)) throw new LedgerError("Invalid serial format", 400);
   const year = Number(body.year);
   const startNo = Number(body.startNo);
   const endNo = Number(body.endNo);
   if (!Number.isInteger(year) || !Number.isInteger(startNo) || !Number.isInteger(endNo)) {
     throw new LedgerError("year, startNo and endNo must be integers", 400);
   }
+  if (startNo < 1) throw new LedgerError("Serial numbers must be positive", 400);
+  const max = format === "CORETAX" ? CORETAX_MAX : LEGACY_MAX;
+  if (endNo > max) throw new LedgerError(`Serial number must be between 1 and ${max}`, 400);
   if (startNo > endNo) throw new LedgerError("startNo must be <= endNo", 400);
   const overlap = await db.query(
     `SELECT 1 FROM tax_invoice_serials
-      WHERE company_id = $1 AND prefix = $2 AND year = $3
-        AND NOT (end_no < $4 OR start_no > $5) LIMIT 1`,
-    [ctx.companyId, body.prefix, year, startNo, endNo],
+      WHERE company_id = $1 AND prefix = $2 AND year = $3 AND kind = $4 AND format = $5
+        AND NOT (end_no < $6 OR start_no > $7) LIMIT 1`,
+    [ctx.companyId, body.prefix, year, kind, format, startNo, endNo],
   );
   if (overlap.rows.length) throw new LedgerError("Serial range overlaps", 400);
   const id = randomUUID();
   await db.query(
-    `INSERT INTO tax_invoice_serials (id, company_id, prefix, year, start_no, end_no, next_no)
-     VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-    [id, ctx.companyId, body.prefix, year, startNo, endNo, startNo],
+    `INSERT INTO tax_invoice_serials (id, company_id, prefix, year, start_no, end_no, next_no, kind, format)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+    [id, ctx.companyId, body.prefix, year, startNo, endNo, startNo, kind, format],
   );
-  await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "CREATE", entity: "tax_invoice_serial", entityId: id, detail: { prefix: body.prefix, year } });
-  return { id, prefix: body.prefix, year, start_no: startNo, end_no: endNo, next_no: startNo };
+  await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "CREATE", entity: "tax_invoice_serial", entityId: id, detail: { prefix: body.prefix, year, kind, format } });
+  return { id, prefix: body.prefix, year, start_no: startNo, end_no: endNo, next_no: startNo, kind, format };
+}
+
+export async function listUnusedSerialNumbers(
+  db: Queryable,
+  companyId: string,
+  q: { year?: string; prefix?: string; format?: string; limit?: string } = {},
+) {
+  await assertModuleEnabled(db, companyId, "tax");
+  const where = ["company_id = $1", "next_no <= end_no"];
+  const params: unknown[] = [companyId];
+  if (q.year && q.year !== "") {
+    const y = Number(q.year);
+    if (!Number.isInteger(y)) throw new LedgerError("year must be an integer", 400);
+    params.push(y);
+    where.push(`year = $${params.length}`);
+  }
+  if (q.prefix && q.prefix !== "") {
+    params.push(q.prefix);
+    where.push(`prefix = $${params.length}`);
+  }
+  if (q.format && q.format !== "") {
+    if (!(SERIAL_FORMATS as readonly string[]).includes(q.format)) throw new LedgerError("Invalid serial format", 400);
+    params.push(q.format);
+    where.push(`format = $${params.length}`);
+  }
+  let limit = 200;
+  if (q.limit !== undefined && q.limit !== "") {
+    limit = Number(q.limit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw new LedgerError("limit must be between 1 and 1000", 400);
+  }
+  const r = await db.query<{
+    id: string; prefix: string; year: number; next_no: number; end_no: number; kind: string; format: string;
+  }>(
+    `SELECT id, prefix, year, next_no, end_no, kind, format FROM tax_invoice_serials
+      WHERE ${where.join(" AND ")} ORDER BY format DESC, year, prefix, next_no`,
+    params,
+  );
+  const data: {
+    serialId: string; prefix: string; year: number; kind: string; format: string; seq: number; taxInvoiceNo: string;
+  }[] = [];
+  let remaining = 0;
+  for (const s of r.rows) {
+    remaining += s.end_no - s.next_no + 1;
+    if (data.length >= limit) continue;
+    const left = s.end_no - s.next_no + 1;
+    const take = Math.min(left, limit - data.length);
+    for (let i = 0; i < take; i++) {
+      const seq = s.next_no + i;
+      data.push({
+        serialId: s.id, prefix: s.prefix, year: s.year, kind: s.kind, format: s.format, seq,
+        taxInvoiceNo: formatNsnpNumber(s.format, s.prefix, s.year, seq),
+      });
+    }
+  }
+  return { data, totals: { serials: r.rows.length, remaining, returned: data.length } };
 }
 
 // ------------------------------------------------------------ invoices
@@ -400,6 +476,7 @@ export async function createTaxInvoice(
     partnerNpwp?: string;
     transactionCode?: string;
     creditable?: boolean;
+    format?: string;
   },
 ) {
   await assertModuleEnabled(db, ctx.companyId, "tax");
@@ -412,6 +489,9 @@ export async function createTaxInvoice(
   if (!/^\d{2}$/.test(transactionCode)) throw new LedgerError("transactionCode must be 2 digits", 400);
   if (body.creditable !== undefined && typeof body.creditable !== "boolean") {
     throw new LedgerError("creditable must be a boolean", 400);
+  }
+  if (body.format !== undefined && body.format !== "" && !(SERIAL_FORMATS as readonly string[]).includes(String(body.format))) {
+    throw new LedgerError("Invalid serial format", 400);
   }
   const creditable = body.creditable ?? true;
   const partnerNpwp = body.partnerNpwp ?? "";
@@ -458,16 +538,17 @@ export async function createTaxInvoice(
   if (dpp < 0n || ppn < 0n || ppnbm < 0n) throw new LedgerError("DPP, PPN and PPNBM must be non-negative", 400);
   if (dpp === 0n && ppn === 0n) throw new LedgerError("DPP and PPN cannot both be zero", 400);
 
-  const serial = await db.query<{ id: string; next_no: number; end_no: number }>(
-    `SELECT id, next_no, end_no FROM tax_invoice_serials
+  const serial = await db.query<{ id: string; next_no: number; end_no: number; format: string; kind: string }>(
+    `SELECT id, next_no, end_no, format, kind FROM tax_invoice_serials
       WHERE company_id = $1 AND prefix = $2 AND year = $3 AND next_no <= end_no
-      ORDER BY next_no, created_at LIMIT 1`,
-    [ctx.companyId, prefix, year],
+        AND ($4::text IS NULL OR format = $4)
+      ORDER BY (format = 'CORETAX') DESC, (kind = 'MAIN') DESC, next_no, created_at LIMIT 1`,
+    [ctx.companyId, prefix, year, body.format ? String(body.format) : null],
   );
   const ser = serial.rows[0];
   if (!ser) throw new LedgerError("No tax invoice serial available", 400);
 
-  const taxInvoiceNo = `${prefix}-${year}-${String(ser.next_no).padStart(8, "0")}`;
+  const taxInvoiceNo = formatNsnpNumber(ser.format, prefix, year, ser.next_no, transactionCode, "00");
   await db.query(`UPDATE tax_invoice_serials SET next_no = next_no + 1 WHERE id = $1`, [ser.id]);
 
   const number = await nextNumber(db, ctx.companyId, "FP", "tax_invoices", undefined, ctx.userId);

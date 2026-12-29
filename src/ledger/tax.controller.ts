@@ -13,6 +13,7 @@ import {
   deleteTax,
   listSerials,
   listTaxInvoices,
+  listUnusedSerialNumbers,
   listTaxes,
   replaceTaxInvoice,
   updateTax,
@@ -187,10 +188,23 @@ export class TaxController {
     return listSerials(db, ctx.companyId);
   }
 
+  @Get("tax-invoice-serials/unused")
+  async unusedSerials(
+    @Req() req: Request,
+    @Query("year") year?: string,
+    @Query("prefix") prefix?: string,
+    @Query("format") format?: string,
+    @Query("limit") limit?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return listUnusedSerialNumbers(db, ctx.companyId, { year, prefix, format, limit });
+  }
+
   @Post("tax-invoice-serials")
   async createSerial(
     @Req() req: Request,
-    @Body() body: { prefix: string; year: number; startNo: number; endNo: number },
+    @Body() body: { prefix: string; year: number; startNo: number; endNo: number; kind?: string; format?: string },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
@@ -205,7 +219,7 @@ export class TaxController {
     body: {
       date: string; direction: string; partnerName: string; dpp?: string | number; ppn?: string | number;
       ppnbm?: string | number; description?: string; salesInvoiceId?: string; prefix?: string;
-      partnerNpwp?: string; transactionCode?: string;
+      partnerNpwp?: string; transactionCode?: string; format?: string;
     },
   ) {
     const { db, ctx } = await ctxOf(req);

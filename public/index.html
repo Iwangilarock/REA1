@@ -2192,12 +2192,21 @@
           <div class="row" style="margin-bottom:8px">
             <label>Prefix<input id="serPrefix" value="FP" /></label>
             <label>Tahun<input id="serYear" type="number" /></label>
+            <label>Tipe<select id="serKind"><option value="MAIN">Utama</option><option value="BACKUP">Cadangan</option></select></label>
+            <label>Format<select id="serFormat"><option value="LEGACY">Legacy 16 digit</option><option value="CORETAX">Coretax 17 digit</option></select></label>
             <label>Mulai No.<input id="serStart" type="number" /></label>
             <label>Sampai No.<input id="serEnd" type="number" /></label>
             <button id="serSave">Tambah Serial</button>
           </div>
           <p id="serMsg" class="msg"></p>
-          <table><thead><tr><th>Prefix</th><th>Tahun</th><th class="num">Mulai</th><th class="num">Sampai</th><th class="num">No Berikutnya</th></tr></thead><tbody id="serBody"></tbody></table>
+          <table><thead><tr><th>Prefix</th><th>Tahun</th><th>Tipe</th><th>Format</th><th class="num">Mulai</th><th class="num">Sampai</th><th class="num">No Berikutnya</th></tr></thead><tbody id="serBody"></tbody></table>
+          <div class="row" style="margin-top:8px">
+            <label>Tahun<input id="serUnusedYear" type="number" /></label>
+            <label>Format<select id="serUnusedFormat"><option value="">Semua</option><option value="CORETAX">Coretax 17 digit</option><option value="LEGACY">Legacy 16 digit</option></select></label>
+            <button id="serUnusedBtn">Perbarui Nomor Belum Terpakai</button>
+          </div>
+          <p id="serUnusedMsg" class="msg"></p>
+          <table><thead><tr><th>Format</th><th>Tipe</th><th>Prefix</th><th>Tahun</th><th class="num">Urut</th><th>NSFP</th></tr></thead><tbody id="serUnusedBody"></tbody></table>
 
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Faktur Pajak</h3>
           <div class="row" style="margin-bottom:8px">
@@ -8035,7 +8044,7 @@
         } catch (e) { setMsg("taxMsg", e.message, "err"); }
         try {
           const s = await api("/tax-invoice-serials");
-          $("serBody").innerHTML = (s.data || []).map((x) => `<tr><td>${x.prefix}</td><td>${x.year}</td><td class="num">${x.start_no}</td><td class="num">${x.end_no}</td><td class="num">${x.next_no}</td></tr>`).join("");
+          $("serBody").innerHTML = (s.data || []).map((x) => `<tr><td>${x.prefix}</td><td>${x.year}</td><td>${x.kind === "BACKUP" ? "Cadangan" : "Utama"}</td><td>${x.format === "CORETAX" ? "Coretax 17 digit" : "Legacy 16 digit"}</td><td class="num">${x.start_no}</td><td class="num">${x.end_no}</td><td class="num">${x.next_no}</td></tr>`).join("");
         } catch (e) { setMsg("serMsg", e.message, "err"); }
         try {
           const r = await api("/tax-invoices");
@@ -8215,10 +8224,21 @@
       };
       $("serSave").onclick = async () => {
         try {
-          const r = await api("/tax-invoice-serials", { method: "POST", body: JSON.stringify({ prefix: $("serPrefix").value, year: Number($("serYear").value), startNo: Number($("serStart").value), endNo: Number($("serEnd").value) }) });
+          const r = await api("/tax-invoice-serials", { method: "POST", body: JSON.stringify({ prefix: $("serPrefix").value, year: Number($("serYear").value), startNo: Number($("serStart").value), endNo: Number($("serEnd").value), kind: $("serKind").value, format: $("serFormat").value }) });
           setMsg("serMsg", `Serial ${r.prefix} ${r.year} tersimpan`, "ok");
           await loadTaxTab();
         } catch (e) { setMsg("serMsg", e.message, "err"); }
+      };
+      $("serUnusedBtn").onclick = async () => {
+        try {
+          const q = new URLSearchParams();
+          if ($("serUnusedYear").value) q.set("year", $("serUnusedYear").value);
+          if ($("serUnusedFormat").value) q.set("format", $("serUnusedFormat").value);
+          const r = await api(`/tax-invoice-serials/unused${q.toString() ? "?" + q.toString() : ""}`);
+          const rows = r.data || [];
+          $("serUnusedBody").innerHTML = rows.map((x) => `<tr><td>${x.format === "CORETAX" ? "Coretax" : "Legacy"}</td><td>${x.kind === "BACKUP" ? "Cadangan" : "Utama"}</td><td>${x.prefix}</td><td>${x.year}</td><td class="num">${x.seq}</td><td>${x.taxInvoiceNo}</td></tr>`).join("");
+          setMsg("serUnusedMsg", `${r.totals.returned} dari ${r.totals.remaining} nomor belum terpakai ditampilkan`, "ok");
+        } catch (e) { setMsg("serUnusedMsg", e.message, "err"); }
       };
       $("tiSave").onclick = async () => {
         try {
