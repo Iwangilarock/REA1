@@ -24,7 +24,7 @@ import { attachLineAttributes, mergeItemAttributes, saveLineAttributes } from ".
 import { isValidEmail, MailerError, sendMail } from "../mailer.js";
 import { renderEmailTemplate } from "./doc-email.service.js";
 import { recordAutoPph23Withholding } from "./pph23.service.js";
-import { calcWithholdingAmount, masterWithholdingRate } from "./pph-final.service.js";
+import { calcWithholdingAmount, masterWithholdingRate, PPH_FINAL_KINDS, recordAutoPphFinalWithholding } from "./pph-final.service.js";
 
 const SCALE = 10000n;
 
@@ -1396,7 +1396,7 @@ export async function createSalesReceipt(
     currencyCode?: string; exchangeRate?: string | number;
     withholdingAmount?: string | number; withholdingNumber?: string;
     withholdingBase?: string | number;
-    taxObject?: string; withholdingRate?: string | number;
+    taxObject?: string; withholdingRate?: string | number; withholdingKind?: string;
   },
 ) {
   await assertModuleEnabled(db, ctx.companyId, "sales");
@@ -1424,19 +1424,28 @@ export async function createSalesReceipt(
   const cur = await db.query(`SELECT 1 FROM currencies WHERE code = $1`, [currencyCode]);
   if (!cur.rows.length) throw new LedgerError(`Currency not found: ${currencyCode}`, 400);
   const baseAmount = mulAmount(amount, rate);
-  // F204: hitung otomatis PPh 23 dari DPP x tarif (null = pakai tarif master PPH23) bila withholdingAmount kosong.
+  // F205: jenis pemotongan oleh pelanggan; default PPh 23 (perilaku lama).
+  const withholdingKind = body.withholdingKind !== undefined && body.withholdingKind !== null && body.withholdingKind !== ""
+    ? String(body.withholdingKind).trim()
+    : "PPH23";
+  if (!["PPH23", ...PPH_FINAL_KINDS].includes(withholdingKind)) {
+    throw new LedgerError("Invalid withholding kind", 400);
+  }
+  // F204: hitung otomatis PPh 23 dari DPP x tarif (null = pakai tarif master) bila withholdingAmount kosong.
   let withholdingRate: bigint | null = body.withholdingRate !== undefined && body.withholdingRate !== null && body.withholdingRate !== ""
     ? dec(body.withholdingRate)
     : null;
   let withholding: bigint;
+  let withholdingDpp = amount;
   if (body.withholdingAmount !== undefined && body.withholdingAmount !== null && body.withholdingAmount !== "") {
     withholding = dec(body.withholdingAmount);
   } else if (body.withholdingBase !== undefined && body.withholdingBase !== null && body.withholdingBase !== "") {
     const wbase = dec(body.withholdingBase);
     if (wbase <= 0n) throw new LedgerError("withholdingBase must be greater than 0", 400);
-    const ratePct = withholdingRate ?? await masterWithholdingRate(db, ctx.companyId, "PPH23");
+    const ratePct = withholdingRate ?? await masterWithholdingRate(db, ctx.companyId, withholdingKind);
     if (ratePct <= 0n || ratePct > dec("100")) throw new LedgerError("withholdingRate must be greater than 0 and at most 100", 400);
     withholdingRate = ratePct;
+    withholdingDpp = wbase;
     withholding = calcWithholdingAmount(wbase, ratePct);
   } else {
     withholding = 0n;
@@ -1495,7 +1504,8 @@ export async function createSalesReceipt(
   );
 
   let pph23WithholdingId: string | null = null;
-  if (baseWithholding > 0n) {
+  let pphFinalWithholdingId: string | null = null;
+  if (baseWithholding > 0n && withholdingKind === "PPH23") {
     pph23WithholdingId = await recordAutoPph23Withholding(db, ctx, {
       date: body.date,
       type: "RECEIVED",
@@ -1515,6 +1525,29 @@ export async function createSalesReceipt(
     await db.query(
       `UPDATE sales_receipts SET pph23_withholding_id = $1 WHERE id = $2 AND company_id = $3`,
       [pph23WithholdingId, id, ctx.companyId],
+    );
+  } else if (baseWithholding > 0n) {
+    // F205: PPh 4(2)/22/15/24/26/final dipotong pelanggan -> bukti potong diterima (RECEIVED).
+    pphFinalWithholdingId = await recordAutoPphFinalWithholding(db, ctx, {
+      date: body.date,
+      taxKind: withholdingKind,
+      type: "RECEIVED",
+      counterpartName: inv.customer_name,
+      contactId: inv.contact_id,
+      taxObject: body.taxObject,
+      baseAmount: withholdingDpp,
+      rate: withholdingRate,
+      amount: baseWithholding,
+      bankAccountId: bankRow.id,
+      journalId: journal.id,
+      note: `Penerimaan penjualan ${number}`,
+      certificateNumber: withholdingNumber,
+      sourceType: "SALES_RECEIPT",
+      sourceId: id,
+    });
+    await db.query(
+      `UPDATE sales_receipts SET pph_final_withholding_id = $1 WHERE id = $2 AND company_id = $3`,
+      [pphFinalWithholdingId, id, ctx.companyId],
     );
   }
 
@@ -1536,7 +1569,7 @@ export async function createSalesReceipt(
     entityId: id,
     detail: {
       number, journal: journal.number, amount: fmt(amount), baseAmount: fmt(baseAmount),
-      withholdingAmount: fmt(withholding), overpayment: fmt(excess), invoiceStatus,
+      withholdingAmount: fmt(withholding), withholdingKind, overpayment: fmt(excess), invoiceStatus,
     },
   });
   return {
@@ -1550,8 +1583,10 @@ export async function createSalesReceipt(
     exchangeRate: fmt(rate),
     baseAmount: fmt(baseAmount),
     withholdingAmount: fmt(withholding),
+    withholdingKind,
     withholdingNumber,
     pph23WithholdingId,
+    pphFinalWithholdingId,
     overpayment: fmt(excess),
     status: "POSTED",
     invoiceStatus,
@@ -1567,7 +1602,7 @@ export async function listSalesReceipts(db: Queryable, companyId: string) {
             sr.amount, sr.journal_id, sr.status, sr.memo, sr.created_at,
             sr.overpayment, sr.withholding_amount, sr.withholding_number,
             sr.currency_code, sr.exchange_rate, sr.base_amount, sr.base_withholding,
-            sr.pph23_withholding_id
+            sr.pph23_withholding_id, sr.pph_final_withholding_id
        FROM sales_receipts sr
        LEFT JOIN sales_invoices si ON si.id = sr.invoice_id
        LEFT JOIN bank_accounts ba ON ba.id = sr.bank_account_id
@@ -1585,7 +1620,7 @@ export async function getSalesReceipt(db: Queryable, companyId: string, id: stri
             sr.amount, sr.journal_id, sr.status, sr.memo, sr.created_at,
             sr.overpayment, sr.withholding_amount, sr.withholding_number,
             sr.currency_code, sr.exchange_rate, sr.base_amount, sr.base_withholding,
-            sr.pph23_withholding_id
+            sr.pph23_withholding_id, sr.pph_final_withholding_id
        FROM sales_receipts sr
        LEFT JOIN sales_invoices si ON si.id = sr.invoice_id
        LEFT JOIN bank_accounts ba ON ba.id = sr.bank_account_id
@@ -1604,9 +1639,9 @@ export async function voidSalesReceipt(
 ) {
   const r = await db.query<{
     id: string; number: string; invoice_id: string; journal_id: string; status: string;
-    pph23_withholding_id: string | null;
+    pph23_withholding_id: string | null; pph_final_withholding_id: string | null;
   }>(
-    `SELECT id, number, invoice_id, journal_id, status, pph23_withholding_id
+    `SELECT id, number, invoice_id, journal_id, status, pph23_withholding_id, pph_final_withholding_id
        FROM sales_receipts WHERE id = $1 AND company_id = $2`,
     [id, ctx.companyId],
   );
@@ -1623,6 +1658,12 @@ export async function voidSalesReceipt(
     await db.query(
       `UPDATE pph23_withholdings SET status = 'VOID' WHERE id = $1 AND company_id = $2 AND status = 'POSTED'`,
       [pay.pph23_withholding_id, ctx.companyId],
+    );
+  }
+  if (pay.pph_final_withholding_id) {
+    await db.query(
+      `UPDATE pph_final_withholdings SET status = 'VOID' WHERE id = $1 AND company_id = $2 AND status = 'POSTED'`,
+      [pay.pph_final_withholding_id, ctx.companyId],
     );
   }
 
