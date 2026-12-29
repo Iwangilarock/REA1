@@ -126,6 +126,8 @@ export const MODULE_SPECS: Record<string, ModuleSpec> = {
       dppFactor: { label: "Faktor DPP PPN 12%", kind: "enum", default: "1", options: ["1", "11/12"], column: "dpp_factor" },
       vatOutputAccount: { label: "Akun PPN Keluaran", kind: "account", default: "2110" },
       vatInputAccount: { label: "Akun PPN Masukan", kind: "account", default: "1150" },
+      vatPayableAccount: { label: "Akun Utang PPN", kind: "account", default: "2200" },
+      vatOverpaymentAccount: { label: "Akun Lebih Bayar PPN (Kompensasi)", kind: "account", default: "1160" },
       pphPayableAccount: { label: "Akun Utang PPh", kind: "account", default: "2200" },
       pphPrepaidAccount: { label: "Akun PPh Dibayar Dimuka", kind: "account", default: "1160" },
     },

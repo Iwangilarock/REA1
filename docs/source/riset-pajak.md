@@ -298,10 +298,7 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   lebih bayar); bukti setor (e-billing/manual) dicatat sebagai pembayaran.
 - **Aturan penting**: pengkreditan PPN Masukan hanya bila faktur pajak masukan sah; lebih bayar diperiksa atas
   keberadaan faktur masukan yang belum dikreditkan dan atas restitusi; pembulatan ke rupiah penuh.
-- **Status di accurate-replica**: **SEBAGIAN**. Laporan `GET /reports/vat-return?month=YYYY-MM` (lihat 2.17)
-  menghitung `output`, `input`, `payable = output − input` dari `tax_invoices` status POSTED, dengan rincian.
-  Tidak ada perhitungan dari transaksi faktur penjualan/pembelian, tidak ada jurnal koreksi otomatis, tidak ada
-  akun `Utang PPN` baku khusus.
+- **Status di accurate-replica**: **ADA (F203)**. Laporan `GET /api/v1/reports/vat-reconciliation?month=YYYY-MM&priorCredit=` menghitung PPN Keluaran/Masukan dari `tax_invoices` POSTED, cek silang terhadap PPN faktur komersial (`sales_invoices`/`purchase_invoices` POSTED, selisih `differenceOutput`/`differenceInput`), setoran PPN `tax_payments` POSTED, kompensasi lebih bayar (eksplisit atau otomatis dari rekonsiliasi LEBIH_BAYAR bulan sebelumnya), status `KURANG_BAYAR|LEBIH_BAYAR|NOL`, sisa `remaining`, baris rekonsiliasi `lines`, rincian per faktur, dan CSV (`reports/vat-reconciliation.csv`). Jurnal koreksi otomatis `POST /api/v1/vat-reconciliations`: Dr PPN Keluaran 2110 / Cr PPN Masukan 1150 / Cr Utang PPN 2200 (KB) atau Dr Lebih Bayar PPN 1160 (LB); `GET /api/v1/vat-reconciliations`, `POST /api/v1/vat-reconciliations/:id/void` (balik jurnal, boleh posting ulang). Akun baku lewat preferensi `tax.vatPayableAccount` (default 2200) dan `tax.vatOverpaymentAccount` (default 1160).
 
 ### 2.12 Penomoran Faktur Pajak (NSFP)
 

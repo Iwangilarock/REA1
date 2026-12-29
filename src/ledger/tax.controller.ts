@@ -5,6 +5,7 @@ import { authenticate, requireModulePermission, requireWrite } from "../auth/aut
 import { header } from "../auth/auth.controller.js";
 import { toCsv } from "./report-csv.js";
 import { efakturCsv, efakturXml, emailTaxInvoice, emailTaxInvoiceBatch, taxInvoiceEmailQueue, vatReturnCsv } from "./tax.service.js";
+import { listVatReconciliations, postVatReconciliation, vatReconciliation, vatReconciliationCsv, voidVatReconciliation } from "./vat-reconciliation.service.js";
 import { getSptPpn1111, sptPpn1111CoretaxCsv, sptPpn1111IndukCsv, sptPpn1111LampiranCsv } from "./spt-ppn.service.js";
 import {
   createSerial,
@@ -378,6 +379,64 @@ export class TaxController {
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  // F203: Rekonsiliasi PPN Lebih/Kurang Bayar + jurnal koreksi otomatis per masa.
+  @Get("reports/vat-reconciliation")
+  async vatRecon(
+    @Req() req: Request,
+    @Query("month") month?: string,
+    @Query("priorCredit") priorCredit?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return vatReconciliation(db, ctx.companyId, month, priorCredit);
+  }
+
+  @Get("reports/vat-reconciliation.csv")
+  async vatReconCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("month") month?: string,
+    @Query("priorCredit") priorCredit?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await vatReconciliationCsv(db, ctx.companyId, month, priorCredit);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Get("vat-reconciliations")
+  async listVatRecon(
+    @Req() req: Request,
+    @Query("period") period?: string,
+    @Query("status") status?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return listVatReconciliations(db, ctx.companyId, period, status);
+  }
+
+  @Post("vat-reconciliations")
+  async postVatRecon(
+    @Req() req: Request,
+    @Body() body: { month?: string; date?: string; priorCredit?: string; memo?: string },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    return postVatReconciliation(db, ctx, body ?? {});
+  }
+
+  @Post("vat-reconciliations/:id/void")
+  @HttpCode(200)
+  async voidVatRecon(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    return voidVatReconciliation(db, ctx, id);
   }
 
   // F66: SPT Masa PPN Formulir 1111 (Induk + Lampiran A1/A2/B1/B2 + CSV Coretax).
