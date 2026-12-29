@@ -1070,8 +1070,10 @@ export async function emailTaxInvoice(
   const st = await db.query<{
     company_name: string; smtp_host: string; smtp_port: number; smtp_secure: boolean;
     smtp_user: string; smtp_pass: string; smtp_from: string;
+    tax_email_subject: string | null; tax_email_body: string | null;
   }>(
-    `SELECT c.name AS company_name, s.smtp_host, s.smtp_port, s.smtp_secure, s.smtp_user, s.smtp_pass, s.smtp_from
+    `SELECT c.name AS company_name, s.smtp_host, s.smtp_port, s.smtp_secure, s.smtp_user, s.smtp_pass, s.smtp_from,
+            s.tax_email_subject, s.tax_email_body
        FROM companies c LEFT JOIN company_settings s ON s.company_id = c.id
       WHERE c.id = $1`,
     [ctx.companyId],
@@ -1082,28 +1084,58 @@ export async function emailTaxInvoice(
 
   const taxInvoiceNo = inv.tax_invoice_no;
   const companyName = cfgRow.company_name ?? "";
-  const subject = `Faktur Pajak ${taxInvoiceNo}`;
-  const text = [
+  const dppStr = fmt(dec(inv.dpp));
+  const ppnStr = fmt(dec(inv.ppn));
+  const ppnbmStr = fmt(dec(inv.ppnbm ?? "0"));
+  const dateStr = dateIso(inv.date);
+  // F208: template email khusus faktur pajak (subjek/isi kustom dengan placeholder)
+  const tplVars: Record<string, string> = {
+    taxinvoiceno: taxInvoiceNo,
+    number: inv.number,
+    companyname: companyName,
+    partnername: inv.partner_name ?? "",
+    partnernpwp: inv.partner_npwp || "-",
+    date: dateStr,
+    dpp: dppStr,
+    ppn: ppnStr,
+    ppnbm: ppnbmStr,
+    description: inv.description || "-",
+  };
+  const renderTpl = (tpl: string) =>
+    tpl.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (m, key: string) => {
+      const v = tplVars[key.toLowerCase()];
+      return v === undefined ? m : v;
+    });
+  const tplSubject = String(cfgRow.tax_email_subject ?? "").trim();
+  const tplBody = String(cfgRow.tax_email_body ?? "");
+  const hasBody = tplBody.trim().length > 0;
+
+  const subject = tplSubject ? renderTpl(tplSubject) : `Faktur Pajak ${taxInvoiceNo}`;
+  const defaultText = [
     `Faktur Pajak: ${taxInvoiceNo}`,
     `Perusahaan: ${companyName}`,
-    `Tanggal: ${dateIso(inv.date)}`,
+    `Tanggal: ${dateStr}`,
     `Pembeli: ${inv.partner_name} (NPWP ${inv.partner_npwp || "-"})`,
-    `DPP: ${fmt(dec(inv.dpp))}`,
-    `PPN: ${fmt(dec(inv.ppn))}`,
-    `PPNBM: ${fmt(dec(inv.ppnbm ?? "0"))}`,
+    `DPP: ${dppStr}`,
+    `PPN: ${ppnStr}`,
+    `PPNBM: ${ppnbmStr}`,
     `Keterangan: ${inv.description || "-"}`,
   ].join("\n");
-  const html = `<h3>Faktur Pajak ${escapeHtml(taxInvoiceNo)}</h3>
+  const text = hasBody ? renderTpl(tplBody) : defaultText;
+  const defaultHtml = `<h3>Faktur Pajak ${escapeHtml(taxInvoiceNo)}</h3>
 <p><b>Perusahaan:</b> ${escapeHtml(companyName)}<br/>
-<b>Tanggal:</b> ${escapeHtml(dateIso(inv.date))}<br/>
+<b>Tanggal:</b> ${escapeHtml(dateStr)}<br/>
 <b>Pembeli:</b> ${escapeHtml(inv.partner_name)}<br/>
 <b>NPWP Pembeli:</b> ${escapeHtml(inv.partner_npwp || "-")}</p>
 <table border="1" cellpadding="4" cellspacing="0">
-<tr><th align="left">DPP</th><td>${fmt(dec(inv.dpp))}</td></tr>
-<tr><th align="left">PPN</th><td>${fmt(dec(inv.ppn))}</td></tr>
-<tr><th align="left">PPNBM</th><td>${fmt(dec(inv.ppnbm ?? "0"))}</td></tr>
+<tr><th align="left">DPP</th><td>${dppStr}</td></tr>
+<tr><th align="left">PPN</th><td>${ppnStr}</td></tr>
+<tr><th align="left">PPNBM</th><td>${ppnbmStr}</td></tr>
 </table>
 <p><b>Keterangan:</b> ${escapeHtml(inv.description || "-")}</p>`;
+  const html = hasBody
+    ? `<div>${escapeHtml(text).replace(/\r?\n/g, "<br/>")}</div>`
+    : defaultHtml;
 
   try {
     await sendMail(

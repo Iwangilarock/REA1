@@ -51,6 +51,8 @@ interface SettingsRow {
   access_hours_enabled: boolean;
   access_hours_start: string;
   access_hours_end: string;
+  tax_email_subject: string;
+  tax_email_body: string;
   updated_at: string | Date;
 }
 
@@ -110,6 +112,8 @@ export interface SettingsInput {
   accessHoursEnabled?: boolean;
   accessHoursStart?: string;
   accessHoursEnd?: string;
+  taxEmailSubject?: string;
+  taxEmailBody?: string;
 }
 
 async function ensureRow(db: Queryable, companyId: string): Promise<SettingsRow> {
@@ -129,6 +133,7 @@ async function ensureRow(db: Queryable, companyId: string): Promise<SettingsRow>
             default_receivable_aging_days, default_inventory_aging_days, commission_base,
             decimal_format, aging_base,
             access_hours_enabled, access_hours_start, access_hours_end,
+            tax_email_subject, tax_email_body,
             updated_at
        FROM company_settings WHERE company_id = $1`,
     [companyId],
@@ -187,6 +192,8 @@ async function toJson(db: Queryable, companyId: string, row: SettingsRow) {
     accessHoursEnabled: Boolean(row.access_hours_enabled),
     accessHoursStart: row.access_hours_start ?? "08:00",
     accessHoursEnd: row.access_hours_end ?? "17:00",
+    taxEmailSubject: row.tax_email_subject ?? "",
+    taxEmailBody: row.tax_email_body ?? "",
   };
 }
 
@@ -378,6 +385,12 @@ export async function updateSettings(
     b.accessHoursEnd === undefined ? cur.access_hours_end ?? "17:00" : String(b.accessHoursEnd ?? "").trim();
   if (!isTime(accessHoursStart)) throw new LedgerError("Invalid accessHoursStart", 400);
   if (!isTime(accessHoursEnd)) throw new LedgerError("Invalid accessHoursEnd", 400);
+  const taxEmailSubject =
+    b.taxEmailSubject === undefined ? (cur.tax_email_subject ?? "") : String(b.taxEmailSubject ?? "").trim();
+  if (taxEmailSubject.length > 500) throw new LedgerError("taxEmailSubject too long", 400);
+  const taxEmailBody =
+    b.taxEmailBody === undefined ? (cur.tax_email_body ?? "") : String(b.taxEmailBody ?? "");
+  if (taxEmailBody.length > 20000) throw new LedgerError("taxEmailBody too long", 400);
 
   await db.query(
     `UPDATE company_settings
@@ -397,7 +410,8 @@ export async function updateSettings(
             include_tax_invoice_number = $38, include_purchase_order_number = $39, dpp_factor = $40,
             default_receivable_aging_days = $41, default_inventory_aging_days = $42,
             commission_base = $43, decimal_format = $44, aging_base = $45,
-            access_hours_enabled = $46, access_hours_start = $47, access_hours_end = $48
+            access_hours_enabled = $46, access_hours_start = $47, access_hours_end = $48,
+            tax_email_subject = $49, tax_email_body = $50
       WHERE company_id = $25`,
     [address, phone, email, npwp, fiscalYearStartMonth, taxEnabled, fmt(taxRate), invoiceFooter, dateFormat,
      defaultUnit, defaultBrand, defaultPaymentTermDays, negativeStockAllowed, quantityDecimals,
@@ -408,7 +422,7 @@ export async function updateSettings(
      isPkp, pkpRegistrationDate || null, pkpNumber, kluCode, nitku, taxAddress, taxAddressSource,
      includeTaxInvoiceNumber, includePurchaseOrderNumber, dppFactor,
      defaultReceivableAgingDays, defaultInventoryAgingDays, commissionBase, decimalFormat, agingBase,
-     accessHoursEnabled, accessHoursStart, accessHoursEnd],
+     accessHoursEnabled, accessHoursStart, accessHoursEnd, taxEmailSubject, taxEmailBody],
   );
   await audit(db, {
     companyId: ctx.companyId,

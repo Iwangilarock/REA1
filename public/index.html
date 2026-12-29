@@ -1920,6 +1920,8 @@
             <label>NITKU<input id="setNitku" /></label>
             <label style="flex:1 1 40%">Alamat Pajak<input id="setTaxAddress" /></label>
             <label>Faktor DPP PPN<select id="setDppFactor"><option value="1">DPP = Nilai Penuh</option><option value="11/12">DPP = 11/12 Nilai</option></select></label>
+            <label style="flex:1 1 40%">Subjek Email Faktur Pajak<input id="setTaxEmailSubject" placeholder="Faktur Pajak {{taxInvoiceNo}} — {{companyName}}" /></label>
+            <label style="flex:1 1 40%">Isi Email Faktur Pajak (placeholder: {{taxInvoiceNo}}, {{number}}, {{companyName}}, {{partnerName}}, {{partnerNpwp}}, {{date}}, {{dpp}}, {{ppn}}, {{ppnbm}}, {{description}})<textarea id="setTaxEmailBody" rows="4" placeholder="Kosongkan untuk memakai template bawaan"></textarea></label>
             <label>Umur Piutang Default (hari)<input id="setRecvAgingDays" type="number" min="1" max="3650" step="1" /></label>
             <label>Umur Persediaan Default (hari)<input id="setInvAgingDays" type="number" min="1" max="3650" step="1" /></label>
             <label>Dasar Umur Piutang<select id="setAgingBase"><option value="INVOICE_DATE">Tanggal Faktur</option><option value="DUE_DATE">Tanggal Jatuh Tempo</option></select></label>
@@ -7870,6 +7872,8 @@
           $("setNitku").value = s.nitku || "";
           $("setTaxAddress").value = s.taxAddress || "";
           $("setDppFactor").value = s.dppFactor || "1";
+          $("setTaxEmailSubject").value = s.taxEmailSubject || "";
+          $("setTaxEmailBody").value = s.taxEmailBody || "";
           $("setRecvAgingDays").value = String(s.defaultReceivableAgingDays ?? 30);
           $("setInvAgingDays").value = String(s.defaultInventoryAgingDays ?? 30);
           $("setAgingBase").value = s.agingBase || "INVOICE_DATE";
@@ -7959,6 +7963,8 @@
             pkpNumber: $("setPkpNumber").value, kluCode: $("setKluCode").value,
             nitku: $("setNitku").value, taxAddress: $("setTaxAddress").value,
             dppFactor: $("setDppFactor").value,
+            taxEmailSubject: $("setTaxEmailSubject").value,
+            taxEmailBody: $("setTaxEmailBody").value,
             defaultReceivableAgingDays: Number($("setRecvAgingDays").value || 30),
             defaultInventoryAgingDays: Number($("setInvAgingDays").value || 30),
             agingBase: $("setAgingBase").value, decimalFormat: $("setDecimalFormat").value,
