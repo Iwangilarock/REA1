@@ -420,3 +420,293 @@ export async function listReconciliations(db: Queryable, companyId: string, bank
   const r = await db.query(sql, params);
   return { data: r.rows };
 }
+
+
+// ---------- F190: Impor Rekening Koran (mutasi bank) + pencocokan otomatis ----------
+
+export interface BankStatementInput {
+  date?: string; description?: string; amount?: string | number; debit?: string | number;
+  credit?: string | number; balance?: string | number | null; ref?: string | null;
+}
+
+function normalizeStatementDate(raw: unknown): string {
+  const s = String(raw ?? "").trim();
+  let y: number; let m: number; let d: number;
+  let match = s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/);
+  if (match) { y = Number(match[1]); m = Number(match[2]); d = Number(match[3]); }
+  else if ((match = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})$/))) {
+    d = Number(match[1]); m = Number(match[2]); y = Number(match[3]);
+  } else throw new LedgerError(`Invalid date: ${s}`, 400);
+  if (m < 1 || m > 12 || d < 1 || d > 31) throw new LedgerError(`Invalid date: ${s}`, 400);
+  const iso = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  const parsed = new Date(`${iso}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== iso) throw new LedgerError(`Invalid date: ${s}`, 400);
+  return iso;
+}
+
+function normalizeStatementAmount(raw: unknown): string {
+  let s = String(raw ?? "").trim();
+  if (!s) throw new LedgerError("amount required", 400);
+  let negative = false;
+  if (/^\(.*\)$/.test(s)) { negative = true; s = s.slice(1, -1); }
+  s = s.replace(/\b(rp|idr)\b/gi, "").replace(/\s/g, "");
+  if (s.startsWith("-")) { negative = true; s = s.slice(1); }
+  const lastComma = s.lastIndexOf(",");
+  const lastDot = s.lastIndexOf(".");
+  if (lastComma >= 0 && lastDot >= 0) {
+    if (lastComma > lastDot) s = s.replace(/\./g, "").replace(/,/g, ".");
+    else s = s.replace(/,/g, "");
+  } else if (lastComma >= 0) {
+    s = /,\d{1,2}$/.test(s) ? s.replace(/,/g, ".") : s.replace(/,/g, "");
+  }
+  if (!/^\d+(\.\d{1,4})?$/.test(s)) throw new LedgerError(`Invalid amount: ${s}`, 400);
+  return `${negative ? "-" : ""}${s}`;
+}
+
+function splitCsvLine(line: string, delim: string): string[] {
+  const cells: string[] = [];
+  let cur = ""; let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quoted) {
+      if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+      else if (ch === '"') quoted = false;
+      else cur += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === delim) { cells.push(cur); cur = ""; }
+    else cur += ch;
+  }
+  cells.push(cur);
+  return cells.map((c) => c.trim());
+}
+
+export function parseBankStatementCsv(csv: string): BankStatementInput[] {
+  const rawLines = String(csv ?? "").replace(/^\uFEFF/, "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (rawLines.length < 2) throw new LedgerError("CSV must contain a header and at least one row", 400);
+  const first = rawLines[0];
+  const counts: [string, number][] = [[",", (first.match(/,/g) || []).length], [";", (first.match(/;/g) || []).length], ["\t", (first.match(/\t/g) || []).length]];
+  counts.sort((a, b) => b[1] - a[1]);
+  const delim = counts[0][1] > 0 ? counts[0][0] : ",";
+  const header = splitCsvLine(first, delim).map((h) => h.toLowerCase());
+  const find = (re: RegExp) => header.findIndex((h) => re.test(h));
+  const idxDate = find(/tanggal|date|tgl/);
+  const idxDesc = find(/keterangan|description|memo|uraian|remark|narasi/);
+  const idxAmount = find(/mutasi|amount|jumlah|nominal/);
+  const idxDebit = find(/debit|debet/);
+  const idxCredit = find(/kredit|credit/);
+  const idxBalance = find(/saldo|balance/);
+  const idxRef = find(/referensi|\bref\b|no\.? ?ref/);
+  if (idxDate < 0) throw new LedgerError("CSV header missing date column (tanggal/date)", 400);
+  if (idxAmount < 0 && idxDebit < 0 && idxCredit < 0) throw new LedgerError("CSV header missing amount column (mutasi/amount/debit/kredit)", 400);
+  const rows: BankStatementInput[] = [];
+  for (let i = 1; i < rawLines.length; i++) {
+    const cells = splitCsvLine(rawLines[i], delim);
+    try {
+      const date = normalizeStatementDate(cells[idxDate]);
+      let amountRaw: unknown;
+      if (idxAmount >= 0 && cells[idxAmount] !== "" && cells[idxAmount] !== undefined) amountRaw = cells[idxAmount];
+      else {
+        const debit = idxDebit >= 0 && cells[idxDebit] ? normalizeStatementAmount(cells[idxDebit]) : "0";
+        const credit = idxCredit >= 0 && cells[idxCredit] ? normalizeStatementAmount(cells[idxCredit]) : "0";
+        amountRaw = fmt(dec(credit) - dec(debit));
+      }
+      rows.push({
+        date,
+        description: idxDesc >= 0 ? cells[idxDesc] ?? "" : "",
+        amount: normalizeStatementAmount(amountRaw),
+        balance: idxBalance >= 0 && cells[idxBalance] ? normalizeStatementAmount(cells[idxBalance]) : null,
+        ref: idxRef >= 0 ? cells[idxRef] || null : null,
+      });
+    } catch (e) {
+      throw new LedgerError(`Invalid CSV row ${i + 1}: ${(e as Error).message}`, 400);
+    }
+  }
+  return rows;
+}
+
+async function findStatementMatch(
+  db: Queryable, companyId: string, bankId: string, date: string, absAmount: string, positive: boolean, description: string,
+): Promise<string | null> {
+  const params: unknown[] = [companyId, date, absAmount, bankId];
+  const bankCond = positive
+    ? `((ct.bank_account_id = $4 AND ct.type = 'RECEIPT') OR (ct.type = 'TRANSFER' AND ct.to_bank_account_id = $4))`
+    : `((ct.bank_account_id = $4 AND ct.type = 'PAYMENT') OR (ct.type = 'TRANSFER' AND ct.bank_account_id = $4))`;
+  params.push(description ?? "");
+  const r = await db.query<{ id: string }>(
+    `SELECT ct.id FROM cash_transactions ct
+      WHERE ct.company_id = $1 AND ct.status = 'POSTED' AND ct.reconciled_at IS NULL
+        AND ct.date = $2 AND ct.amount = $3 AND ${bankCond}
+        AND NOT EXISTS (SELECT 1 FROM bank_statements bs WHERE bs.matched_transaction_id = ct.id)
+      ORDER BY (CASE
+          WHEN ct.ref IS NOT NULL AND length(ct.ref) > 2 AND $5 ILIKE '%' || ct.ref || '%' THEN 0
+          WHEN length(ct.memo) > 2 AND ($5 ILIKE '%' || ct.memo || '%' OR ct.memo ILIKE '%' || $5 || '%') THEN 0
+          ELSE 1 END), ct.created_at, ct.id
+      LIMIT 1`,
+    params,
+  );
+  return r.rows[0]?.id ?? null;
+}
+
+async function applyStatementMatch(db: Queryable, companyId: string, statementId: string, transactionId: string) {
+  await db.query(
+    `UPDATE bank_statements SET status = 'MATCHED', matched_transaction_id = $3, matched_at = now()
+      WHERE id = $1 AND company_id = $2 AND status = 'UNMATCHED'`,
+    [statementId, companyId, transactionId],
+  );
+  await db.query(
+    `UPDATE cash_transactions SET reconciled_at = now()
+      WHERE id = $1 AND company_id = $2 AND status = 'POSTED' AND reconciled_at IS NULL`,
+    [transactionId, companyId],
+  );
+}
+
+export async function autoMatchBankStatements(
+  db: Queryable, ctx: { companyId: string; userId: string }, bankAccountId?: string,
+) {
+  const params: unknown[] = [ctx.companyId];
+  let sql = `SELECT id, bank_account_id, date, amount, description FROM bank_statements WHERE company_id = $1 AND status = 'UNMATCHED'`;
+  if (bankAccountId) { await getBank(db, ctx.companyId, bankAccountId); params.push(bankAccountId); sql += ` AND bank_account_id = $${params.length}`; }
+  sql += " ORDER BY date, created_at, id";
+  const r = await db.query<{ id: string; bank_account_id: string; date: string | Date; amount: string; description: string }>(sql, params);
+  const matched: string[] = [];
+  for (const row of r.rows) {
+    const signed = dec(row.amount);
+    const positive = signed > 0n;
+    const absAmount = fmt(positive ? signed : -signed);
+    const date = row.date instanceof Date ? row.date.toISOString().slice(0, 10) : String(row.date).slice(0, 10);
+    const txId = await findStatementMatch(db, ctx.companyId, row.bank_account_id, date, absAmount, positive, row.description ?? "");
+    if (!txId) continue;
+    await applyStatementMatch(db, ctx.companyId, row.id, txId);
+    matched.push(row.id);
+  }
+  await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "AUTO_MATCH", entity: "bank_statement", entityId: bankAccountId ?? "ALL", detail: { matched: matched.length } });
+  return { matched: matched.length, matchedIds: matched };
+}
+
+export async function importBankStatement(
+  db: Queryable, ctx: { companyId: string; userId: string },
+  body: { bankAccountId?: string; csv?: string; rows?: BankStatementInput[]; autoMatch?: boolean },
+) {
+  if (!body?.bankAccountId) throw new LedgerError("bankAccountId required", 400);
+  const bank = await getBank(db, ctx.companyId, body.bankAccountId);
+  let rows: BankStatementInput[];
+  if (Array.isArray(body.rows) && body.rows.length) rows = body.rows;
+  else if (typeof body.csv === "string" && body.csv.trim()) rows = parseBankStatementCsv(body.csv);
+  else throw new LedgerError("csv or rows required", 400);
+
+  const batch = randomUUID();
+  let imported = 0; let duplicates = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const input = rows[i];
+    let date: string; let amount: string;
+    try {
+      date = normalizeStatementDate(input.date);
+      if (input.amount !== undefined && input.amount !== null && String(input.amount).trim() !== "") {
+        amount = normalizeStatementAmount(input.amount);
+      } else {
+        const debit = input.debit !== undefined && input.debit !== null && String(input.debit).trim() !== "" ? normalizeStatementAmount(input.debit) : "0";
+        const credit = input.credit !== undefined && input.credit !== null && String(input.credit).trim() !== "" ? normalizeStatementAmount(input.credit) : "0";
+        amount = fmt(dec(credit) - dec(debit));
+        if (dec(amount) === 0n) throw new LedgerError("amount required", 400);
+      }
+    } catch (e) { throw new LedgerError(`Row ${i + 1}: ${(e as Error).message}`, 400); }
+    if (dec(amount) === 0n) throw new LedgerError(`Row ${i + 1}: amount must not be zero`, 400);
+    const description = String(input.description ?? "").trim();
+    const balance = input.balance === undefined || input.balance === null || input.balance === "" ? null : normalizeStatementAmount(input.balance);
+    const dup = await db.query(
+      `SELECT 1 FROM bank_statements WHERE company_id = $1 AND bank_account_id = $2 AND date = $3 AND amount = $4 AND description = $5`,
+      [ctx.companyId, bank.id, date, amount, description],
+    );
+    if (dup.rows.length) { duplicates++; continue; }
+    await db.query(
+      `INSERT INTO bank_statements (id, company_id, bank_account_id, date, description, amount, balance, ref, import_batch, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [randomUUID(), ctx.companyId, bank.id, date, description, amount, balance, input.ref ?? null, batch, ctx.userId],
+    );
+    imported++;
+  }
+  let matched = 0;
+  if (body.autoMatch !== false) {
+    matched = (await autoMatchBankStatements(db, ctx, bank.id)).matched;
+  }
+  await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "IMPORT", entity: "bank_statement", entityId: batch, detail: { imported, duplicates, matched } });
+  const list = await listBankStatements(db, ctx.companyId, { bankAccountId: bank.id });
+  return {
+    batchId: batch, imported, duplicates, matched,
+    unmatched: list.data.filter((x) => x.status === "UNMATCHED").length,
+    data: list.data.filter((x) => x.bank_account_id === bank.id),
+  };
+}
+
+export async function listBankStatements(
+  db: Queryable, companyId: string, filter: { bankAccountId?: string; status?: string } = {},
+) {
+  const params: unknown[] = [companyId];
+  let sql = `SELECT bs.id, bs.bank_account_id, bs.date, bs.description, bs.amount, bs.balance, bs.ref,
+                    bs.status, bs.matched_transaction_id, bs.matched_at, bs.created_at,
+                    ba.name AS bank_account_name,
+                    ct.type AS matched_type, ct.memo AS matched_memo, j.number AS matched_journal_number
+               FROM bank_statements bs
+               JOIN bank_accounts ba ON ba.id = bs.bank_account_id
+               LEFT JOIN cash_transactions ct ON ct.id = bs.matched_transaction_id
+               LEFT JOIN journals j ON j.id = ct.journal_id
+              WHERE bs.company_id = $1`;
+  if (filter.bankAccountId) { params.push(filter.bankAccountId); sql += ` AND bs.bank_account_id = $${params.length}`; }
+  if (filter.status) { params.push(filter.status); sql += ` AND bs.status = $${params.length}`; }
+  sql += " ORDER BY bs.date DESC, bs.created_at DESC, bs.id";
+  const r = await db.query(sql, params);
+  return { data: r.rows };
+}
+
+export async function matchBankStatement(
+  db: Queryable, ctx: { companyId: string; userId: string }, statementId: string, transactionId?: string,
+) {
+  if (!transactionId) throw new LedgerError("transactionId required", 400);
+  const st = await db.query<{ id: string; bank_account_id: string; amount: string; status: string; date: string | Date }>(
+    `SELECT id, bank_account_id, amount, status, date FROM bank_statements WHERE id = $1 AND company_id = $2`,
+    [statementId, ctx.companyId],
+  );
+  const stmt = st.rows[0];
+  if (!stmt) throw new LedgerError("Bank statement not found", 404);
+  if (stmt.status !== "UNMATCHED") throw new LedgerError("Bank statement already matched", 400);
+  const tx = await db.query<{ id: string; bank_account_id: string; to_bank_account_id: string | null; type: string; amount: string; reconciled_at: string | null }>(
+    `SELECT id, bank_account_id, to_bank_account_id, type, amount, reconciled_at FROM cash_transactions
+      WHERE id = $1 AND company_id = $2 AND status = 'POSTED'`,
+    [transactionId, ctx.companyId],
+  );
+  const t = tx.rows[0];
+  if (!t) throw new LedgerError("Cash transaction not found", 404);
+  if (t.reconciled_at) throw new LedgerError("Transaction already reconciled", 400);
+  const signed = dec(stmt.amount);
+  const absAmount = fmt(signed > 0n ? signed : -signed);
+  if (dec(t.amount) !== dec(absAmount)) throw new LedgerError("Amount does not match", 400);
+  const positive = signed > 0n;
+  const directionOk = positive
+    ? ((t.bank_account_id === stmt.bank_account_id && t.type === "RECEIPT") || (t.type === "TRANSFER" && t.to_bank_account_id === stmt.bank_account_id))
+    : ((t.bank_account_id === stmt.bank_account_id && t.type === "PAYMENT") || (t.type === "TRANSFER" && t.bank_account_id === stmt.bank_account_id));
+  if (!directionOk) throw new LedgerError("Transaction does not match statement", 400);
+  await applyStatementMatch(db, ctx.companyId, statementId, transactionId);
+  await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "MATCH", entity: "bank_statement", entityId: statementId, detail: { transactionId } });
+  return { id: statementId, status: "MATCHED", matchedTransactionId: transactionId };
+}
+
+export async function unmatchBankStatement(
+  db: Queryable, ctx: { companyId: string; userId: string }, statementId: string,
+) {
+  const st = await db.query<{ id: string; status: string; matched_transaction_id: string | null }>(
+    `SELECT id, status, matched_transaction_id FROM bank_statements WHERE id = $1 AND company_id = $2`,
+    [statementId, ctx.companyId],
+  );
+  const stmt = st.rows[0];
+  if (!stmt) throw new LedgerError("Bank statement not found", 404);
+  if (stmt.status !== "MATCHED") throw new LedgerError("Bank statement not matched", 400);
+  if (stmt.matched_transaction_id) {
+    await db.query(`UPDATE cash_transactions SET reconciled_at = NULL WHERE id = $1 AND company_id = $2`, [stmt.matched_transaction_id, ctx.companyId]);
+  }
+  await db.query(
+    `UPDATE bank_statements SET status = 'UNMATCHED', matched_transaction_id = NULL, matched_at = NULL WHERE id = $1 AND company_id = $2`,
+    [statementId, ctx.companyId],
+  );
+  await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "UNMATCH", entity: "bank_statement", entityId: statementId, detail: { transactionId: stmt.matched_transaction_id } });
+  return { id: statementId, status: "UNMATCHED" };
+}

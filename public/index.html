@@ -195,6 +195,20 @@
             <tbody id="recBody"></tbody>
           </table>
 
+          <h3 style="font-size:14px;color:var(--mut)">Impor Rekening Koran (CSV)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label style="flex:1">CSV Mutasi (header: tanggal,keterangan,mutasi,saldo)<textarea id="bsCsv" rows="3" placeholder="tanggal;keterangan;mutasi;saldo"></textarea></label>
+          </div>
+          <div class="row" style="margin-bottom:8px">
+            <button id="bsImport">Impor &amp; Cocokkan</button>
+            <button class="ghost" id="bsAuto">Cocokkan Otomatis</button>
+          </div>
+          <p id="bsMsg" class="msg"></p>
+          <table>
+            <thead><tr><th>Tanggal</th><th>Keterangan</th><th class="num">Mutasi</th><th class="num">Saldo</th><th>Status</th><th>Tercocok</th><th></th></tr></thead>
+            <tbody id="bsBody"></tbody>
+          </table>
+
           <h3 style="font-size:14px;color:var(--mut)">Pinjaman Bank</h3>
           <table>
             <thead><tr><th>Nomor</th><th>Tanggal</th><th>Bank</th><th class="num">Pokok</th><th class="num">Bunga</th><th class="num">Total</th><th class="num">Dibayar</th><th class="num">Sisa</th><th>Status</th><th></th></tr></thead>
@@ -3746,6 +3760,42 @@
             <td class="num">${money(r.book_balance)}</td><td class="num">${money(r.statement_balance)}</td><td class="num">${money(r.difference)}</td></tr>`).join("");
         } catch (e) { setMsg("recMsg", e.message, "err"); }
       }
+
+      async function loadBankStatements() {
+        const q = $("recBank").value ? "?bankAccountId=" + $("recBank").value : "";
+        try {
+          const res = await api("/bank-statements" + q);
+          $("bsBody").innerHTML = (res.data || []).map((r) => `<tr><td>${String(r.date).slice(0, 10)}</td><td>${r.description || ""}</td>
+            <td class="num">${money(r.amount)}</td><td class="num">${r.balance != null ? money(r.balance) : ""}</td>
+            <td>${r.status}</td><td>${r.matched_journal_number || ""} ${r.matched_memo || ""}</td>
+            <td>${r.status === "UNMATCHED" ? `<button class="ghost" data-ign="${r.id}">Abaikan</button>` : `<button class="ghost" data-unmatch="${r.id}">Batal Cocok</button>`}</td></tr>`).join("");
+          $("bsBody").querySelectorAll("[data-unmatch]").forEach((b) => b.onclick = async () => {
+            try { await api("/bank-statements/" + b.dataset.unmatch + "/unmatch", { method: "POST" }); await loadBankStatements(); await loadCashTransactions(); }
+            catch (e) { setMsg("bsMsg", e.message, "err"); }
+          });
+          $("bsBody").querySelectorAll("[data-ign]").forEach((b) => b.onclick = async () => {
+            setMsg("bsMsg", "Baris tanpa pasangan dibiarkan UNMATCHED", "err");
+          });
+        } catch (e) { setMsg("bsMsg", e.message, "err"); }
+      }
+      $("bsImport").onclick = async () => {
+        try {
+          const r = await api("/bank-statements/import", { method: "POST", body: JSON.stringify({ bankAccountId: $("recBank").value, csv: $("bsCsv").value }) });
+          setMsg("bsMsg", `Impor ${r.imported}, duplikat ${r.duplicates}, cocok ${r.matched}, sisa ${r.unmatched}`, "ok");
+          await loadBankStatements();
+          await loadCashTransactions();
+        } catch (e) { setMsg("bsMsg", e.message, "err"); }
+      };
+      $("bsAuto").onclick = async () => {
+        try {
+          const r = await api("/bank-statements/auto-match", { method: "POST", body: JSON.stringify({ bankAccountId: $("recBank").value || undefined }) });
+          setMsg("bsMsg", `Cocok otomatis: ${r.matched}`, "ok");
+          await loadBankStatements();
+          await loadCashTransactions();
+        } catch (e) { setMsg("bsMsg", e.message, "err"); }
+      };
+      const origLoadRec = loadReconciliations;
+      loadReconciliations = async function () { await origLoadRec(); await loadBankStatements(); };
 
       $("cashDate").value = new Date().toISOString().slice(0, 10);
       $("recDate").value = new Date().toISOString().slice(0, 10);

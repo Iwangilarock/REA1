@@ -97,9 +97,7 @@ dicocokkan hilang dari daftar.
 **Aturan.** Data yang sudah dicocokkan tidak dihapus, hanya ditandai. Pencocokan bisa dibatalkan
 per transaksi lewat ikon ceklis hijau di Histori Bank. Rekonsiliasi bisa dilakukan massal.
 
-**Status di accurate-replica.** Parsial. Tabel `bank_reconciliations` dan endpoint
-`reconcile`/`reconciliations` ada; input masih manual, belum ada impor file atau pencocokan
-otomatis.
+**Status di accurate-replica.** **ADA (F190)** — impor rekening koran: tabel `bank_statements` (`0106_f190_bank_statement_import.sql`), `POST /api/v1/bank-statements/import` (CSV/rows; header fleksibel, angka format Indonesia), `GET /api/v1/bank-statements`, `POST /api/v1/bank-statements/auto-match`, `POST /api/v1/bank-statements/:id/match|unmatch`; baris cocok ditandai MATCHED + `cash_transactions.reconciled_at`; UI panel Impor Rekening Koran di Rekonsiliasi Bank.
 
 ---
 
@@ -121,9 +119,7 @@ internal (termasuk status sudah/belum direkonsiliasi).
 **Aturan.** Rekonsiliasi hanya boleh menunjuk satu catatan bank per catatan pembukuan. Tanpa
 e-Banking tidak ada pencocokan otomatis. Semua aksi tercatat di jejak audit.
 
-**Status di accurate-replica.** Rekonsiliasi sederhana ada (satu transaksi lawan satu mutasi).
-Belum ada pencocokan otomatis berbasis nominal+tanggal+kata kunci, cocok massal, pembatalan
-per baris lewat UI, atau tampilan dua sisi.
+**Status di accurate-replica.** **SEBAGIAN + F190** — rekonsiliasi saldo (`bank-reconciliations`) dan impor rekening koran dengan pencocokan otomatis berbasis tanggal+nominal+arah+kata kunci memo/ref, cocok massal (`POST /bank-statements/auto-match`), dan pembatalan cocok per baris (`POST /bank-statements/:id/unmatch`) tersedia (F190). Belum: tampilan dua sisi berdampingan.
 
 ---
 

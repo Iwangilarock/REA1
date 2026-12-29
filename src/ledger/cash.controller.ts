@@ -6,12 +6,18 @@ import { header } from "../auth/auth.controller.js";
 import { LedgerError } from "../ledger.js";
 import { createApprovalRequest, needsApproval } from "./approval.service.js";
 import {
+  autoMatchBankStatements,
   createBankAccount,
   createPayment,
   createReceipt,
   createTransfer,
+  importBankStatement,
   listBankAccounts,
+  listBankStatements,
   listReconciliations,
+  matchBankStatement,
+  parseBankStatementCsv,
+  unmatchBankStatement,
   listTransactions,
   reconcile,
   updateBankAccount,
@@ -165,5 +171,62 @@ export class CashController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "cash");
     return listReconciliations(db, ctx.companyId, bankAccountId);
+  }
+
+  @Post("bank-statements/import")
+  async importBankStatement(
+    @Req() req: Request,
+    @Body() body: { bankAccountId?: string; csv?: string; rows?: import("./cash.service.js").BankStatementInput[]; autoMatch?: boolean },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "cash");
+    requireWrite(ctx);
+    return importBankStatement(db, ctx, body);
+  }
+
+  @Post("bank-statements/parse")
+  async parseBankStatement(@Req() req: Request, @Body() body: { csv?: string }) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "cash");
+    return { rows: parseBankStatementCsv(body?.csv ?? "") };
+  }
+
+  @Get("bank-statements")
+  async listBankStatements(
+    @Req() req: Request,
+    @Query("bankAccountId") bankAccountId?: string,
+    @Query("status") status?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "cash");
+    return listBankStatements(db, ctx.companyId, { bankAccountId, status });
+  }
+
+  @Post("bank-statements/auto-match")
+  async autoMatchBankStatements(@Req() req: Request, @Body() body: { bankAccountId?: string }) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "cash");
+    requireWrite(ctx);
+    return autoMatchBankStatements(db, ctx, body?.bankAccountId);
+  }
+
+  @Post("bank-statements/:id/match")
+  async matchBankStatement(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() body: { transactionId?: string },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "cash");
+    requireWrite(ctx);
+    return matchBankStatement(db, ctx, id, body?.transactionId);
+  }
+
+  @Post("bank-statements/:id/unmatch")
+  async unmatchBankStatement(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "cash");
+    requireWrite(ctx);
+    return unmatchBankStatement(db, ctx, id);
   }
 }

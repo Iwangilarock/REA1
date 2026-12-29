@@ -1277,3 +1277,11 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - Test: `test/f189-api-rate-limit.test.ts` (3 test) — unit 8 lolos/ke-9 429/pulih setelah jendela; API token HTTP 429 + token sesi bebas; OAuth access token 429.
 - Docs: `docs/source/riset-integrasi.md` (§8 API Publik → ADA F134/F189); `docs/source/riset-pengaturan.md` (status F189).
 - Belum: batas 8 proses paralel, header `Retry-After`.
+
+### F190 — Impor Rekening Koran (CSV Mutasi Bank) + Pencocokan Otomatis
+- Migrasi: `db/migrations/0106_f190_bank_statement_import.sql` — tabel `bank_statements` (bank_account_id, date, description, amount bertanda, balance, ref, status `UNMATCHED|MATCHED`, matched_transaction_id, matched_at, import_batch, created_by) + indeks company/bank/status.
+- Service: `src/ledger/cash.service.ts` — `parseBankStatementCsv` (delimiter `,`/`;`/tab, header fleksibel tanggal/date, keterangan/description, mutasi/amount atau debit-kredit, saldo/balance, ref; format angka Indonesia `1.150,00` dan `(75,00)`), `importBankStatement` (csv atau rows, duplikat identik dilewati, autoMatch default true), `autoMatchBankStatements` (cocokkan tanggal + nominal + arah RECEIPT/PAYMENT/TRANSFER per bank, utamakan ref/memo cocok, tandai `cash_transactions.reconciled_at`), `matchBankStatement` (validasi status, nominal, arah, belum direkonsiliasi), `unmatchBankStatement`, `listBankStatements`.
+- Route: `src/ledger/cash.controller.ts` — `POST /api/v1/bank-statements/import`, `POST /api/v1/bank-statements/parse`, `GET /api/v1/bank-statements?bankAccountId=&status=`, `POST /api/v1/bank-statements/auto-match`, `POST /api/v1/bank-statements/:id/match`, `POST /api/v1/bank-statements/:id/unmatch` (izin modul `cash`, write untuk mutasi).
+- UI: `public/index.html` — panel "Impor Rekening Koran (CSV)" di Rekonsiliasi Bank: textarea CSV, tombol Impor & Cocokkan + Cocokkan Otomatis, tabel baris mutasi dengan aksi Batal Cocok.
+- Test: `test/f190-bank-statement-import.test.ts` (3 test) — impor CSV 3 baris cocok 2 (penerimaan & pembayaran), sisanya UNMATCHED, duplikat dilewati; cocok manual + batal cocok + validasi 404/400; validasi header/tanggal/nominal nol/rows debit-kredit.
+- Docs: `docs/source/riset-integrasi.md` (§3 Rekening Koran → ADA F190; §4 Rekonsiliasi Bank → SEBAGIAN + F190), `docs/source/riset-pengaturan.md` (Status F190).
