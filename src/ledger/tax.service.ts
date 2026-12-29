@@ -728,10 +728,12 @@ export async function listTaxInvoices(db: Queryable, companyId: string, directio
     emailed_at: string | null; emailed_to: string | null;
     replaces_id: string | null; replacement_seq: number; replaces_number: string | null;
     purchase_invoice_id: string | null;
+    coretax_status: string | null; coretax_reference: string | null; coretax_message: string | null; coretax_submitted_at: string | null;
   }>(
     `SELECT t.id, t.number, t.date, t.tax_invoice_no, t.direction, t.partner_name, t.dpp, t.ppn, t.ppnbm, t.description,
             t.sales_invoice_id, t.partner_npwp, t.transaction_code, t.creditable, t.status, t.created_at, t.emailed_at, t.emailed_to,
-            t.replaces_id, t.replacement_seq, o.number AS replaces_number, t.purchase_invoice_id
+            t.replaces_id, t.replacement_seq, o.number AS replaces_number, t.purchase_invoice_id,
+            t.coretax_status, t.coretax_reference, t.coretax_message, t.coretax_submitted_at
        FROM tax_invoices t
        LEFT JOIN tax_invoices o ON o.id = t.replaces_id AND o.company_id = t.company_id
       WHERE ${where.join(" AND ")}
@@ -745,6 +747,10 @@ export async function listTaxInvoices(db: Queryable, companyId: string, directio
       dpp: fmt(dec(row.dpp)),
       ppn: fmt(dec(row.ppn)),
       ppnbm: fmt(dec(row.ppnbm)),
+      coretaxStatus: row.coretax_status ?? "DRAFT",
+      coretaxReference: row.coretax_reference ?? "",
+      coretaxMessage: row.coretax_message ?? "",
+      coretaxSubmittedAt: row.coretax_submitted_at ?? null,
     })),
   };
 }

@@ -389,8 +389,13 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
 - **Aturan penting**: memerlukan NPWP perusahaan terdaftar PKP di Coretax; kredensial PJAP; SmartLink Tax
   berbayar dengan biaya bervariasi sesuai jumlah dokumen dan modul pajak yang dipakai; NSFP terisi otomatis
   saat tanda tangan elektronik oleh PJAP; harus ada minimal satu penandatangan dan pembuat faktur.
-- **Status di accurate-replica**: **BELUM** (integrasi pihak ketiga di luar inti; `menu-tree.md` punya kode
-  `accurate__company__efaktur-ctas` tanpa implementasi).
+- **Status di accurate-replica**: **SEBAGIAN (F212)** — Pihak Berwenang e-Faktur (`efaktur_authorities`:
+  `role SIGNER|CREATOR`, nama, NPWP/NIK, jabatan; `GET/POST /api/v1/efaktur-authorities`,
+  `PUT/DELETE /api/v1/efaktur-authorities/:id`; validasi NIK 16 / NPWP 15-16 digit) dan pengajuan
+  status Coretax per faktur pajak keluaran (`POST /api/v1/tax-invoices/coretax-submit` wajib minimal
+  satu Penandatangan + satu Pembuat; status `DRAFT`/`SUBMITTED`/`APPROVED`/`REJECTED` + referensi
+  `CT-`; `GET /api/v1/tax-invoices/coretax-status?month=`); panel UI di tab Pajak. Kredensial PJAP
+  dan tanda tangan elektronik otomatis tetap di luar inti.
 
 ### 2.15 SmartLink Tax — e-Faktur Legacy
 

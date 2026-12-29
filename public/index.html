@@ -2259,6 +2259,25 @@
             <button id="tiPjapImport">Impor PJAP</button>
           </div>
           <p id="tiPjapMsg" class="msg"></p>
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Pihak Berwenang e-Faktur (Coretax)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Peran<select id="eaRole"><option value="SIGNER">Penandatangan</option><option value="CREATOR">Pembuat</option></select></label>
+            <label>Nama<input id="eaName" /></label>
+            <label>Jenis ID<select id="eaIdType"><option value="NPWP">NPWP</option><option value="NIK">NIK</option></select></label>
+            <label>Nomor NPWP/NIK<input id="eaIdNumber" /></label>
+            <label>Jabatan<input id="eaPos" /></label>
+            <button id="eaSave">Tambah Pihak Berwenang</button>
+          </div>
+          <p id="eaMsg" class="msg"></p>
+          <table><thead><tr><th>Peran</th><th>Nama</th><th>Jenis</th><th>Nomor</th><th>Jabatan</th><th></th></tr></thead><tbody id="eaBody"></tbody></table>
+          <div class="row" style="margin-top:8px">
+            <label>Ajukan ke Coretax — Bulan (YYYY-MM, kosong = semua)<input id="ctMonth" placeholder="2026-01" /></label>
+            <label>Simulasi<select id="ctSim"><option value="">Diajukan (SUBMITTED)</option><option value="APPROVE">Setujui (APPROVED)</option><option value="REJECT">Tolak (REJECTED)</option></select></label>
+            <button id="ctSubmit">Ajukan ke Coretax</button>
+            <button id="ctStatus" class="ghost">Lihat Status</button>
+          </div>
+          <p id="ctMsg" class="msg"></p>
+          <table><thead><tr><th>No Internal</th><th>NSFP</th><th>Lawan</th><th>Status Coretax</th><th>Referensi</th><th>Pesan</th></tr></thead><tbody id="ctBody"></tbody></table>
           <p id="tiMsg" class="msg"></p>
           <table><thead><tr><th>No Internal</th><th>Tanggal</th><th>NSFP</th><th>Arah</th><th>Lawan</th><th>NPWP</th><th>Kode</th><th class="num">DPP</th><th class="num">PPN</th><th class="num">PPNBM</th><th>Kredit</th><th>Status</th><th>Email</th><th></th></tr></thead><tbody id="tiBody"></tbody></table>
           <div class="row" style="margin-top:8px">
@@ -8369,6 +8388,41 @@
           if (r.created) await loadTaxTab();
         } catch (e) { setMsg("tiPjapMsg", e.message, "err"); }
       };
+      async function loadEfakturAuthorities() {
+        try {
+          const r = await api("/efaktur-authorities");
+          $("eaBody").innerHTML = (r.data || []).map((x) => `<tr><td>${x.role === "SIGNER" ? "Penandatangan" : "Pembuat"}</td><td>${x.name}</td><td>${x.idType}</td><td>${x.idNumber}</td><td>${x.position || ""}</td><td><button class="ghost eaDel" data-id="${x.id}">Hapus</button></td></tr>`).join("");
+          $("eaBody").querySelectorAll(".eaDel").forEach((b) => b.onclick = async () => {
+            try { await api(`/efaktur-authorities/${b.dataset.id}`, { method: "DELETE" }); setMsg("eaMsg", "Pihak berwenang dihapus", "ok"); await loadEfakturAuthorities(); }
+            catch (e) { setMsg("eaMsg", e.message, "err"); }
+          });
+        } catch (e) { setMsg("eaMsg", e.message, "err"); }
+      }
+      if ($("eaSave")) $("eaSave").onclick = async () => {
+        try {
+          await api("/efaktur-authorities", { method: "POST", body: JSON.stringify({ role: $("eaRole").value, name: $("eaName").value, idType: $("eaIdType").value, idNumber: $("eaIdNumber").value, position: $("eaPos").value }) });
+          setMsg("eaMsg", "Pihak berwenang ditambahkan", "ok"); await loadEfakturAuthorities();
+        } catch (e) { setMsg("eaMsg", e.message, "err"); }
+      };
+      if ($("ctSubmit")) $("ctSubmit").onclick = async () => {
+        try {
+          const body = {};
+          if ($("ctMonth").value.trim()) body.month = $("ctMonth").value.trim();
+          if ($("ctSim").value) body.simulate = $("ctSim").value;
+          const r = await api("/tax-invoices/coretax-submit", { method: "POST", body: JSON.stringify(body) });
+          setMsg("ctMsg", `Diajukan ${r.count} faktur pajak · status ${r.status}`, "ok");
+          if ($("ctStatus").onclick) await $("ctStatus").onclick();
+        } catch (e) { setMsg("ctMsg", e.message, "err"); }
+      };
+      if ($("ctStatus")) $("ctStatus").onclick = async () => {
+        try {
+          const m = $("ctMonth").value.trim();
+          const r = await api(`/tax-invoices/coretax-status${m ? `?month=${encodeURIComponent(m)}` : ""}`);
+          $("ctBody").innerHTML = (r.data || []).map((x) => `<tr><td>${x.number}</td><td>${x.taxInvoiceNo}</td><td>${x.partnerName}</td><td>${x.coretaxStatus}</td><td>${x.coretaxReference || ""}</td><td>${x.coretaxMessage || ""}</td></tr>`).join("");
+          setMsg("ctMsg", `Draft ${r.summary.DRAFT} · Diajukan ${r.summary.SUBMITTED} · Disetujui ${r.summary.APPROVED} · Ditolak ${r.summary.REJECTED}`, "ok");
+        } catch (e) { setMsg("ctMsg", e.message, "err"); }
+      };
+      loadEfakturAuthorities();
       const vatQuery = () => {
         const q = new URLSearchParams();
         if ($("vatMonth").value) q.set("month", $("vatMonth").value);

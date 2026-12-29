@@ -6,6 +6,14 @@ import { header } from "../auth/auth.controller.js";
 import { toCsv } from "./report-csv.js";
 import { efakturCsv, efakturXml, emailTaxInvoice, emailTaxInvoiceBatch, taxInvoiceEmailQueue, vatReturnCsv } from "./tax.service.js";
 import { listVatReconciliations, postVatReconciliation, vatReconciliation, vatReconciliationCsv, voidVatReconciliation } from "./vat-reconciliation.service.js";
+import {
+  coretaxSubmissionStatus,
+  createEfakturAuthority,
+  deleteEfakturAuthority,
+  listEfakturAuthorities,
+  submitTaxInvoicesCoretax,
+  updateEfakturAuthority,
+} from "./efaktur-authority.service.js";
 import { getSptPpn1111, sptPpn1111CoretaxCsv, sptPpn1111IndukCsv, sptPpn1111LampiranCsv } from "./spt-ppn.service.js";
 import {
   createSerial,
@@ -285,6 +293,53 @@ export class TaxController {
     await requireModulePermission(db, ctx, "tax");
     requireWrite(ctx);
     return emailTaxInvoiceBatch(db, ctx, body ?? {});
+  }
+
+  // F212: Pihak Berwenang e-Faktur + pengajuan/status Coretax faktur pajak keluaran.
+  @Get("efaktur-authorities")
+  async listAuthorities(@Req() req: Request, @Query("role") role?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return listEfakturAuthorities(db, ctx.companyId, role);
+  }
+
+  @Post("efaktur-authorities")
+  async createAuthority(@Req() req: Request, @Body() body: Record<string, unknown>) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    return createEfakturAuthority(db, ctx, body ?? {});
+  }
+
+  @Put("efaktur-authorities/:id")
+  async updateAuthority(@Req() req: Request, @Param("id") id: string, @Body() body: Record<string, unknown>) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    return updateEfakturAuthority(db, ctx, id, body ?? {});
+  }
+
+  @Delete("efaktur-authorities/:id")
+  async deleteAuthority(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    return deleteEfakturAuthority(db, ctx, id);
+  }
+
+  @Post("tax-invoices/coretax-submit")
+  async coretaxSubmit(@Req() req: Request, @Body() body: { month?: string; ids?: string[]; simulate?: string }) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    return submitTaxInvoicesCoretax(db, ctx, body ?? {});
+  }
+
+  @Get("tax-invoices/coretax-status")
+  async coretaxStatus(@Req() req: Request, @Query("month") month?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return coretaxSubmissionStatus(db, ctx.companyId, month || undefined);
   }
 
   @Post("tax-invoices/:id/replace")
