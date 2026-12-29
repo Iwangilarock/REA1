@@ -790,3 +790,4 @@ GET /api/v1/reports/material-issues
 GET /api/v1/reports/material-issues-detail
 GET /api/v1/reports/finished-goods
 GET /api/v1/reports/finished-goods-detail
+GET /api/v1/reports/best-selling-items

@@ -1659,6 +1659,8 @@
             <button class="ghost" data-advcsv="finished-goods-detail">CSV Rincian Penyelesaian Barang Jadi</button>
             <button class="ghost" data-adv="stock-count-sheet">Lembar Penghitungan Stok Fisik</button>
             <button class="ghost" data-advcsv="stock-count-sheet">CSV Lembar Penghitungan Stok Fisik</button>
+            <button class="ghost" data-adv="best-selling-items">Barang Paling Laku</button>
+            <button class="ghost" data-advcsv="best-selling-items">CSV Barang Paling Laku</button>
             <button class="ghost" data-adv="ar-ledger">Buku Besar Piutang</button>
             <button class="ghost" data-adv="ap-ledger">Buku Besar Utang</button>
             <button class="ghost" data-adv="payments-receipts">Penerimaan/Pembayaran</button>
@@ -6741,6 +6743,10 @@
             q.delete("from");
             if ($("advTo").value || $("advFrom").value) q.set("asOf", $("advTo").value || $("advFrom").value);
           }
+          if (name === "best-selling-items") {
+            if ($("advParty").value.trim()) q.set("category", $("advParty").value.trim());
+            if ($("advItem") && $("advItem").value) q.set("item", $("advItem").value);
+          }
               if ((name === "stock-adjustments" || name === "stock-adjustments-detail") && $("advParty").value.trim()) q.set("warehouse", $("advParty").value.trim());
               if ((name === "stock-adjustments" || name === "stock-adjustments-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
               if ((name === "project-materials" || name === "project-materials-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
@@ -6869,6 +6875,10 @@
           if (name === "price-adjustments") {
             if ($("advSalesCategory") && $("advSalesCategory").value) q.set("salesCategoryId", $("advSalesCategory").value);
             if ($("advItem") && $("advItem").value) q.set("itemId", $("advItem").value);
+          }
+          if (name === "best-selling-items") {
+            if ($("advParty").value.trim()) q.set("category", $("advParty").value.trim());
+            if ($("advItem") && $("advItem").value) q.set("item", $("advItem").value);
           }
           if (name === "down-payment-card") {
             if ($("advType").value) { q.delete("type"); q.set("kind", $("advType").value); }

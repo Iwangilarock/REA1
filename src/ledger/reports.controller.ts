@@ -83,6 +83,7 @@ import {
   salesShare,
   salesMonthlyChart,
   stockCountSheetReport,
+  bestSellingItemsReport,
 } from "./reports.service.js";
 import {
   apLedger,
@@ -1031,6 +1032,20 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return itemTransfersDetailReport(db, ctx.companyId, from, to, item, warehouse);
+  }
+
+  @Get("reports/best-selling-items")
+  async bestSellingItems(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("item") item?: string,
+    @Query("category") category?: string,
+    @Query("limit") limit?: string,
+    @Query("sort") sort?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return bestSellingItemsReport(db, ctx.companyId, from, to, item, category, limit, sort);
   }
 
   @Get("reports/stock-count-sheet")

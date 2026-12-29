@@ -123,7 +123,7 @@ Status di `accurate-replica` dinilai dari endpoint runtime (`docs/audit/runtime-
 | Penjualan | Target Penjualan (Barang, Kategori, Penjual, Bulan) | BELUM | ADA (F77) — `reports/sales-targets` |
 | Penjualan | Monitoring HPP | `reports/gross-profit-by-item` dan `reports/cogs` | ADA (F77) — `reports/cogs`, `reports/gross-profit-by-item`, `reports/gross-profit-by-category`, `reports/sales-vs-profit` |
 | Penjualan | Perubahan Harga Jual per Barang; Penyesuaian Harga Jual (per Kategori) | BELUM | ADA (F124) — `price_adjustments` (5 route) + laporan `reports/price-adjustments?from=&to=&itemId=&salesCategoryId=` (harga dasar/baru, diskon, harga efektif, selisih, ringkasan per barang & kategori, CSV); riwayat perubahan per barang tersedia lewat filter `itemId` |
-| Penjualan | Barang Paling Laku | Peringkat barang berdasarkan frekuensi transaksi | SEBAGIAN (F77) — `reports/gross-profit-by-item` & `reports/returns-by-item`; peringkat khusus belum |
+| Penjualan | Barang Paling Laku | Peringkat barang berdasarkan frekuensi transaksi | ADA (F77 + F175) — `reports/gross-profit-by-item` & `reports/returns-by-item`; peringkat khusus `reports/best-selling-items?from=&to=&item=&category=&limit=&sort=qty\|revenue` (+ CSV `export?report=best-selling-items`), urut qty atau nilai penjualan, jumlah faktur, porsi |
 
 ### 2.7 Pembelian
 

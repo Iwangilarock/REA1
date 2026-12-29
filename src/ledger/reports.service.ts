@@ -6740,3 +6740,97 @@ export async function stockCountSheetReport(
     totals: { items: rows.length, warehouses: whs.size, qtySystem: fmt(totalQty) },
   };
 }
+
+export async function bestSellingItemsReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  itemRaw?: string,
+  categoryRaw?: string,
+  limitRaw?: string,
+  sortRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  if (from && to && from > to) throw new LedgerError("from must be before or equal to to", 400);
+  const item = itemRaw && itemRaw.trim() !== "" ? itemRaw.trim() : undefined;
+  const category = categoryRaw && categoryRaw.trim() !== "" ? categoryRaw.trim() : undefined;
+  const sort = sortRaw === "revenue" ? "revenue" : "qty";
+  const limitNum = limitRaw && limitRaw.trim() !== "" ? Number(limitRaw) : 20;
+  const limit = Number.isFinite(limitNum) && limitNum > 0 ? Math.min(Math.floor(limitNum), 500) : 20;
+  const params: unknown[] = [companyId];
+  const cond = ["sil.company_id = $1", "si.status IN ('POSTED','PAID')"];
+  if (from) { params.push(from); cond.push(`si.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`si.date <= $${params.length}`); }
+  if (category) { params.push(`%${category}%`); cond.push(`mc.name ILIKE $${params.length}`); }
+  if (item) {
+    if (UUID_RE.test(item)) {
+      params.push(item);
+      cond.push(`sil.item_id = $${params.length}::uuid`);
+    } else {
+      params.push(`%${item}%`);
+      const k = params.length;
+      cond.push(`(i.code ILIKE $${k} OR i.name ILIKE $${k})`);
+    }
+  }
+  const r = await db.query<{
+    item_id: string | null; code: string; name: string; category_name: string; unit: string;
+    qty: string; revenue: string; invoices: number;
+  }>(
+    `SELECT sil.item_id, COALESCE(i.code,'') AS code,
+            COALESCE(i.name, sil.description) AS name,
+            COALESCE(mc.name,'') AS category_name,
+            COALESCE(i.unit,'') AS unit,
+            COALESCE(SUM(sil.qty),0) AS qty,
+            COALESCE(SUM(sil.amount),0) AS revenue,
+            COUNT(DISTINCT si.id)::int AS invoices
+       FROM sales_invoice_lines sil
+       JOIN sales_invoices si ON si.id = sil.invoice_id AND si.company_id = sil.company_id
+       LEFT JOIN items i ON i.id = sil.item_id AND i.company_id = sil.company_id
+       LEFT JOIN master_categories mc ON mc.id = i.category_id AND mc.company_id = si.company_id
+      WHERE ${cond.join(" AND ")}
+      GROUP BY sil.item_id, COALESCE(i.code,''), COALESCE(i.name, sil.description),
+               COALESCE(mc.name,''), COALESCE(i.unit,'')`,
+    params,
+  );
+  let tQty = 0n, tRev = 0n;
+  const all = r.rows.map((x) => {
+    const qty = dec(x.qty), revenue = dec(x.revenue);
+    tQty += qty; tRev += revenue;
+    return {
+      itemId: x.item_id, code: x.code, name: x.name, category: x.category_name, unit: x.unit,
+      qty, revenue, invoices: Number(x.invoices),
+    };
+  });
+  all.sort((a, b) => {
+    if (sort === "revenue") {
+      if (b.revenue !== a.revenue) return b.revenue > a.revenue ? 1 : -1;
+    } else if (b.qty !== a.qty) {
+      return b.qty > a.qty ? 1 : -1;
+    }
+    return a.code.localeCompare(b.code) || a.name.localeCompare(b.name);
+  });
+  const rows = all.slice(0, limit).map((x, idx) => ({
+    rank: idx + 1,
+    itemId: x.itemId,
+    itemCode: x.code,
+    itemName: x.name,
+    category: x.category,
+    unit: x.unit,
+    qtySold: fmt(x.qty),
+    revenue: fmt(x.revenue),
+    invoices: x.invoices,
+    sharePct: sort === "revenue" ? pct2(x.revenue, tRev) : pct2(x.qty, tQty),
+  }));
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    sort,
+    limit,
+    item: item ?? null,
+    category: category ?? null,
+    rows,
+    totals: { items: all.length, qtySold: fmt(tQty), revenue: fmt(tRev) },
+  };
+}

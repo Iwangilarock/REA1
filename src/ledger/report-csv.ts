@@ -17,6 +17,7 @@ import {
   stockAdjustmentsReport,
   stockAdjustmentsDetailReport,
   stockCountSheetReport,
+  bestSellingItemsReport,
   salesBySalespersonReport,
   receivableBySalespersonReport,
   inventoryAccountCheck,
@@ -160,6 +161,8 @@ export async function buildReportCsv(
     item?: string;
     category?: string;
     includeZero?: string;
+    limit?: string;
+    sort?: string;
   },
 ): Promise<Table> {
   const asOf = optDate(q.asOf);
@@ -875,6 +878,14 @@ export async function buildReportCsv(
         filename: `rincian-pemindahan-barang${suffix([from, to, q.item, q.warehouse])}.csv`,
         header: ["Kode Barang", "Nama Barang", "Gudang Asal", "Gudang Tujuan", "Jumlah Dokumen", "Qty", "Qty Diterima", "HPP Satuan", "Nilai", "Penerimaan", "Terakhir"],
         rows: r.rows.map((x) => [x.itemCode, x.itemName, x.fromWarehouse, x.toWarehouse, x.documents, x.qty, x.qtyReceived, x.unitCost, x.amount, x.reception, x.lastDateDisplay]),
+      };
+    }
+    case "best-selling-items": {
+      const r = await bestSellingItemsReport(db, companyId, q.from, q.to, q.item, q.category, q.limit, q.sort);
+      return {
+        filename: `barang-paling-laku${suffix([from, to, q.category, q.item])}.csv`,
+        header: ["Peringkat", "Kode Barang", "Nama Barang", "Kategori", "Satuan", "Qty Terjual", "Nilai Penjualan", "Jumlah Faktur", "Porsi (%)"],
+        rows: r.rows.map((x: any) => [x.rank, x.itemCode, x.itemName, x.category, x.unit, x.qtySold, x.revenue, x.invoices, x.sharePct ?? ""]),
       };
     }
     case "stock-count-sheet": {
