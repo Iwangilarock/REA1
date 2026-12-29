@@ -153,7 +153,7 @@ Status di `accurate-replica` dinilai dari endpoint runtime (`docs/audit/runtime-
 | Persediaan | Permintaan Barang: per Barang (Belum Proses), Daftar, Rincian, Status Pesanan | Permintaan internal dan realisasinya ke PO | ADA (F25.1 fitur) + laporan ADA (F142) — `reports/purchase-requisitions`, `reports/purchase-requisitions-detail`, `reports/purchase-requisition-unprocessed` (+ CSV) |
 | Persediaan | Daftar Barang dan Jasa | Katalog barang: kode, harga, stok | ADA — master barang |
 | Persediaan | Barang Grup | Komponen penyusun barang paket/bundling | ADA (F144) — `GET/PUT /api/v1/items/:id/bundles`, `DELETE /api/v1/items/:id/bundles/:componentId`, laporan `GET /api/v1/reports/item-bundles?itemId=` (+ CSV `export?report=item-bundles`) |
-| Persediaan | Penyesuaian Stok Barang | Dokumen koreksi stok hasil opname | SEBAGIAN — penyesuaian persediaan ada (F5), laporan belum |
+| Persediaan | Penyesuaian Stok Barang | Dokumen koreksi stok hasil opname | ADA (F171) — `GET /api/v1/reports/stock-adjustments?from=&to=&warehouse=&item=` (daftar) & `-detail` (rincian per barang × gudang), CSV `export?report=stock-adjustments[-detail]` |
 | Persediaan | Umur Nomor Seri/Batch | Nomor seri belum didukung | ADA (F77) — `reports/serial-numbers`, `reports/stock-expiring` |
 | Persediaan | Stok Minimum (laporan stok minimum) | Peringatan barang di bawah batas | ADA — `reports/stock-minimum`, `reports/stock-low` (padanan tambahan di replica) |
 

@@ -1645,6 +1645,10 @@
             <button class="ghost" data-advcsv="item-transfers">CSV Daftar Pemindahan Barang</button>
             <button class="ghost" data-adv="item-transfers-detail">Rincian Pemindahan Barang</button>
             <button class="ghost" data-advcsv="item-transfers-detail">CSV Rincian Pemindahan Barang</button>
+            <button class="ghost" data-adv="stock-adjustments">Daftar Penyesuaian Stok Barang</button>
+            <button class="ghost" data-advcsv="stock-adjustments">CSV Daftar Penyesuaian Stok Barang</button>
+            <button class="ghost" data-adv="stock-adjustments-detail">Rincian Penyesuaian Stok Barang</button>
+            <button class="ghost" data-advcsv="stock-adjustments-detail">CSV Rincian Penyesuaian Stok Barang</button>
             <button class="ghost" data-adv="ar-ledger">Buku Besar Piutang</button>
             <button class="ghost" data-adv="ap-ledger">Buku Besar Utang</button>
             <button class="ghost" data-adv="payments-receipts">Penerimaan/Pembayaran</button>
@@ -6711,6 +6715,10 @@
               if ((name === "delivery-orders" || name === "delivery-orders-detail" || name === "delivery-status") && $("advParty").value.trim()) q.set("customer", $("advParty").value.trim());
               if ((name === "item-transfers" || name === "item-transfers-detail") && $("advParty").value.trim()) q.set("warehouse", $("advParty").value.trim());
               if ((name === "item-transfers" || name === "item-transfers-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
+          if ((name === "stock-adjustments" || name === "stock-adjustments-detail") && $("advParty").value.trim()) q.set("warehouse", $("advParty").value.trim());
+          if ((name === "stock-adjustments" || name === "stock-adjustments-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
+              if ((name === "stock-adjustments" || name === "stock-adjustments-detail") && $("advParty").value.trim()) q.set("warehouse", $("advParty").value.trim());
+              if ((name === "stock-adjustments" || name === "stock-adjustments-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
               if ((name === "project-materials" || name === "project-materials-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
               if (name === "purchase-process-history" && $("advParty").value.trim()) q.set("supplier", $("advParty").value.trim());
               if (name === "aging-receivable-chart" || name === "aging-payable-chart") {

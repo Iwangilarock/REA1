@@ -14,6 +14,8 @@ import {
   deliveryStatusReport,
   itemTransfersReport,
   itemTransfersDetailReport,
+  stockAdjustmentsReport,
+  stockAdjustmentsDetailReport,
   salesBySalespersonReport,
   receivableBySalespersonReport,
   inventoryAccountCheck,
@@ -838,6 +840,22 @@ export async function buildReportCsv(
         filename: `rincian-pemindahan-barang${suffix([from, to, q.item, q.warehouse])}.csv`,
         header: ["Kode Barang", "Nama Barang", "Gudang Asal", "Gudang Tujuan", "Jumlah Dokumen", "Qty", "Qty Diterima", "HPP Satuan", "Nilai", "Penerimaan", "Terakhir"],
         rows: r.rows.map((x) => [x.itemCode, x.itemName, x.fromWarehouse, x.toWarehouse, x.documents, x.qty, x.qtyReceived, x.unitCost, x.amount, x.reception, x.lastDateDisplay]),
+      };
+    }
+    case "stock-adjustments": {
+      const r = await stockAdjustmentsReport(db, companyId, q.from, q.to, q.warehouse, q.item);
+      return {
+        filename: `daftar-penyesuaian-stok${suffix([from, to, q.warehouse, q.item])}.csv`,
+        header: ["No", "Tanggal", "Kode Barang", "Nama Barang", "Gudang", "Arah", "Qty", "Perubahan Qty", "HPP Satuan", "Nilai", "No Jurnal", "Memo"],
+        rows: r.rows.map((x: any) => [x.lineNo, x.dateDisplay, x.itemCode, x.itemName, x.warehouse, x.direction, x.qty, x.qtyChange, x.unitCost, x.amount, x.journalNumber, x.memo]),
+      };
+    }
+    case "stock-adjustments-detail": {
+      const r = await stockAdjustmentsDetailReport(db, companyId, q.from, q.to, q.item, q.warehouse);
+      return {
+        filename: `rincian-penyesuaian-stok${suffix([from, to, q.item, q.warehouse])}.csv`,
+        header: ["Kode Barang", "Nama Barang", "Gudang", "Jumlah Penyesuaian", "Qty Masuk", "Qty Keluar", "Qty Neto", "Nilai Masuk", "Nilai Keluar", "Nilai Neto", "Terakhir"],
+        rows: r.rows.map((x: any) => [x.itemCode, x.itemName, x.warehouse, x.adjustments, x.qtyIn, x.qtyOut, x.qtyNet, x.amountIn, x.amountOut, x.amount, x.lastDateDisplay]),
       };
     }
     case "sales-orders": {

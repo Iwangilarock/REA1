@@ -19,6 +19,8 @@ import {
   deliveryStatusReport,
   itemTransfersReport,
   itemTransfersDetailReport,
+  stockAdjustmentsReport,
+  stockAdjustmentsDetailReport,
   salesBySalespersonReport,
   receivableBySalespersonReport,
   inventoryAccountCheck,
@@ -1024,6 +1026,30 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return itemTransfersDetailReport(db, ctx.companyId, from, to, item, warehouse);
+  }
+
+  @Get("reports/stock-adjustments")
+  async stockAdjustments(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("warehouse") warehouse?: string,
+    @Query("item") item?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return stockAdjustmentsReport(db, ctx.companyId, from, to, warehouse, item);
+  }
+
+  @Get("reports/stock-adjustments-detail")
+  async stockAdjustmentsDetail(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("item") item?: string,
+    @Query("warehouse") warehouse?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return stockAdjustmentsDetailReport(db, ctx.companyId, from, to, item, warehouse);
   }
 
   @Get("reports/sales-orders")

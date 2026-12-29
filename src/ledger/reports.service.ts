@@ -6457,3 +6457,190 @@ export async function itemTransfersDetailReport(
     },
   };
 }
+
+// F171: Laporan Penyesuaian Stok Barang (Daftar & Rincian)
+export async function stockAdjustmentsReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  warehouseRaw?: string,
+  itemRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  if (from && to && from > to) throw new LedgerError("from must be before or equal to to", 400);
+  const warehouse = warehouseRaw && warehouseRaw.trim() !== "" ? warehouseRaw.trim() : undefined;
+  const item = itemRaw && itemRaw.trim() !== "" ? itemRaw.trim() : undefined;
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["m.company_id = $1", "m.type = 'ADJUSTMENT'"];
+  if (from) { params.push(from); cond.push(`m.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`m.date <= $${params.length}`); }
+  if (warehouse) {
+    params.push(`%${warehouse}%`);
+    cond.push(`w.name ILIKE $${params.length}`);
+  }
+  if (item) {
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(item)) {
+      params.push(item);
+      cond.push(`m.item_id = $${params.length}::uuid`);
+    } else {
+      params.push(`%${item}%`);
+      const k = params.length;
+      cond.push(`(i.code ILIKE $${k} OR i.name ILIKE $${k})`);
+    }
+  }
+  const r = await db.query<{
+    id: string; date: string | Date; item_code: string; item_name: string; warehouse_name: string;
+    qty: string; unit_cost: string; amount: string; memo: string; journal_number: string | null;
+  }>(
+    `SELECT m.id, m.date, i.code AS item_code, i.name AS item_name, w.name AS warehouse_name,
+            m.qty, m.unit_cost, m.amount, m.memo, j.number AS journal_number
+       FROM item_movements m
+       JOIN items i ON i.id = m.item_id AND i.company_id = m.company_id
+       JOIN warehouses w ON w.id = m.warehouse_id AND w.company_id = m.company_id
+       LEFT JOIN journals j ON j.id = m.journal_id AND j.company_id = m.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY m.date, i.code, m.created_at, m.id`,
+    params,
+  );
+  let tIn = 0n, tOut = 0n, tAmount = 0n, tInAmount = 0n, tOutAmount = 0n;
+  const rows = r.rows.map((x, idx) => {
+    const qty = dec(x.qty);
+    const amount = dec(x.amount);
+    const d = docDate(x.date);
+    const dir = qty > 0n ? "IN" : "OUT";
+    if (qty > 0n) { tIn += qty; tInAmount += amount; }
+    else { tOut += -qty; tOutAmount += -amount; }
+    tAmount += amount;
+    return {
+      lineNo: idx + 1,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      itemCode: x.item_code,
+      itemName: x.item_name,
+      warehouse: x.warehouse_name,
+      direction: dir,
+      qty: fmt(qty),
+      qtyChange: fmt(qty > 0n ? qty : -qty),
+      unitCost: fmt(amount === 0n ? dec(x.unit_cost) : divAmount(amount, qty)),
+      amount: fmt(amount),
+      journalNumber: x.journal_number ?? "",
+      memo: x.memo ?? "",
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    warehouse: warehouse ?? null,
+    item: item ?? null,
+    dateFormat,
+    rows,
+    totals: {
+      adjustments: rows.length,
+      qtyIn: fmt(tIn),
+      qtyOut: fmt(tOut),
+      qtyNet: fmt(tIn - tOut),
+      amountIn: fmt(tInAmount),
+      amountOut: fmt(tOutAmount),
+      amount: fmt(tAmount),
+    },
+  };
+}
+
+export async function stockAdjustmentsDetailReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  itemRaw?: string,
+  warehouseRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  if (from && to && from > to) throw new LedgerError("from must be before or equal to to", 400);
+  const item = itemRaw && itemRaw.trim() !== "" ? itemRaw.trim() : undefined;
+  const warehouse = warehouseRaw && warehouseRaw.trim() !== "" ? warehouseRaw.trim() : undefined;
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["m.company_id = $1", "m.type = 'ADJUSTMENT'"];
+  if (from) { params.push(from); cond.push(`m.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`m.date <= $${params.length}`); }
+  if (item) {
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(item)) {
+      params.push(item);
+      cond.push(`m.item_id = $${params.length}::uuid`);
+    } else {
+      params.push(`%${item}%`);
+      const i = params.length;
+      cond.push(`(i.code ILIKE $${i} OR i.name ILIKE $${i})`);
+    }
+  }
+  if (warehouse) {
+    params.push(`%${warehouse}%`);
+    cond.push(`w.name ILIKE $${params.length}`);
+  }
+  const r = await db.query<{
+    item_code: string; item_name: string; warehouse_name: string;
+    docs: string; qty_in: string; qty_out: string; amount_in: string; amount_out: string;
+    last_date: string | Date;
+  }>(
+    `SELECT i.code AS item_code, i.name AS item_name, w.name AS warehouse_name,
+            COUNT(*) AS docs,
+            SUM(CASE WHEN m.qty > 0 THEN m.qty ELSE 0 END) AS qty_in,
+            SUM(CASE WHEN m.qty < 0 THEN -m.qty ELSE 0 END) AS qty_out,
+            SUM(CASE WHEN m.qty > 0 THEN m.amount ELSE 0 END) AS amount_in,
+            SUM(CASE WHEN m.qty < 0 THEN -m.amount ELSE 0 END) AS amount_out,
+            MAX(m.date) AS last_date
+       FROM item_movements m
+       JOIN items i ON i.id = m.item_id AND i.company_id = m.company_id
+       JOIN warehouses w ON w.id = m.warehouse_id AND w.company_id = m.company_id
+      WHERE ${cond.join(" AND ")}
+      GROUP BY i.code, i.name, w.name
+      ORDER BY i.code, w.name`,
+    params,
+  );
+  let tIn = 0n, tOut = 0n, tAmount = 0n, tDocs = 0;
+  const rows = r.rows.map((x) => {
+    const qtyIn = dec(x.qty_in);
+    const qtyOut = dec(x.qty_out);
+    const amountIn = dec(x.amount_in);
+    const amountOut = dec(x.amount_out);
+    const docs = Number(x.docs);
+    const netQty = qtyIn - qtyOut;
+    const netAmount = amountIn - amountOut;
+    tDocs += docs; tIn += qtyIn; tOut += qtyOut; tAmount += netAmount;
+    const d = docDate(x.last_date);
+    return {
+      itemCode: x.item_code,
+      itemName: x.item_name,
+      warehouse: x.warehouse_name,
+      adjustments: docs,
+      qtyIn: fmt(qtyIn),
+      qtyOut: fmt(qtyOut),
+      qtyNet: fmt(netQty),
+      amountIn: fmt(amountIn),
+      amountOut: fmt(amountOut),
+      amount: fmt(netAmount),
+      lastDate: d,
+      lastDateDisplay: formatReportDate(d, dateFormat),
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    item: item ?? null,
+    warehouse: warehouse ?? null,
+    dateFormat,
+    rows,
+    totals: {
+      groups: rows.length,
+      adjustments: tDocs,
+      qtyIn: fmt(tIn),
+      qtyOut: fmt(tOut),
+      qtyNet: fmt(tIn - tOut),
+      amount: fmt(tAmount),
+    },
+  };
+}
