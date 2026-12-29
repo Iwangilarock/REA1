@@ -772,3 +772,6 @@ GET /api/v1/reports/sales-by-salesperson
 GET /api/v1/reports/inventory-account-check
 GET /api/v1/reports/unbilled-purchase-check
 GET /api/v1/reports/in-transit-transfer-check
+GET /api/v1/reports/order-works
+GET /api/v1/reports/order-work-materials
+GET /api/v1/reports/order-work-completions

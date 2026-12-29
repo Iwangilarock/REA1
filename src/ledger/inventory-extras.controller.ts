@@ -15,6 +15,9 @@ import {
   salesOrderFulfillment,
   stockAlertReport,
   voidOrderWork,
+  orderWorkReport,
+  orderWorkMaterialsReport,
+  orderWorkCompletionReport,
 } from "./inventory-extras.service.js";
 
 async function ctxOf(req: Request) {
@@ -97,5 +100,38 @@ export class InventoryExtrasController {
   async stockAlerts(@Req() req: Request) {
     const { db, ctx } = await ctxOf(req);
     return stockAlertReport(db, ctx.companyId);
+  }
+
+  @Get("reports/order-works")
+  async orderWorksReport(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("status") status?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return orderWorkReport(db, ctx.companyId, from, to, status);
+  }
+
+  @Get("reports/order-work-materials")
+  async orderWorkMaterials(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("woId") woId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return orderWorkMaterialsReport(db, ctx.companyId, from, to, woId);
+  }
+
+  @Get("reports/order-work-completions")
+  async orderWorkCompletions(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("woId") woId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return orderWorkCompletionReport(db, ctx.companyId, from, to, woId);
   }
 }

@@ -92,6 +92,7 @@ import {
 } from "./finance-reports.service.js";
 import { bankLoanReport } from "./bank-loan.service.js";
 import { projectProgressReport, projectSurveysReport, projectSurveyDetailReport } from "./contractor.service.js";
+import { orderWorkReport, orderWorkMaterialsReport, orderWorkCompletionReport } from "./inventory-extras.service.js";
 
 type Cell = string | number | null | undefined;
 type Table = { filename: string; header: string[]; rows: Cell[][] };
@@ -1117,6 +1118,30 @@ export async function buildReportCsv(
         filename: `in-transit-transfer-check-${r.asOf}.csv`,
         header: ["Nomor", "Tanggal", "Status", "Kode Item", "Nama Item", "Gudang Asal", "Gudang Tujuan", "Qty Dokumen", "Qty Keluar", "Qty Masuk", "Selisih Qty", "Selisih Nilai"],
         rows: [...r.rows.map((x) => [x.number, x.date, x.status, x.itemCode, x.itemName, x.fromWarehouse, x.toWarehouse, x.qtyDoc, x.qtyOut, x.qtyIn, x.diffQty, x.diffValue]), ["Total", "", "", "", "", "", "", r.totals.qtyDoc, r.totals.qtyOut, r.totals.qtyIn, r.totals.diffQty, r.totals.diffValue]],
+      };
+    }
+    case "order-works": {
+      const r = await orderWorkReport(db, companyId, q.from, q.to, q.status);
+      return {
+        filename: `pekerjaan-pesanan${suffix([from, to])}.csv`,
+        header: ["Nomor", "Tanggal", "Status", "Kode Barang Jadi", "Nama Barang Jadi", "Satuan", "Qty", "Kode Pesanan Penjualan", "Gudang", "Jumlah Bahan", "Qty Bahan", "Biaya Bahan", "Qty Selesai", "Biaya Selesai", "Keterangan", "Memo"],
+        rows: [...r.rows.map((x) => [x.number, x.date, x.status, x.itemCode, x.itemName, x.unit, x.qty, x.soNumber ?? "", x.warehouse, x.materialLines, x.materialQty, x.materialCost, x.finishedQty, x.finishedCost, x.description, x.memo]), ["Total", "", "", "", "", "", r.totals.qty, "", "", r.totals.materialLines, "", r.totals.materialCost, r.totals.completedQty, r.totals.completedCost, "", ""]],
+      };
+    }
+    case "order-work-materials": {
+      const r = await orderWorkMaterialsReport(db, companyId, q.from, q.to, q.woId);
+      return {
+        filename: `penambahan-bahan-baku${suffix([from, to])}.csv`,
+        header: ["No Pekerjaan Pesanan", "Tanggal", "Status", "Kode Barang Jadi", "Nama Barang Jadi", "Kode Bahan", "Nama Bahan", "Satuan", "Keterangan", "Qty", "Harga Satuan", "Nilai"],
+        rows: [...r.rows.map((x) => [x.workNumber, x.date, x.status, x.finishedItemCode, x.finishedItemName, x.materialCode, x.materialName, x.unit, x.description, x.qty, x.unitCost, x.amount]), ["Total", "", "", "", "", "", "", "", "", r.totals.qty, "", r.totals.amount]],
+      };
+    }
+    case "order-work-completions": {
+      const r = await orderWorkCompletionReport(db, companyId, q.from, q.to, q.woId);
+      return {
+        filename: `penyelesaian-pesanan${suffix([from, to])}.csv`,
+        header: ["No Pekerjaan Pesanan", "Tanggal", "Kode Barang Jadi", "Nama Barang Jadi", "Satuan", "Qty Selesai", "Harga Satuan", "Total Biaya", "Kode Pesanan Penjualan", "Nomor Jurnal", "Tanggal Jurnal", "Status Jurnal"],
+        rows: [...r.rows.map((x) => [x.number, x.date, x.itemCode, x.itemName, x.unit, x.qty, x.unitCost, x.totalCost, x.soNumber ?? "", x.journalNumber ?? "", x.journalDate ?? "", x.journalStatus ?? ""]), ["Total", "", "", "", "", r.totals.qty, "", r.totals.cost, "", "", "", ""]],
       };
     }
     default:

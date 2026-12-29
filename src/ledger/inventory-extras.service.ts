@@ -473,3 +473,324 @@ export async function stockAlertReport(db: Queryable, companyId: string) {
     items,
   };
 }
+
+// F163: Laporan Pekerjaan Pesanan (job costing) — Daftar Pekerjaan Pesanan,
+// Daftar/Rincian Penambahan Bahan Baku, Daftar Penyelesaian Pesanan + jurnal.
+function reportDate(v: string | undefined, label: string): string | undefined {
+  if (v === undefined || v === "") return undefined;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new LedgerError(`Invalid ${label}`, 400);
+  const d = new Date(`${v}T00:00:00Z`);
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v) {
+    throw new LedgerError(`Invalid ${label}`, 400);
+  }
+  return v;
+}
+
+function rangeParams(from?: string, to?: string) {
+  if (from && to && from > to) throw new LedgerError("from must be <= to", 400);
+  const params: unknown[] = [];
+  const where: string[] = [];
+  if (from) { params.push(from); where.push(`ow.date >= $${params.length + 1}`); }
+  if (to) { params.push(to); where.push(`ow.date <= $${params.length + 1}`); }
+  return { params, where };
+}
+
+export async function orderWorkReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  status?: string,
+) {
+  const from = reportDate(fromRaw, "date");
+  const to = reportDate(toRaw, "date");
+  const rng = rangeParams(from, to);
+  const params: unknown[] = [companyId, ...rng.params];
+  const where = ["ow.company_id = $1", ...rng.where];
+  if (status) {
+    const st = String(status).toUpperCase();
+    if (!["OPEN", "COMPLETED", "VOID"].includes(st)) throw new LedgerError("Invalid status", 400);
+    params.push(st);
+    where.push(`ow.status = $${params.length}`);
+  }
+  const r = await db.query<{
+    id: string; number: string; date: string; status: string; item_id: string;
+    item_code: string; item_name: string; unit: string; qty: string; description: string;
+    memo: string; sales_order_id: string | null; so_number: string | null;
+    warehouse: string | null; lines: number; mat_qty: string | null; mat_cost: string | null;
+    journal_id: string | null;
+  }>(
+    `SELECT ow.id, ow.number, ow.date, ow.status, ow.item_id,
+            i.code AS item_code, i.name AS item_name, i.unit,
+            ow.qty, ow.description, ow.memo, ow.sales_order_id, so.number AS so_number,
+            w.name AS warehouse,
+            COALESCE(l.lines, 0)::int AS lines,
+            l.qty AS mat_qty, l.amount AS mat_cost, ow.journal_id
+       FROM order_works ow
+       JOIN items i ON i.id = ow.item_id AND i.company_id = ow.company_id
+       LEFT JOIN sales_orders so ON so.id = ow.sales_order_id AND so.company_id = ow.company_id
+       LEFT JOIN warehouses w ON w.id = ow.warehouse_id AND w.company_id = ow.company_id
+       LEFT JOIN (SELECT order_work_id, COUNT(*)::int AS lines, SUM(qty) AS qty, SUM(amount) AS amount
+                    FROM order_work_lines WHERE company_id = $1 GROUP BY order_work_id) l
+         ON l.order_work_id = ow.id
+      WHERE ${where.join(" AND ")}
+      ORDER BY ow.date, ow.created_at, ow.number`,
+    params,
+  );
+
+  let totalQty = 0n, totalMatCost = 0n, compQty = 0n, compCost = 0n;
+  let completedCount = 0, totalLines = 0;
+  const months = new Map<string, {
+    month: string; workOrders: number; qty: bigint; materialCost: bigint;
+    completedCount: number; completedQty: bigint; completedCost: bigint;
+  }>();
+
+  const rows = r.rows.map((x) => {
+    const qty = dec(x.qty);
+    const matCost = dec(x.mat_cost ?? "0");
+    const completed = x.status === "COMPLETED";
+    const finishedCost = completed ? matCost : 0n;
+    totalQty += qty;
+    totalMatCost += matCost;
+    totalLines += x.lines;
+    const monthKey = isoDate(x.date).slice(0, 7);
+    const m = months.get(monthKey) ?? {
+      month: monthKey, workOrders: 0, qty: 0n, materialCost: 0n,
+      completedCount: 0, completedQty: 0n, completedCost: 0n,
+    };
+    m.workOrders += 1; m.qty += qty; m.materialCost += matCost;
+    if (completed) {
+      completedCount += 1; compQty += qty; compCost += finishedCost;
+      m.completedCount += 1; m.completedQty += qty; m.completedCost += finishedCost;
+    }
+    months.set(monthKey, m);
+    return {
+      id: x.id,
+      number: x.number,
+      date: isoDate(x.date),
+      status: x.status,
+      itemId: x.item_id,
+      itemCode: x.item_code,
+      itemName: x.item_name,
+      unit: x.unit,
+      qty: fmt(qty),
+      description: x.description,
+      soNumber: x.so_number,
+      warehouse: x.warehouse ?? "",
+      materialLines: x.lines,
+      materialQty: fmt(dec(x.mat_qty ?? "0")),
+      materialCost: fmt(matCost),
+      finishedQty: completed ? fmt(qty) : "0.0000",
+      finishedUnitCost: completed && qty > 0n ? fmt(divAmount(matCost, qty)) : "0.0000",
+      finishedCost: fmt(finishedCost),
+      journalId: x.journal_id,
+      memo: x.memo,
+    };
+  });
+
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    rows,
+    byMonth: [...months.values()]
+      .sort((a, b) => a.month.localeCompare(b.month))
+      .map((m) => ({
+        month: m.month,
+        workOrders: m.workOrders,
+        qty: fmt(m.qty),
+        materialCost: fmt(m.materialCost),
+        completedCount: m.completedCount,
+        completedQty: fmt(m.completedQty),
+        completedCost: fmt(m.completedCost),
+      })),
+    totals: {
+      workOrders: rows.length,
+      materialLines: totalLines,
+      qty: fmt(totalQty),
+      materialCost: fmt(totalMatCost),
+      completedCount,
+      completedQty: fmt(compQty),
+      completedCost: fmt(compCost),
+    },
+  };
+}
+
+export async function orderWorkMaterialsReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  woId?: string,
+) {
+  const from = reportDate(fromRaw, "date");
+  const to = reportDate(toRaw, "date");
+  const rng = rangeParams(from, to);
+  const params: unknown[] = [companyId, ...rng.params];
+  const where = ["ow.company_id = $1", "ow.status <> 'VOID'", ...rng.where];
+  if (woId) { params.push(woId); where.push(`ow.id = $${params.length}`); }
+  const r = await db.query<{
+    work_id: string; number: string; date: string; status: string;
+    finished_code: string; finished_name: string;
+    material_code: string; material_name: string; unit: string;
+    description: string; qty: string; unit_cost: string; amount: string;
+  }>(
+    `SELECT ow.id AS work_id, ow.number, ow.date, ow.status,
+            fi.code AS finished_code, fi.name AS finished_name,
+            mi.code AS material_code, mi.name AS material_name, mi.unit,
+            l.description, l.qty, l.unit_cost, l.amount
+       FROM order_work_lines l
+       JOIN order_works ow ON ow.id = l.order_work_id AND ow.company_id = l.company_id
+       JOIN items fi ON fi.id = ow.item_id AND fi.company_id = ow.company_id
+       JOIN items mi ON mi.id = l.item_id AND mi.company_id = ow.company_id
+      WHERE ${where.join(" AND ")}
+      ORDER BY ow.date, ow.number, l.description, l.id`,
+    params,
+  );
+
+  let totalQty = 0n, totalCost = 0n;
+  const byWork = new Map<string, {
+    workId: string; workNumber: string; date: string; status: string;
+    finishedCode: string; finishedName: string; lines: number; qty: bigint; amount: bigint;
+  }>();
+  const rows = r.rows.map((x) => {
+    const qty = dec(x.qty);
+    const amount = dec(x.amount);
+    totalQty += qty; totalCost += amount;
+    const w = byWork.get(x.work_id) ?? {
+      workId: x.work_id, workNumber: x.number, date: isoDate(x.date), status: x.status,
+      finishedCode: x.finished_code, finishedName: x.finished_name, lines: 0, qty: 0n, amount: 0n,
+    };
+    w.lines += 1; w.qty += qty; w.amount += amount;
+    byWork.set(x.work_id, w);
+    return {
+      workId: x.work_id,
+      workNumber: x.number,
+      date: isoDate(x.date),
+      status: x.status,
+      finishedItemCode: x.finished_code,
+      finishedItemName: x.finished_name,
+      materialCode: x.material_code,
+      materialName: x.material_name,
+      unit: x.unit,
+      description: x.description,
+      qty: fmt(qty),
+      unitCost: x.unit_cost,
+      amount: x.amount,
+    };
+  });
+
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    rows,
+    byWorkOrder: [...byWork.values()].map((w) => ({
+      workId: w.workId,
+      workNumber: w.workNumber,
+      date: w.date,
+      status: w.status,
+      finishedItemCode: w.finishedCode,
+      finishedItemName: w.finishedName,
+      lines: w.lines,
+      qty: fmt(w.qty),
+      amount: fmt(w.amount),
+    })),
+    totals: { rows: rows.length, qty: fmt(totalQty), amount: fmt(totalCost) },
+  };
+}
+
+export async function orderWorkCompletionReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  woId?: string,
+) {
+  const from = reportDate(fromRaw, "date");
+  const to = reportDate(toRaw, "date");
+  const rng = rangeParams(from, to);
+  const params: unknown[] = [companyId, ...rng.params];
+  const where = ["ow.company_id = $1", "ow.status = 'COMPLETED'", ...rng.where];
+  if (woId) { params.push(woId); where.push(`ow.id = $${params.length}`); }
+  const works = await db.query<{
+    id: string; number: string; date: string; qty: string; description: string;
+    item_code: string; item_name: string; unit: string; so_number: string | null;
+    journal_id: string | null; journal_number: string | null; journal_date: string | null;
+    journal_status: string | null; material_cost: string | null;
+  }>(
+    `SELECT ow.id, ow.number, ow.date, ow.qty, ow.description,
+            i.code AS item_code, i.name AS item_name, i.unit, so.number AS so_number,
+            ow.journal_id, j.number AS journal_number, j.date AS journal_date, j.status AS journal_status,
+            l.amount AS material_cost
+       FROM order_works ow
+       JOIN items i ON i.id = ow.item_id AND i.company_id = ow.company_id
+       LEFT JOIN sales_orders so ON so.id = ow.sales_order_id AND so.company_id = ow.company_id
+       LEFT JOIN journals j ON j.id = ow.journal_id AND j.company_id = ow.company_id
+       LEFT JOIN (SELECT order_work_id, SUM(amount) AS amount
+                    FROM order_work_lines WHERE company_id = $1 GROUP BY order_work_id) l
+         ON l.order_work_id = ow.id
+      WHERE ${where.join(" AND ")}
+      ORDER BY ow.date, ow.number`,
+    params,
+  );
+
+  const ids = works.rows.map((w) => w.id);
+  const linesByWork = new Map<string, { accountCode: string; accountName: string; debit: string; credit: string; lineMemo: string }[]>();
+  if (ids.length > 0) {
+    const jr = await db.query<{
+      ref_id: string; account_code: string; account_name: string; debit: string; credit: string;
+    }>(
+      `SELECT ow.id AS ref_id, a.code AS account_code, a.name AS account_name, jl.debit, jl.credit
+         FROM order_works ow
+         JOIN journal_lines jl ON jl.journal_id = ow.journal_id AND jl.company_id = ow.company_id
+         JOIN accounts a ON a.id = jl.account_id AND a.company_id = ow.company_id
+        WHERE ow.company_id = $1 AND ow.id = ANY($2::uuid[])
+        ORDER BY a.code`,
+      [companyId, ids],
+    );
+    for (const x of jr.rows) {
+      const arr = linesByWork.get(x.ref_id) ?? [];
+      arr.push({ accountCode: x.account_code, accountName: x.account_name, debit: x.debit, credit: x.credit, lineMemo: "" });
+      linesByWork.set(x.ref_id, arr);
+    }
+  }
+
+  let totalQty = 0n, totalCost = 0n;
+  const months = new Map<string, { month: string; items: number; qty: bigint; cost: bigint }>();
+  const rows = works.rows.map((x) => {
+    const qty = dec(x.qty);
+    const cost = dec(x.material_cost ?? "0");
+    totalQty += qty; totalCost += cost;
+    const mk = isoDate(x.date).slice(0, 7);
+    const m = months.get(mk) ?? { month: mk, items: 0, qty: 0n, cost: 0n };
+    m.items += 1; m.qty += qty; m.cost += cost;
+    months.set(mk, m);
+    return {
+      id: x.id,
+      number: x.number,
+      date: isoDate(x.date),
+      itemCode: x.item_code,
+      itemName: x.item_name,
+      unit: x.unit,
+      qty: fmt(qty),
+      unitCost: qty > 0n ? fmt(divAmount(cost, qty)) : "0.0000",
+      totalCost: fmt(cost),
+      description: x.description,
+      soNumber: x.so_number,
+      journalId: x.journal_id,
+      journalNumber: x.journal_number,
+      journalDate: x.journal_date ? isoDate(x.journal_date) : null,
+      journalStatus: x.journal_status,
+      journalLines: linesByWork.get(x.id) ?? [],
+    };
+  });
+
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    rows,
+    byMonth: [...months.values()]
+      .sort((a, b) => a.month.localeCompare(b.month))
+      .map((m) => ({ month: m.month, completions: m.items, qty: fmt(m.qty), cost: fmt(m.cost) })),
+    totals: { completions: rows.length, qty: fmt(totalQty), cost: fmt(totalCost) },
+  };
+}

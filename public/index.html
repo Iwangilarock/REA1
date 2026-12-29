@@ -912,6 +912,20 @@
           <p id="owFulMsg" class="msg"></p>
           <table><thead><tr><th>Barang</th><th class="num">Dipesan</th><th class="num">Dikirim</th><th class="num">Sisa</th><th>Status</th></tr></thead><tbody id="owFulBody"></tbody></table>
 
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Laporan Pekerjaan Pesanan</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Dari<input id="owRepFrom" type="date" /></label>
+            <label>Sampai<input id="owRepTo" type="date" /></label>
+            <button id="owRepDaftar" class="ghost">Daftar Pekerjaan Pesanan</button>
+            <button id="owRepDaftarCsv" class="ghost">CSV Daftar</button>
+            <button id="owRepMats" class="ghost">Penambahan Bahan Baku</button>
+            <button id="owRepMatsCsv" class="ghost">CSV Bahan Baku</button>
+            <button id="owRepComp" class="ghost">Penyelesaian Pesanan</button>
+            <button id="owRepCompCsv" class="ghost">CSV Penyelesaian</button>
+          </div>
+          <p id="owRepMsg" class="msg"></p>
+          <table><thead><tr><th>No</th><th>Tanggal</th><th>Status</th><th>Barang Jadi</th><th class="num">Qty</th><th class="num">Bahan</th><th class="num">Biaya Bahan</th><th class="num">Qty Selesai</th><th class="num">Biaya Selesai</th></tr></thead><tbody id="owRepBody"></tbody></table>
+
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Alert Stok Minimum</h3>
           <div class="row" style="margin-bottom:8px">
             <label>Tanggal PO<input id="owPoDate" type="date" /></label>
@@ -5563,6 +5577,47 @@
           setMsg("owAlertMsg", r.hasAlert ? `ALERT: ${r.count} barang di bawah stok minimum` : "Semua barang di atas stok minimum", r.hasAlert ? "err" : "ok");
         } catch (e) { setMsg("owAlertMsg", e.message, "err"); }
       }
+      $("owRepDaftar").onclick = async () => {
+        try {
+          const q = new URLSearchParams();
+          if ($("owRepFrom").value) q.set("from", $("owRepFrom").value);
+          if ($("owRepTo").value) q.set("to", $("owRepTo").value);
+          const r = await api("/reports/order-works?" + q.toString());
+          $("owRepBody").innerHTML = (r.rows || []).map((x) => `<tr><td>${owEsc(x.number)}</td><td>${x.date}</td><td>${x.status}</td>
+            <td>${owEsc(x.itemCode)} ${owEsc(x.itemName)}</td><td class="num">${money(x.qty)}</td><td class="num">${x.materialLines}</td>
+            <td class="num">${money(x.materialCost)}</td><td class="num">${money(x.finishedQty)}</td><td class="num">${money(x.finishedCost)}</td></tr>`).join("");
+          const t = r.totals || {};
+          setMsg("owRepMsg", `${t.workOrders || 0} pekerjaan · biaya bahan ${money(t.materialCost || "0")} · selesai ${t.completedCount || 0} (${money(t.completedCost || "0")})`, "ok");
+        } catch (e) { setMsg("owRepMsg", e.message, "err"); }
+      };
+      $("owRepMats").onclick = async () => {
+        try {
+          const q = new URLSearchParams();
+          if ($("owRepFrom").value) q.set("from", $("owRepFrom").value);
+          if ($("owRepTo").value) q.set("to", $("owRepTo").value);
+          const r = await api("/reports/order-work-materials?" + q.toString());
+          $("owRepBody").innerHTML = (r.rows || []).map((x) => `<tr><td>${owEsc(x.workNumber)}</td><td>${x.date}</td><td>${x.status}</td>
+            <td>${owEsc(x.materialCode)} ${owEsc(x.materialName)}</td><td class="num">${money(x.qty)}</td><td class="num">${money(x.unitCost)}</td>
+            <td class="num">${money(x.amount)}</td><td class="num">—</td><td class="num">—</td></tr>`).join("");
+          setMsg("owRepMsg", `${r.totals?.rows || 0} baris bahan · total ${money(r.totals?.amount || "0")}`, "ok");
+        } catch (e) { setMsg("owRepMsg", e.message, "err"); }
+      };
+      $("owRepComp").onclick = async () => {
+        try {
+          const q = new URLSearchParams();
+          if ($("owRepFrom").value) q.set("from", $("owRepFrom").value);
+          if ($("owRepTo").value) q.set("to", $("owRepTo").value);
+          const r = await api("/reports/order-work-completions?" + q.toString());
+          $("owRepBody").innerHTML = (r.rows || []).map((x) => `<tr><td>${owEsc(x.number)}</td><td>${x.date}</td><td>${owEsc(x.journalStatus || "")}</td>
+            <td>${owEsc(x.itemCode)} ${owEsc(x.itemName)}</td><td class="num">${money(x.qty)}</td><td class="num">${money(x.unitCost)}</td>
+            <td class="num">${money(x.totalCost)}</td><td class="num">${x.journalNumber || ""}</td><td class="num">${x.journalDate || ""}</td></tr>`).join("");
+          setMsg("owRepMsg", `${r.totals?.completions || 0} penyelesaian · total ${money(r.totals?.cost || "0")}`, "ok");
+        } catch (e) { setMsg("owRepMsg", e.message, "err"); }
+      };
+      const owRepParams = () => ({ from: $("owRepFrom").value, to: $("owRepTo").value });
+      $("owRepDaftarCsv").onclick = () => downloadCsv("order-works", owRepParams(), "owRepMsg");
+      $("owRepMatsCsv").onclick = () => downloadCsv("order-work-materials", owRepParams(), "owRepMsg");
+      $("owRepCompCsv").onclick = () => downloadCsv("order-work-completions", owRepParams(), "owRepMsg");
       $("owAlertLoad").onclick = () => loadStockAlerts();
       $("owAutoPo").onclick = async () => {
         try {
