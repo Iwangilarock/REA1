@@ -5732,3 +5732,211 @@ export async function salesBySalespersonReport(
     },
   };
 }
+
+// F162: Laporan Pemeriksaan (rekonsiliasi) — akun persediaan vs nilai barang,
+// akun pembelian belum tertagih (GRNI), dan pemindahan barang antar gudang.
+
+const dayStr = (d: string | Date) => (d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10));
+
+async function accountNormalBalance(
+  db: Queryable,
+  companyId: string,
+  code: string,
+  asOf: string,
+  side: "DEBIT" | "CREDIT",
+): Promise<{ code: string; name: string; exists: boolean; balance: bigint }> {
+  const a = await db.query<{ id: string; code: string; name: string }>(
+    `SELECT id, code, name FROM accounts WHERE company_id = $1 AND code = $2`,
+    [companyId, code],
+  );
+  const row = a.rows[0];
+  if (!row) return { code, name: "", exists: false, balance: 0n };
+  const expr = side === "DEBIT" ? "jl.debit - jl.credit" : "jl.credit - jl.debit";
+  const r = await db.query<{ balance: string }>(
+    `SELECT COALESCE(SUM(${expr}), 0) AS balance
+       FROM journal_lines jl
+       JOIN journals j ON j.id = jl.journal_id
+      WHERE jl.company_id = $1 AND jl.account_id = $2 AND j.status = 'POSTED' AND j.date <= $3`,
+    [companyId, row.id, asOf],
+  );
+  return { code: row.code, name: row.name, exists: true, balance: dec(r.rows[0]?.balance ?? "0") };
+}
+
+export async function inventoryAccountCheck(db: Queryable, companyId: string, asOfRaw?: string) {
+  const asOf = optDate(asOfRaw) ?? new Date().toISOString().slice(0, 10);
+  const pref = await getModulePreferenceValues(db, companyId, "inventory");
+  const code = String(pref.inventoryAccount || "1300");
+  const acc = await accountNormalBalance(db, companyId, code, asOf, "DEBIT");
+
+  const items = await db.query<{
+    code: string; name: string; unit: string; qty: string; value: string;
+  }>(
+    `SELECT i.code, i.name, i.unit,
+            COALESCE(SUM(CASE WHEN im.type = 'OUT' THEN -im.qty ELSE im.qty END), 0) AS qty,
+            COALESCE(SUM(CASE WHEN im.type = 'OUT' THEN -im.amount ELSE im.amount END), 0) AS value
+       FROM items i
+       LEFT JOIN item_movements im
+         ON im.item_id = i.id AND im.company_id = i.company_id AND im.date <= $2
+      WHERE i.company_id = $1
+      GROUP BY i.id, i.code, i.name, i.unit
+      ORDER BY i.code`,
+    [companyId, asOf],
+  );
+
+  let totalQty = 0n, totalValue = 0n;
+  const rows = items.rows
+    .map((x) => ({ itemCode: x.code, itemName: x.name, unit: x.unit, qty: dec(x.qty), value: dec(x.value) }))
+    .filter((x) => x.qty !== 0n || x.value !== 0n)
+    .map((x) => {
+      totalQty += x.qty; totalValue += x.value;
+      return { itemCode: x.itemCode, itemName: x.itemName, unit: x.unit, qty: fmt(x.qty), value: fmt(x.value) };
+    });
+
+  const difference = acc.balance - totalValue;
+  return {
+    asOf,
+    account: { code: acc.code, name: acc.name, exists: acc.exists, balance: fmt(acc.balance) },
+    rows,
+    totals: {
+      items: rows.length,
+      qty: fmt(totalQty),
+      itemValue: fmt(totalValue),
+      accountBalance: fmt(acc.balance),
+      difference: fmt(difference),
+      balanced: difference === 0n,
+    },
+  };
+}
+
+export async function unbilledPurchaseCheck(db: Queryable, companyId: string, asOfRaw?: string) {
+  const asOf = optDate(asOfRaw) ?? new Date().toISOString().slice(0, 10);
+  const pref = await getModulePreferenceValues(db, companyId, "purchase");
+  const code = String(pref.accruedPurchaseAccount || "2150");
+  const acc = await accountNormalBalance(db, companyId, code, asOf, "CREDIT");
+
+  const pos = await db.query<{
+    id: string; number: string; supplier_name: string; received: string; invoiced: string;
+  }>(
+    `WITH gr AS (
+       SELECT po_id, SUM(total) AS total
+         FROM goods_receipts
+        WHERE company_id = $1 AND status = 'POSTED' AND date <= $2
+        GROUP BY po_id
+     ),
+     pi AS (
+       SELECT pi.po_id,
+              SUM((SELECT COALESCE(SUM(g2.total), 0)
+                     FROM goods_receipts g2
+                    WHERE g2.company_id = pi.company_id AND g2.po_id = pi.po_id
+                      AND g2.status = 'POSTED' AND g2.created_at <= pi.created_at)) AS expected_debit
+         FROM purchase_invoices pi
+        WHERE pi.company_id = $1 AND pi.po_id IS NOT NULL
+          AND pi.status <> 'VOID' AND pi.date <= $2
+        GROUP BY pi.po_id
+     )
+     SELECT po.id, po.number, po.supplier_name,
+            COALESCE(gr.total, 0) AS received, COALESCE(pi.expected_debit, 0) AS invoiced
+       FROM purchase_orders po
+       LEFT JOIN gr ON gr.po_id = po.id
+       LEFT JOIN pi ON pi.po_id = po.id
+      WHERE po.company_id = $1
+      ORDER BY po.number`,
+    [companyId, asOf],
+  );
+
+  let tReceived = 0n, tInvoiced = 0n;
+  const rows = pos.rows
+    .map((x) => ({ id: x.id, number: x.number, supplier: x.supplier_name, received: dec(x.received), invoiced: dec(x.invoiced) }))
+    .filter((x) => x.received !== 0n || x.invoiced !== 0n)
+    .map((x) => {
+      const unbilled = x.received - x.invoiced;
+      tReceived += x.received; tInvoiced += x.invoiced;
+      return {
+        poNumber: x.number, supplier: x.supplier,
+        received: fmt(x.received), invoiced: fmt(x.invoiced), unbilled: fmt(unbilled),
+      };
+    });
+
+  const unbilledTotal = tReceived - tInvoiced;
+  const difference = acc.balance - unbilledTotal;
+  return {
+    asOf,
+    account: { code: acc.code, name: acc.name, exists: acc.exists, balance: fmt(acc.balance) },
+    rows,
+    totals: {
+      purchaseOrders: rows.length,
+      received: fmt(tReceived),
+      invoiced: fmt(tInvoiced),
+      unbilled: fmt(unbilledTotal),
+      accountBalance: fmt(acc.balance),
+      difference: fmt(difference),
+      balanced: difference === 0n,
+    },
+  };
+}
+
+export async function itemTransferCheck(db: Queryable, companyId: string, asOfRaw?: string) {
+  const asOf = optDate(asOfRaw) ?? new Date().toISOString().slice(0, 10);
+  const r = await db.query<{
+    number: string; date: string | Date; status: string; item_code: string; item_name: string;
+    from_name: string; to_name: string; qty: string; amount: string;
+    qty_out: string; qty_in: string; amt_out: string; amt_in: string;
+  }>(
+    `SELECT t.number, t.date, t.status, i.code AS item_code, i.name AS item_name,
+            fw.name AS from_name, tw.name AS to_name, t.qty, t.amount,
+            COALESCE((SELECT SUM(CASE WHEN m.type = 'OUT' THEN m.qty WHEN m.type = 'IN' THEN -m.qty ELSE 0 END)
+                        FROM item_movements m
+                       WHERE m.company_id = t.company_id AND m.ref_id = t.id
+                         AND m.ref_type IN ('TRF', 'TRFVOID') AND m.warehouse_id = t.from_warehouse_id), 0) AS qty_out,
+            COALESCE((SELECT SUM(CASE WHEN m.type = 'IN' THEN m.qty WHEN m.type = 'OUT' THEN -m.qty ELSE 0 END)
+                        FROM item_movements m
+                       WHERE m.company_id = t.company_id AND m.ref_id = t.id
+                         AND m.ref_type IN ('TRF', 'TRFVOID') AND m.warehouse_id = t.to_warehouse_id), 0) AS qty_in,
+            COALESCE((SELECT SUM(CASE WHEN m.type = 'OUT' THEN m.amount WHEN m.type = 'IN' THEN -m.amount ELSE 0 END)
+                        FROM item_movements m
+                       WHERE m.company_id = t.company_id AND m.ref_id = t.id
+                         AND m.ref_type IN ('TRF', 'TRFVOID') AND m.warehouse_id = t.from_warehouse_id), 0) AS amt_out,
+            COALESCE((SELECT SUM(CASE WHEN m.type = 'IN' THEN m.amount WHEN m.type = 'OUT' THEN -m.amount ELSE 0 END)
+                        FROM item_movements m
+                       WHERE m.company_id = t.company_id AND m.ref_id = t.id
+                         AND m.ref_type IN ('TRF', 'TRFVOID') AND m.warehouse_id = t.to_warehouse_id), 0) AS amt_in
+       FROM item_transfers t
+       JOIN items i ON i.id = t.item_id
+       JOIN warehouses fw ON fw.id = t.from_warehouse_id
+       JOIN warehouses tw ON tw.id = t.to_warehouse_id
+      WHERE t.company_id = $1 AND t.date <= $2
+      ORDER BY t.date, t.number`,
+    [companyId, asOf],
+  );
+
+  let tDocQty = 0n, tOut = 0n, tIn = 0n, tAmtOut = 0n, tAmtIn = 0n;
+  const rows = r.rows.map((x) => {
+    const docQty = x.status === "POSTED" ? dec(x.qty) : 0n;
+    const qtyOut = dec(x.qty_out), qtyIn = dec(x.qty_in);
+    const amtOut = dec(x.amt_out), amtIn = dec(x.amt_in);
+    tDocQty += docQty; tOut += qtyOut; tIn += qtyIn; tAmtOut += amtOut; tAmtIn += amtIn;
+    return {
+      number: x.number, date: dayStr(x.date), status: x.status,
+      itemCode: x.item_code, itemName: x.item_name,
+      fromWarehouse: x.from_name, toWarehouse: x.to_name,
+      qtyDoc: fmt(docQty), qtyOut: fmt(qtyOut), qtyIn: fmt(qtyIn),
+      diffQty: fmt(qtyOut - qtyIn), diffValue: fmt(amtOut - amtIn),
+      matched: qtyOut === qtyIn && amtOut === amtIn,
+    };
+  });
+
+  const diffQty = tOut - tIn;
+  return {
+    asOf,
+    rows,
+    totals: {
+      transfers: rows.length,
+      qtyDoc: fmt(tDocQty),
+      qtyOut: fmt(tOut),
+      qtyIn: fmt(tIn),
+      diffQty: fmt(diffQty),
+      diffValue: fmt(tAmtOut - tAmtIn),
+      matched: diffQty === 0n && tAmtOut === tAmtIn,
+    },
+  };
+}

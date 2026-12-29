@@ -18,6 +18,9 @@ import {
   deliveryOrdersDetailReport,
   deliveryStatusReport,
   salesBySalespersonReport,
+  inventoryAccountCheck,
+  unbilledPurchaseCheck,
+  itemTransferCheck,
   installmentScheduleReport,
   pph23PaymentReport,
   cashFlow,
@@ -695,6 +698,33 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return salesBySalespersonReport(db, ctx.companyId, from, to, salesperson);
+  }
+
+  @Get("reports/inventory-account-check")
+  async inventoryAccountCheckRoute(
+    @Req() req: Request,
+    @Query("asOf") asOf?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return inventoryAccountCheck(db, ctx.companyId, asOf);
+  }
+
+  @Get("reports/unbilled-purchase-check")
+  async unbilledPurchaseCheckRoute(
+    @Req() req: Request,
+    @Query("asOf") asOf?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return unbilledPurchaseCheck(db, ctx.companyId, asOf);
+  }
+
+  @Get("reports/in-transit-transfer-check")
+  async itemTransferCheckRoute(
+    @Req() req: Request,
+    @Query("asOf") asOf?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return itemTransferCheck(db, ctx.companyId, asOf);
   }
 
   @Get("reports/purchase-invoices")

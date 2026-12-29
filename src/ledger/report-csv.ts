@@ -13,6 +13,9 @@ import {
   deliveryOrdersDetailReport,
   deliveryStatusReport,
   salesBySalespersonReport,
+  inventoryAccountCheck,
+  unbilledPurchaseCheck,
+  itemTransferCheck,
   installmentScheduleReport,
   balanceSheet,
   balanceSheetMulti,
@@ -1090,6 +1093,30 @@ export async function buildReportCsv(
         filename: `sales-by-salesperson-items${suffix([from, to])}.csv`,
         header: ["Penjual", "Kode Item", "Nama Item", "Qty", "Nilai"],
         rows: r.byItem.map((x) => [x.salesperson, x.itemCode, x.itemName, x.qty, x.amount]),
+      };
+    }
+    case "inventory-account-check": {
+      const r = await inventoryAccountCheck(db, companyId, q.asOf ?? q.to);
+      return {
+        filename: `inventory-account-check-${r.asOf}.csv`,
+        header: ["Kode Item", "Nama Item", "Satuan", "Qty", "Nilai Barang"],
+        rows: [...r.rows.map((x) => [x.itemCode, x.itemName, x.unit, x.qty, x.value]), ["Total", "", "", r.totals.qty, r.totals.itemValue], ["Saldo Akun Persediaan", "", "", "", r.totals.accountBalance], ["Selisih", "", "", "", r.totals.difference]],
+      };
+    }
+    case "unbilled-purchase-check": {
+      const r = await unbilledPurchaseCheck(db, companyId, q.asOf ?? q.to);
+      return {
+        filename: `unbilled-purchase-check-${r.asOf}.csv`,
+        header: ["Nomor PO", "Pemasok", "Diterima", "Tertagih", "Belum Tertagih"],
+        rows: [...r.rows.map((x) => [x.poNumber, x.supplier, x.received, x.invoiced, x.unbilled]), ["Total", "", r.totals.received, r.totals.invoiced, r.totals.unbilled], ["Saldo Akun Pembelian Belum Tertagih", "", "", "", r.totals.accountBalance], ["Selisih", "", "", "", r.totals.difference]],
+      };
+    }
+    case "in-transit-transfer-check": {
+      const r = await itemTransferCheck(db, companyId, q.asOf ?? q.to);
+      return {
+        filename: `in-transit-transfer-check-${r.asOf}.csv`,
+        header: ["Nomor", "Tanggal", "Status", "Kode Item", "Nama Item", "Gudang Asal", "Gudang Tujuan", "Qty Dokumen", "Qty Keluar", "Qty Masuk", "Selisih Qty", "Selisih Nilai"],
+        rows: [...r.rows.map((x) => [x.number, x.date, x.status, x.itemCode, x.itemName, x.fromWarehouse, x.toWarehouse, x.qtyDoc, x.qtyOut, x.qtyIn, x.diffQty, x.diffValue]), ["Total", "", "", "", "", "", "", r.totals.qtyDoc, r.totals.qtyOut, r.totals.qtyIn, r.totals.diffQty, r.totals.diffValue]],
       };
     }
     default:

@@ -1570,6 +1570,12 @@
             <button class="ghost" data-advcsv="sales-by-salesperson">CSV Penjualan per Penjual</button>
             <button class="ghost" data-advcsv="sales-by-salesperson-detail">CSV Faktur per Penjual</button>
             <button class="ghost" data-advcsv="sales-by-salesperson-items">CSV Barang per Penjual</button>
+            <button class="ghost" data-adv="inventory-account-check">Selisih Akun Persediaan</button>
+            <button class="ghost" data-advcsv="inventory-account-check">CSV Selisih Akun Persediaan</button>
+            <button class="ghost" data-adv="unbilled-purchase-check">Selisih Pembelian Belum Tertagih</button>
+            <button class="ghost" data-advcsv="unbilled-purchase-check">CSV Selisih Pembelian Belum Tertagih</button>
+            <button class="ghost" data-adv="in-transit-transfer-check">Perbedaan Pemindahan Barang</button>
+            <button class="ghost" data-advcsv="in-transit-transfer-check">CSV Perbedaan Pemindahan Barang</button>
             <button class="ghost" data-adv="installment-schedule">Jadwal Pembayaran per Termin</button>
             <button class="ghost" data-advcsv="installment-schedule">CSV Jadwal Pembayaran per Termin</button>
             <button class="ghost" data-adv="pph23-payments">Pembayaran PPh Pembelian</button>
@@ -6633,6 +6639,10 @@
                 q.delete("from"); q.delete("to");
                 q.set("asOf", $("advTo").value || $("advFrom").value || new Date().toISOString().slice(0, 10));
               }
+              if (name === "inventory-account-check" || name === "unbilled-purchase-check" || name === "in-transit-transfer-check") {
+                q.delete("from"); q.delete("to");
+                q.set("asOf", $("advTo").value || $("advFrom").value || new Date().toISOString().slice(0, 10));
+              }
               if (name === "sales-share" && b.dataset.groupby) q.set("groupBy", b.dataset.groupby);
               csvUrl = `/api/v1/reports/export?${q.toString()}`;
             }
@@ -6748,6 +6758,10 @@
           if (name === "aging-receivable-chart" || name === "aging-payable-chart") {
             q.delete("from"); q.delete("to");
             q.set("asOf", $("advTo").value || new Date().toISOString().slice(0, 10));
+          }
+          if (name === "inventory-account-check" || name === "unbilled-purchase-check" || name === "in-transit-transfer-check") {
+            q.delete("from"); q.delete("to");
+            q.set("asOf", $("advTo").value || $("advFrom").value || new Date().toISOString().slice(0, 10));
           }
           if (name === "cash-flow-multi") q.set("granularity", $("advGran").value);
           if (name === "bank-history" && $("advBank") && $("advBank").value) q.set("bankAccountId", $("advBank").value);

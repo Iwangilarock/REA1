@@ -769,3 +769,6 @@ PUT /api/v1/work-order-stages/:id
 DELETE /api/v1/work-order-stages/:id
 GET /api/v1/reports/sales-checkins
 GET /api/v1/reports/sales-by-salesperson
+GET /api/v1/reports/inventory-account-check
+GET /api/v1/reports/unbilled-purchase-check
+GET /api/v1/reports/in-transit-transfer-check
