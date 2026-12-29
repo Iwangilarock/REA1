@@ -198,7 +198,12 @@ export class PurchasingController {
   async createPp(
     @Req() req: Request,
     @Body()
-    body: { invoiceId: string; bankAccountId: string; date: string; amount: string | number; memo?: string; debitAccountId?: string },
+    body: {
+      invoiceId: string; bankAccountId: string; date: string; amount: string | number;
+      memo?: string; debitAccountId?: string;
+      withholdingAmount?: string | number; withholdingNumber?: string;
+      taxObject?: string; withholdingRate?: string | number;
+    },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "purchasing");

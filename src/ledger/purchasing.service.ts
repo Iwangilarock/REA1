@@ -16,6 +16,7 @@ import { itemCategoryAccounts, resolveContact } from "./master-data.service.js";
 import { assertModuleEnabled, getModulePreferenceValues } from "./module-preferences.service.js";
 import { defaultItemTaxId, getTaxRate, resolveTaxAccount, taxFromRateConfigured } from "./tax.service.js";
 import { resolveFobTerm } from "./shipping.service.js";
+import { recordAutoPph23Withholding } from "./pph23.service.js";
 import { attachLineAttributes, saveLineAttributes } from "./custom-attribute.service.js";
 
 const SCALE = 10000n;
@@ -1087,7 +1088,12 @@ export async function voidPurchaseInvoice(
 export async function createPurchasePayment(
   db: Queryable,
   ctx: { companyId: string; userId: string },
-  body: { invoiceId: string; bankAccountId: string; date: string; amount: string | number; memo?: string; debitAccountId?: string },
+  body: {
+    invoiceId: string; bankAccountId: string; date: string; amount: string | number;
+    memo?: string; debitAccountId?: string;
+    withholdingAmount?: string | number; withholdingNumber?: string;
+    taxObject?: string; withholdingRate?: string | number;
+  },
 ) {
   await assertModuleEnabled(db, ctx.companyId, "purchase");
 
@@ -1103,6 +1109,17 @@ export async function createPurchasePayment(
   const amount = positive(body.amount, "amount");
   if (amount > remaining) throw new LedgerError("Payment amount exceeds remaining invoice balance", 400);
 
+  const withholding = body.withholdingAmount !== undefined && body.withholdingAmount !== null && body.withholdingAmount !== ""
+    ? dec(body.withholdingAmount)
+    : 0n;
+  if (withholding < 0n) throw new LedgerError("withholdingAmount cannot be negative", 400);
+  if (withholding > 0n) {
+    if (withholding >= amount) throw new LedgerError("withholdingAmount must be less than amount", 400);
+    if (!body.withholdingNumber || !String(body.withholdingNumber).trim()) {
+      throw new LedgerError("withholdingNumber required", 400);
+    }
+  }
+
   const bank = await db.query<{ id: string; account_id: string }>(
     `SELECT id, account_id FROM bank_accounts WHERE id = $1 AND company_id = $2`,
     [body.bankAccountId, ctx.companyId],
@@ -1113,6 +1130,16 @@ export async function createPurchasePayment(
   const apAccount = body.debitAccountId
     ? await accountIdById(db, ctx.companyId, body.debitAccountId)
     : await payableAccountId(db, ctx.companyId);
+  const lines: { accountId: string; debit?: string; credit?: string }[] = [
+    { accountId: apAccount, debit: fmt(amount) },
+  ];
+  if (withholding > 0n) {
+    const taxPrefs = await getModulePreferenceValues(db, ctx.companyId, "tax");
+    const pphPayable = await accountIdByCode(db, ctx.companyId, String(taxPrefs.pphPayableAccount || "2200"));
+    lines.push({ accountId: pphPayable, credit: fmt(withholding) });
+  }
+  lines.push({ accountId: bankRow.account_id, credit: fmt(amount - withholding) });
+
   const number = await nextNumber(db, ctx.companyId, "PPY", "purchase_payments", undefined, ctx.userId);
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
@@ -1120,22 +1147,47 @@ export async function createPurchasePayment(
     memo: body.memo ?? `Pembayaran tagihan ${number}`,
     source: "PPY",
     userId: ctx.userId,
-    lines: [
-      { accountId: apAccount, debit: fmt(amount) },
-      { accountId: bankRow.account_id, credit: fmt(amount) },
-    ],
+    lines,
   });
 
   const id = randomUUID();
   await db.query(
     `INSERT INTO purchase_payments
-       (id, company_id, number, date, invoice_id, bank_account_id, amount, journal_id, status, memo)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'POSTED',$9)`,
+       (id, company_id, number, date, invoice_id, bank_account_id, amount, journal_id, status, memo,
+        withholding_amount, withholding_number)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'POSTED',$9,$10,$11)`,
     [
       id, ctx.companyId, number, body.date, body.invoiceId,
       bankRow.id, fmt(amount), journal.id, body.memo ?? "",
+      fmt(withholding), withholding > 0n ? String(body.withholdingNumber).trim() : "",
     ],
   );
+
+  let pph23WithholdingId: string | null = null;
+  if (withholding > 0n) {
+    pph23WithholdingId = await recordAutoPph23Withholding(db, ctx, {
+      date: body.date,
+      type: "WITHHELD",
+      counterpartName: inv.supplier_name,
+      contactId: inv.contact_id,
+      taxObject: body.taxObject,
+      baseAmount: amount,
+      rate: body.withholdingRate !== undefined && body.withholdingRate !== null && body.withholdingRate !== ""
+        ? dec(body.withholdingRate)
+        : null,
+      amount: withholding,
+      bankAccountId: bankRow.id,
+      journalId: journal.id,
+      note: `Pembayaran pembelian ${number}`,
+      certificateNumber: String(body.withholdingNumber).trim(),
+      sourceType: "PURCHASE_PAYMENT",
+      sourceId: id,
+    });
+    await db.query(
+      `UPDATE purchase_payments SET pph23_withholding_id = $1 WHERE id = $2 AND company_id = $3`,
+      [pph23WithholdingId, id, ctx.companyId],
+    );
+  }
 
   const newPaid = paid + amount;
   let invoiceStatus = inv.status;
@@ -1153,7 +1205,7 @@ export async function createPurchasePayment(
     action: "POST",
     entity: "purchase_payment",
     entityId: id,
-    detail: { number, journal: journal.number, amount: fmt(amount), invoiceStatus },
+    detail: { number, journal: journal.number, amount: fmt(amount), withholding: fmt(withholding), invoiceStatus },
   });
   return {
     id,
@@ -1162,6 +1214,9 @@ export async function createPurchasePayment(
     bankAccountId: bankRow.id,
     date: body.date,
     amount: fmt(amount),
+    withholdingAmount: fmt(withholding),
+    withholdingNumber: withholding > 0n ? String(body.withholdingNumber).trim() : "",
+    pph23WithholdingId,
     status: "POSTED",
     invoiceStatus,
     journalId: journal.id,
@@ -1173,7 +1228,8 @@ export async function listPurchasePayments(db: Queryable, companyId: string) {
   const r = await db.query(
     `SELECT pp.id, pp.number, pp.date, pp.invoice_id, pi.number AS invoice_number,
             pp.bank_account_id, ba.name AS bank_account_name,
-            pp.amount, pp.journal_id, pp.status, pp.memo, pp.created_at
+            pp.amount, pp.journal_id, pp.status, pp.memo, pp.created_at,
+            pp.withholding_amount, pp.withholding_number, pp.pph23_withholding_id
        FROM purchase_payments pp
        LEFT JOIN purchase_invoices pi ON pi.id = pp.invoice_id
        LEFT JOIN bank_accounts ba ON ba.id = pp.bank_account_id
@@ -1188,7 +1244,8 @@ export async function getPurchasePayment(db: Queryable, companyId: string, id: s
   const r = await db.query(
     `SELECT pp.id, pp.number, pp.date, pp.invoice_id, pi.number AS invoice_number,
             pp.bank_account_id, ba.name AS bank_account_name,
-            pp.amount, pp.journal_id, pp.status, pp.memo, pp.created_at
+            pp.amount, pp.journal_id, pp.status, pp.memo, pp.created_at,
+            pp.withholding_amount, pp.withholding_number, pp.pph23_withholding_id
        FROM purchase_payments pp
        LEFT JOIN purchase_invoices pi ON pi.id = pp.invoice_id
        LEFT JOIN bank_accounts ba ON ba.id = pp.bank_account_id
@@ -1207,8 +1264,9 @@ export async function voidPurchasePayment(
 ) {
   const r = await db.query<{
     id: string; number: string; invoice_id: string; journal_id: string; status: string;
+    pph23_withholding_id: string | null;
   }>(
-    `SELECT id, number, invoice_id, journal_id, status
+    `SELECT id, number, invoice_id, journal_id, status, pph23_withholding_id
        FROM purchase_payments WHERE id = $1 AND company_id = $2`,
     [id, ctx.companyId],
   );
@@ -1221,6 +1279,12 @@ export async function voidPurchasePayment(
     `UPDATE purchase_payments SET status = 'VOID' WHERE id = $1 AND company_id = $2`,
     [id, ctx.companyId],
   );
+  if (pay.pph23_withholding_id) {
+    await db.query(
+      `UPDATE pph23_withholdings SET status = 'VOID' WHERE id = $1 AND company_id = $2 AND status = 'POSTED'`,
+      [pay.pph23_withholding_id, ctx.companyId],
+    );
+  }
 
   const inv = await getInvoiceRow(db, ctx.companyId, pay.invoice_id);
   let invoiceStatus = inv.status;

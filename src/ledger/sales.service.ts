@@ -23,6 +23,7 @@ import { applyPriceAdjustments } from "./price-adjustment.service.js";
 import { attachLineAttributes, mergeItemAttributes, saveLineAttributes } from "./custom-attribute.service.js";
 import { isValidEmail, MailerError, sendMail } from "../mailer.js";
 import { renderEmailTemplate } from "./doc-email.service.js";
+import { recordAutoPph23Withholding } from "./pph23.service.js";
 
 const SCALE = 10000n;
 
@@ -1393,6 +1394,7 @@ export async function createSalesReceipt(
     invoiceId: string; bankAccountId: string; date: string; amount: string | number; memo?: string;
     currencyCode?: string; exchangeRate?: string | number;
     withholdingAmount?: string | number; withholdingNumber?: string;
+    taxObject?: string; withholdingRate?: string | number;
   },
 ) {
   await assertModuleEnabled(db, ctx.companyId, "sales");
@@ -1475,6 +1477,32 @@ export async function createSalesReceipt(
     ],
   );
 
+  let pph23WithholdingId: string | null = null;
+  if (baseWithholding > 0n) {
+    pph23WithholdingId = await recordAutoPph23Withholding(db, ctx, {
+      date: body.date,
+      type: "RECEIVED",
+      counterpartName: inv.customer_name,
+      contactId: inv.contact_id,
+      taxObject: body.taxObject,
+      baseAmount: applied,
+      rate: body.withholdingRate !== undefined && body.withholdingRate !== null && body.withholdingRate !== ""
+        ? dec(body.withholdingRate)
+        : null,
+      amount: baseWithholding,
+      bankAccountId: bankRow.id,
+      journalId: journal.id,
+      note: `Penerimaan penjualan ${number}`,
+      certificateNumber: withholdingNumber,
+      sourceType: "SALES_RECEIPT",
+      sourceId: id,
+    });
+    await db.query(
+      `UPDATE sales_receipts SET pph23_withholding_id = $1 WHERE id = $2 AND company_id = $3`,
+      [pph23WithholdingId, id, ctx.companyId],
+    );
+  }
+
   const newPaid = paid + deducted + arSettled;
   let invoiceStatus = inv.status;
   if (newPaid >= receivable) {
@@ -1508,6 +1536,7 @@ export async function createSalesReceipt(
     baseAmount: fmt(baseAmount),
     withholdingAmount: fmt(withholding),
     withholdingNumber,
+    pph23WithholdingId,
     overpayment: fmt(excess),
     status: "POSTED",
     invoiceStatus,
@@ -1522,7 +1551,8 @@ export async function listSalesReceipts(db: Queryable, companyId: string) {
             sr.bank_account_id, ba.name AS bank_account_name,
             sr.amount, sr.journal_id, sr.status, sr.memo, sr.created_at,
             sr.overpayment, sr.withholding_amount, sr.withholding_number,
-            sr.currency_code, sr.exchange_rate, sr.base_amount, sr.base_withholding
+            sr.currency_code, sr.exchange_rate, sr.base_amount, sr.base_withholding,
+            sr.pph23_withholding_id
        FROM sales_receipts sr
        LEFT JOIN sales_invoices si ON si.id = sr.invoice_id
        LEFT JOIN bank_accounts ba ON ba.id = sr.bank_account_id
@@ -1539,7 +1569,8 @@ export async function getSalesReceipt(db: Queryable, companyId: string, id: stri
             sr.bank_account_id, ba.name AS bank_account_name,
             sr.amount, sr.journal_id, sr.status, sr.memo, sr.created_at,
             sr.overpayment, sr.withholding_amount, sr.withholding_number,
-            sr.currency_code, sr.exchange_rate, sr.base_amount, sr.base_withholding
+            sr.currency_code, sr.exchange_rate, sr.base_amount, sr.base_withholding,
+            sr.pph23_withholding_id
        FROM sales_receipts sr
        LEFT JOIN sales_invoices si ON si.id = sr.invoice_id
        LEFT JOIN bank_accounts ba ON ba.id = sr.bank_account_id
@@ -1558,8 +1589,9 @@ export async function voidSalesReceipt(
 ) {
   const r = await db.query<{
     id: string; number: string; invoice_id: string; journal_id: string; status: string;
+    pph23_withholding_id: string | null;
   }>(
-    `SELECT id, number, invoice_id, journal_id, status
+    `SELECT id, number, invoice_id, journal_id, status, pph23_withholding_id
        FROM sales_receipts WHERE id = $1 AND company_id = $2`,
     [id, ctx.companyId],
   );
@@ -1572,6 +1604,12 @@ export async function voidSalesReceipt(
     `UPDATE sales_receipts SET status = 'VOID' WHERE id = $1 AND company_id = $2`,
     [id, ctx.companyId],
   );
+  if (pay.pph23_withholding_id) {
+    await db.query(
+      `UPDATE pph23_withholdings SET status = 'VOID' WHERE id = $1 AND company_id = $2 AND status = 'POSTED'`,
+      [pay.pph23_withholding_id, ctx.companyId],
+    );
+  }
 
   const inv = await getInvoiceRow(db, ctx.companyId, pay.invoice_id);
   let invoiceStatus = inv.status;
