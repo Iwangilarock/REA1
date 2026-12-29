@@ -17,7 +17,11 @@ import { assertModuleEnabled, getModulePreferenceValues } from "./module-prefere
 import { defaultItemTaxId, getTaxRate, resolveTaxAccount, taxFromRateConfigured } from "./tax.service.js";
 import { resolveFobTerm } from "./shipping.service.js";
 import { recordAutoPph23Withholding } from "./pph23.service.js";
-import { recordAutoPphFinalWithholding } from "./pph-final.service.js";
+import {
+  calcWithholdingAmount,
+  masterWithholdingRate,
+  recordAutoPphFinalWithholding,
+} from "./pph-final.service.js";
 import { attachLineAttributes, saveLineAttributes } from "./custom-attribute.service.js";
 
 const SCALE = 10000n;
@@ -1093,6 +1097,7 @@ export async function createPurchasePayment(
     invoiceId: string; bankAccountId: string; date: string; amount: string | number;
     memo?: string; debitAccountId?: string;
     withholdingAmount?: string | number; withholdingNumber?: string;
+    withholdingBase?: string | number;
     taxObject?: string; withholdingRate?: string | number;
     withholdingKind?: string;
   },
@@ -1111,22 +1116,38 @@ export async function createPurchasePayment(
   const amount = positive(body.amount, "amount");
   if (amount > remaining) throw new LedgerError("Payment amount exceeds remaining invoice balance", 400);
 
-  const withholding = body.withholdingAmount !== undefined && body.withholdingAmount !== null && body.withholdingAmount !== ""
-    ? dec(body.withholdingAmount)
-    : 0n;
+  // F201: withholdingKind menentukan jenis PPh; default PPh 23 (perilaku lama).
+  const withholdingKind = body.withholdingKind !== undefined && body.withholdingKind !== null && body.withholdingKind !== ""
+    ? String(body.withholdingKind)
+    : "PPH23";
+  if (!["PPH23", "PPH_4_2", "PPH_22", "PPH_15", "PPH_FINAL", "PPH_24", "PPH_26"].includes(withholdingKind)) {
+    throw new LedgerError("Invalid withholding kind", 400);
+  }
+  // F204: hitung otomatis PPh 23/PPh 26 dari DPP x tarif (master atau override) bila withholdingAmount kosong.
+  let withholdingRate: bigint | null = body.withholdingRate !== undefined && body.withholdingRate !== null && body.withholdingRate !== ""
+    ? dec(body.withholdingRate)
+    : null;
+  let withholding: bigint;
+  let withholdingDpp = amount;
+  if (body.withholdingAmount !== undefined && body.withholdingAmount !== null && body.withholdingAmount !== "") {
+    withholding = dec(body.withholdingAmount);
+  } else if (body.withholdingBase !== undefined && body.withholdingBase !== null && body.withholdingBase !== "") {
+    const base = dec(body.withholdingBase);
+    if (base <= 0n) throw new LedgerError("withholdingBase must be greater than 0", 400);
+    const rate = withholdingRate ?? await masterWithholdingRate(db, ctx.companyId, withholdingKind);
+    if (rate <= 0n || rate > dec("100")) throw new LedgerError("withholdingRate must be greater than 0 and at most 100", 400);
+    withholdingRate = rate;
+    withholdingDpp = base;
+    withholding = calcWithholdingAmount(base, rate);
+  } else {
+    withholding = 0n;
+  }
   if (withholding < 0n) throw new LedgerError("withholdingAmount cannot be negative", 400);
   if (withholding > 0n) {
     if (withholding >= amount) throw new LedgerError("withholdingAmount must be less than amount", 400);
     if (!body.withholdingNumber || !String(body.withholdingNumber).trim()) {
       throw new LedgerError("withholdingNumber required", 400);
     }
-  }
-  // F201: withholdingKind menentukan jenis PPh; default PPh 23 (perilaku lama).
-  const withholdingKind = body.withholdingKind !== undefined && body.withholdingKind !== null && body.withholdingKind !== ""
-    ? String(body.withholdingKind)
-    : "PPH23";
-  if (!["PPH23", "PPH_4_2", "PPH_22", "PPH_15", "PPH_FINAL", "PPH_24"].includes(withholdingKind)) {
-    throw new LedgerError("Invalid withholding kind", 400);
   }
 
   const bank = await db.query<{ id: string; account_id: string }>(
@@ -1182,10 +1203,8 @@ export async function createPurchasePayment(
       counterpartName: inv.supplier_name,
       contactId: inv.contact_id,
       taxObject: body.taxObject,
-      baseAmount: amount,
-      rate: body.withholdingRate !== undefined && body.withholdingRate !== null && body.withholdingRate !== ""
-        ? dec(body.withholdingRate)
-        : null,
+      baseAmount: withholdingDpp,
+      rate: withholdingRate,
       amount: withholding,
       bankAccountId: bankRow.id,
       journalId: journal.id,
@@ -1205,10 +1224,8 @@ export async function createPurchasePayment(
       counterpartName: inv.supplier_name,
       contactId: inv.contact_id,
       taxObject: body.taxObject,
-      baseAmount: amount,
-      rate: body.withholdingRate !== undefined && body.withholdingRate !== null && body.withholdingRate !== ""
-        ? dec(body.withholdingRate)
-        : null,
+      baseAmount: withholdingDpp,
+      rate: withholdingRate,
       amount: withholding,
       bankAccountId: bankRow.id,
       journalId: journal.id,

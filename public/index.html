@@ -350,6 +350,18 @@
             <label>Tanggal<input id="ppDate" type="date" /></label>
             <label>Jumlah<input id="ppAmount" type="number" step="0.01" /></label>
             <label>Memo<input id="ppMemo" placeholder="Memo" /></label>
+            <label>Jenis PPh<select id="ppWithholdingKind">
+              <option value="PPH23">PPh 23</option>
+              <option value="PPH_26">PPh 26</option>
+              <option value="PPH_4_2">PPh 4(2)</option>
+              <option value="PPH_22">PPh 22</option>
+              <option value="PPH_15">PPh 15</option>
+              <option value="PPH_24">PPh 24</option>
+              <option value="PPH_FINAL">PPh Final</option>
+            </select></label>
+            <label>DPP PPh<input id="ppWithholdingBase" type="number" step="0.01" placeholder="Otomatis dari tarif" /></label>
+            <label>Tarif PPh %<input id="ppWithholdingRate" type="number" step="0.01" placeholder="Master" /></label>
+            <label>No. Bukti Potong<input id="ppWithholdingNo" placeholder="Nomor bupot" /></label>
             <button id="ppCreate">Bayar</button>
           </div>
           <p id="ppMsg" class="msg"></p>
@@ -534,6 +546,8 @@
             <label>Memo<input id="srMemo" placeholder="Memo" /></label>
             <label>Valas<select id="srCurrency"><option value="IDR">IDR</option><option value="USD">USD</option><option value="CNY">CNY</option></select></label>
             <label>Kurs<input id="srRate" type="number" step="0.0001" placeholder="1" /></label>
+            <label>DPP PPh<input id="srWithholdingBase" type="number" step="0.01" placeholder="Hitung otomatis 2%" /></label>
+            <label>Tarif PPh %<input id="srWithholdingRate" type="number" step="0.01" placeholder="Master" /></label>
             <label>Bukti Potong<input id="srWithholding" type="number" step="0.01" placeholder="PPh" /></label>
             <label>No. Bukti Potong<input id="srWithholdingNo" placeholder="Nomor" /></label>
             <button id="srCreate">Terima</button>
@@ -4152,10 +4166,15 @@
               date: $("ppDate").value,
               amount: $("ppAmount").value,
               memo: $("ppMemo").value,
+              withholdingKind: $("ppWithholdingKind").value,
+              withholdingBase: $("ppWithholdingBase").value || undefined,
+              withholdingRate: $("ppWithholdingRate").value || undefined,
+              withholdingNumber: $("ppWithholdingNo").value || undefined,
             }),
           });
           setMsg("ppMsg", `Pembayaran ${res.number} diposting`, "ok");
           $("ppAmount").value = ""; $("ppMemo").value = "";
+          $("ppWithholdingBase").value = ""; $("ppWithholdingRate").value = ""; $("ppWithholdingNo").value = "";
           await loadPurchaseInvoices(); await loadPurchasePayments(); await loadBanksForPurchase(); renderPurchaseDocs();
         } catch (e) { setMsg("ppMsg", e.message, "err"); }
       };
@@ -4707,12 +4726,15 @@
               currencyCode: $("srCurrency").value || undefined,
               exchangeRate: $("srCurrency").value && $("srCurrency").value !== "IDR" ? $("srRate").value || undefined : undefined,
               withholdingAmount: $("srWithholding").value || undefined,
+              withholdingBase: $("srWithholdingBase").value || undefined,
+              withholdingRate: $("srWithholdingRate").value || undefined,
               withholdingNumber: $("srWithholdingNo").value || undefined,
             }),
           });
           setMsg("srMsg", `Penerimaan ${res.number} diposting`, "ok");
           $("srAmount").value = ""; $("srMemo").value = ""; $("srRate").value = "";
           $("srWithholding").value = ""; $("srWithholdingNo").value = ""; $("srCurrency").value = "IDR";
+          $("srWithholdingBase").value = ""; $("srWithholdingRate").value = "";
           await loadSalesInvoices(); await loadSalesReceipts(); await loadBanksForSales(); renderSalesDocs();
         } catch (e) { setMsg("srMsg", e.message, "err"); }
       };

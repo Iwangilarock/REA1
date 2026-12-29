@@ -24,6 +24,7 @@ import { attachLineAttributes, mergeItemAttributes, saveLineAttributes } from ".
 import { isValidEmail, MailerError, sendMail } from "../mailer.js";
 import { renderEmailTemplate } from "./doc-email.service.js";
 import { recordAutoPph23Withholding } from "./pph23.service.js";
+import { calcWithholdingAmount, masterWithholdingRate } from "./pph-final.service.js";
 
 const SCALE = 10000n;
 
@@ -1394,6 +1395,7 @@ export async function createSalesReceipt(
     invoiceId: string; bankAccountId: string; date: string; amount: string | number; memo?: string;
     currencyCode?: string; exchangeRate?: string | number;
     withholdingAmount?: string | number; withholdingNumber?: string;
+    withholdingBase?: string | number;
     taxObject?: string; withholdingRate?: string | number;
   },
 ) {
@@ -1422,8 +1424,23 @@ export async function createSalesReceipt(
   const cur = await db.query(`SELECT 1 FROM currencies WHERE code = $1`, [currencyCode]);
   if (!cur.rows.length) throw new LedgerError(`Currency not found: ${currencyCode}`, 400);
   const baseAmount = mulAmount(amount, rate);
-  const withholding = body.withholdingAmount !== undefined && body.withholdingAmount !== null && body.withholdingAmount !== ""
-    ? dec(body.withholdingAmount) : 0n;
+  // F204: hitung otomatis PPh 23 dari DPP x tarif (null = pakai tarif master PPH23) bila withholdingAmount kosong.
+  let withholdingRate: bigint | null = body.withholdingRate !== undefined && body.withholdingRate !== null && body.withholdingRate !== ""
+    ? dec(body.withholdingRate)
+    : null;
+  let withholding: bigint;
+  if (body.withholdingAmount !== undefined && body.withholdingAmount !== null && body.withholdingAmount !== "") {
+    withholding = dec(body.withholdingAmount);
+  } else if (body.withholdingBase !== undefined && body.withholdingBase !== null && body.withholdingBase !== "") {
+    const wbase = dec(body.withholdingBase);
+    if (wbase <= 0n) throw new LedgerError("withholdingBase must be greater than 0", 400);
+    const ratePct = withholdingRate ?? await masterWithholdingRate(db, ctx.companyId, "PPH23");
+    if (ratePct <= 0n || ratePct > dec("100")) throw new LedgerError("withholdingRate must be greater than 0 and at most 100", 400);
+    withholdingRate = ratePct;
+    withholding = calcWithholdingAmount(wbase, ratePct);
+  } else {
+    withholding = 0n;
+  }
   if (withholding < 0n) throw new LedgerError("withholdingAmount cannot be negative", 400);
   const withholdingNumber = String(body.withholdingNumber ?? "").trim();
   if (withholding > 0n && !withholdingNumber) throw new LedgerError("withholdingNumber required", 400);
@@ -1486,9 +1503,7 @@ export async function createSalesReceipt(
       contactId: inv.contact_id,
       taxObject: body.taxObject,
       baseAmount: applied,
-      rate: body.withholdingRate !== undefined && body.withholdingRate !== null && body.withholdingRate !== ""
-        ? dec(body.withholdingRate)
-        : null,
+      rate: withholdingRate,
       amount: baseWithholding,
       bankAccountId: bankRow.id,
       journalId: journal.id,

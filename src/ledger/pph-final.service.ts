@@ -4,14 +4,32 @@ import { audit, dec, fmt, LedgerError, nextNumber, postJournal, reverseJournal }
 import { isValidDateStr } from "./terms.js";
 import { getModulePreferenceValues } from "./module-preferences.service.js";
 
-export const PPH_FINAL_KINDS = ["PPH_FINAL", "PPH_4_2", "PPH_15", "PPH_22", "PPH_24"] as const;
+export const PPH_FINAL_KINDS = ["PPH_FINAL", "PPH_4_2", "PPH_15", "PPH_22", "PPH_24", "PPH_26"] as const;
 const NUMBER_PREFIX: Record<string, string> = {
   PPH_FINAL: "BPF",
   PPH_4_2: "BP42",
   PPH_15: "BP15",
   PPH_22: "BP22",
   PPH_24: "BP24",
+  PPH_26: "BP26",
 };
+// F204: kind -> kind master pajak (PPH26 tanpa garis bawah di master) + tarif fallback.
+const MASTER_KIND: Record<string, string> = { PPH_26: "PPH26", PPH23: "PPH23" };
+const FALLBACK_RATE: Record<string, string> = { PPH_26: "20", PPH23: "2" };
+
+export function calcWithholdingAmount(base: bigint, rate: bigint): bigint {
+  return (base * rate) / 1_000_000n;
+}
+
+export async function masterWithholdingRate(db: Queryable, companyId: string, kind: string): Promise<bigint> {
+  const masterKind = MASTER_KIND[kind] ?? kind;
+  const r = await db.query<{ rate: string }>(
+    `SELECT rate FROM taxes WHERE company_id = $1 AND kind = $2 AND is_active = true ORDER BY code LIMIT 1`,
+    [companyId, masterKind],
+  );
+  if (r.rows.length) return dec(r.rows[0].rate);
+  return dec(FALLBACK_RATE[kind] ?? "0");
+}
 
 function dateOnly(v: string | Date | null): string | null {
   if (v === null || v === undefined) return null;
@@ -36,7 +54,7 @@ async function taxForKind(
     `SELECT account_id, rate FROM taxes
       WHERE company_id = $1 AND kind = $2 AND is_active = true
       ORDER BY code LIMIT 1`,
-    [companyId, kind],
+    [companyId, MASTER_KIND[kind] ?? kind],
   );
   if (!r.rows.length) return { accountId: null, rate: null };
   return { accountId: r.rows[0].account_id, rate: r.rows[0].rate };
@@ -527,8 +545,7 @@ export async function recordAutoPphFinalWithholding(
   if (!(PPH_FINAL_KINDS as readonly string[]).includes(input.taxKind)) throw new LedgerError("Invalid tax kind", 400);
   let rate = input.rate ?? null;
   if (rate === null) {
-    const master = await taxForKind(db, ctx.companyId, input.taxKind);
-    rate = master.rate !== null ? dec(master.rate) : dec("0");
+    rate = await masterWithholdingRate(db, ctx.companyId, input.taxKind);
   }
   if (rate <= 0n || rate > dec("100")) throw new LedgerError("rate must be greater than 0 and at most 100", 400);
   const number = await nextNumber(db, ctx.companyId, NUMBER_PREFIX[input.taxKind], "pph_final_withholdings", undefined, ctx.userId);

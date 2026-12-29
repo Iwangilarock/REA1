@@ -227,8 +227,14 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   PPh 23 dibayar dimuka muncul di neraca aset sebagai kredit pajak.
 - **Aturan penting**: jurnal PPh 23 **baru muncul pada penerimaan/pembayaran**, bukan saat faktur terbit;
   tarif berasal dari master pajak PPh 23; bila nominal potongan tidak sama dengan tarif di master, cek NPWP.
-- **Status di accurate-replica**: **BELUM**. Master `PPH23` ada (auto-seed), tetapi tidak ada perhitungan
-  potongan di faktur, penerimaan, maupun pembayaran; tidak ada tabel bukti potong PPh 23.
+- **Status di accurate-replica**: **ADA (F185 + F204)**. Potongan PPh 23 dihitung saat **Penerimaan Penjualan**
+  (`sales_receipts.pph23_withholding_id`, jurnal `PPh 23 dibayar dimuka 1160` D / `Kas` D / `Piutang` K) dan
+  **Pembayaran Pembelian** (`purchase_payments.pph23_withholding_id`, `Utang Usaha` D / `Utang PPh 23 2200` K /
+  `Bank` K neto), bukti potong otomatis di `pph23_withholdings` (`type=WITHHELD|RECEIVED`, `certificate_number`,
+  `source_type`, `source_id`, `auto_generated`), laporan `reports/pph23-bupot`, `reports/pph23-return`, ePPh 2326.
+  **F204**: bila `withholdingAmount` kosong dan `withholdingBase` (DPP) diisi, nominal dihitung otomatis
+  `DPP × tarif` (`withholdingRate` opsional, default tarif master `PPH23` 2%); `withholdingAmount` eksplisit
+  tetap menang; DPP ≤ 0 atau tarif di luar 0–100 ditolak 400.
 
 ### 2.9 Retur penjualan/pembelian & nota retur pajak
 
@@ -280,7 +286,7 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
 - **Aturan penting**: PPh final UMKM 0,5% dihitung dari **peredaran bruto (omzet)** tidak termasuk PPN; sejak
   2025 batas omzet bebas PPh final Rp500 juta setahun; PPh 26 bukan biaya yang bisa dipotong kecuali
   membawa dokumen; jangan pakai akun PPN untuk pajak final.
-- **Status di accurate-replica**: **SEBAGIAN (F180)** — laporan `GET /api/v1/reports/umkm-final-tax?year=YYYY` (CSV `export?report=umkm-final-tax&year=`) menghitung peredaran bruto bulanan (DPP penjualan tanpa PPN dikurangi retur penjualan terposting), bebas pajak Rp500 juta/tahun secara kumulatif, PPh final 0,5% atas kelebihannya per bulan beserta kumulatif; UI tombol "PPh Final UMKM 0,5%" + CSV di panel laporan lanjutan. **F196**: jurnal akrual & setor otomatis per masa (`POST /api/v1/umkm-final-tax/accrual` → D Beban 6900 `EXPENSE` / K Utang PPh 2200 `LIABILITY`, `POST /api/v1/umkm-final-tax/payment` → D Utang / K Bank; `GET /api/v1/umkm-final-tax/entries?year=`) beserta panel UI di laporan PPh Final UMKM. Master jenis pajak sudah 9 jenis (termasuk `PPH_FINAL`, `PPH_22`, `PPH_24`, `PPH_4_2`); belum ada pemotongan PPh 15/22/26 otomatis.
+- **Status di accurate-replica**: **SEBAGIAN (F180)** — laporan `GET /api/v1/reports/umkm-final-tax?year=YYYY` (CSV `export?report=umkm-final-tax&year=`) menghitung peredaran bruto bulanan (DPP penjualan tanpa PPN dikurangi retur penjualan terposting), bebas pajak Rp500 juta/tahun secara kumulatif, PPh final 0,5% atas kelebihannya per bulan beserta kumulatif; UI tombol "PPh Final UMKM 0,5%" + CSV di panel laporan lanjutan. **F196**: jurnal akrual & setor otomatis per masa (`POST /api/v1/umkm-final-tax/accrual` → D Beban 6900 `EXPENSE` / K Utang PPh 2200 `LIABILITY`, `POST /api/v1/umkm-final-tax/payment` → D Utang / K Bank; `GET /api/v1/umkm-final-tax/entries?year=`) beserta panel UI di laporan PPh Final UMKM. Master jenis pajak sudah 9 jenis (termasuk `PPH_FINAL`, `PPH_22`, `PPH_24`, `PPH_4_2`). **F201**: pemotongan PPh 4(2)/22/15/24 otomatis pada pembayaran pembelian via `withholdingKind`; **F204**: tambah PPh 26 (`PPH_26`, tarif master `PPH26` default 20%, prefix bukti potong `BP26`, constraint `tax_kind` diperluas) pada pembayaran pembelian, plus hitung otomatis nominal dari `withholdingBase × tarif` untuk PPh 23/PPh 26 (tarif master atau `withholdingRate` P3B).
 
 ### 2.11 Rekonsiliasi PPN Lebih/Kurang Bayar
 
@@ -576,9 +582,9 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
 | Pencatatan gaji + PPh 21 | BELUM | **ADA** — `payrolls`, `employees` 24 kolom, `src/ledger/pph21.ts` (`PTKP`, `PTKP_STATUSES`, `TER_TABLE_A/B/C`, `pph21Annual`, `pph21Ter`), test `test/f67-payroll-complete.test.ts` |
 | SPT PPh 21 / 1721 / 1721-A1 / 1721-VI / bukti potong / e-PPh 2126 | BELUM | **ADA** — `reports/spt-1721` (+ 5 CSV), `reports/form-1721-vi`, `reports/pph21-1721`, `reports/pph21-1721-a1`, `reports/pph21-spt`, `reports/pph21-summary`, `reports/epph-2326` (+`.csv`) |
 | SPT PPh 23 / 15 / ePPh 2326 / 1771 | BELUM | **ADA (SEBAGIAN)** — `reports/pph23-return`, `reports/pph23-bupot`, `reports/pph-final-return`, `reports/pph-final-bupot`, `reports/pph-unifikasi`, `reports/pph-unifikasi-bupot`, `reports/epph-1771` (+`.csv`), `reports/epph-2326`, `reports/pph15-return` (+`.csv`), `reports/pph15-bupot` (F159) |
-| PPh Final UMKM 0,5%, PPh 22, PPh 26, PPh 4(2) | BELUM | **SEBAGIAN** — master pajak 9 jenis termasuk `PPH_FINAL`, `PPH_22`, `PPH_24`, `PPH_4_2`; pemotongan `pph-final-withholdings` (`PPH_FINAL`); PPh 22 impor via `purchase-import-vats`; laporan & kalkulasi PPh Final UMKM 0,5% via `reports/umkm-final-tax` (F180); jurnal akrual/setor otomatis via `umkm-final-tax/accrual|payment` (F196); **F201**: pemotongan PPh 4(2)/22/15/24 otomatis pada pembayaran pembelian via `withholdingKind` (`pph_final_withholdings` auto-generated, `purchase_payments.pph_final_withholding_id`); sisa belum: pemotongan PPh 15/22/26 otomatis dari dokumen selain pembayaran pembelian (mis. penjualan/penerimaan) |
+| PPh Final UMKM 0,5%, PPh 22, PPh 26, PPh 4(2) | BELUM | **SEBAGIAN** — master pajak 9 jenis termasuk `PPH_FINAL`, `PPH_22`, `PPH_24`, `PPH_4_2`; pemotongan `pph-final-withholdings` (`PPH_FINAL`); PPh 22 impor via `purchase-import-vats`; laporan & kalkulasi PPh Final UMKM 0,5% via `reports/umkm-final-tax` (F180); jurnal akrual/setor otomatis via `umkm-final-tax/accrual|payment` (F196); **F201**: pemotongan PPh 4(2)/22/15/24 otomatis pada pembayaran pembelian via `withholdingKind` (`pph_final_withholdings` auto-generated, `purchase_payments.pph_final_withholding_id`); **F204**: PPh 26 pada pembayaran pembelian (`PPH_26`, tarif master 20%/override P3B) + hitung otomatis nominal dari DPP × tarif (PPh 23 & PPh 26); sisa belum: pemotongan PPh 15/22/26 otomatis dari dokumen selain pembayaran pembelian (mis. penjualan/penerimaan) |
 | SPT PPh 23 / 15 / ePPh 2326 / 1771 | BELUM | **ADA** — PPh 23 (F55: ekspor CSV ePPh 2326 PPh 23/26 + ePPh 1771 Lampiran III PPh 23, `src/ledger/epph.service.ts`); PPh 15 (F159: `reports/pph15-return` + `.csv`, `reports/pph15-bupot`) |
-| PPh Final UMKM 0,5%, PPh 22, PPh 26, PPh 4(2) | BELUM | **SEBAGIAN** — laporan/kalkulasi PPh Final UMKM 0,5% (`reports/umkm-final-tax`, F180) + akrual/setor otomatis (F196); pemotongan PPh 4(2)/22/15/24 otomatis pada pembayaran pembelian (F201, `withholdingKind`) |
+| PPh Final UMKM 0,5%, PPh 22, PPh 26, PPh 4(2) | BELUM | **SEBAGIAN** — laporan/kalkulasi PPh Final UMKM 0,5% (`reports/umkm-final-tax`, F180) + akrual/setor otomatis (F196); pemotongan PPh 4(2)/22/15/24 otomatis pada pembayaran pembelian (F201, `withholdingKind`); PPh 26 + hitung otomatis DPP × tarif (F204) |
 
 Catatan: `docs/FITUR-ACCURATE.md` perlu diperbarui agar status Pajak/Pencatatan Gaji/SmartLink tidak lagi
 ditulis "BELUM" secara seragam; dokumen ini tidak mengubah file itu (hanya `docs/source/riset-pajak.md`).
