@@ -5,7 +5,7 @@ import { isValidEmail, MailerError, sendMail } from "../mailer.js";
 import { assertModuleEnabled, getModulePreferenceValue, getModulePreferenceValues } from "./module-preferences.service.js";
 import { getSettings } from "./settings.service.js";
 
-const KINDS = ["PPN_OUT", "PPN_IN", "PPH21", "PPH23", "PPH_FINAL", "PPH_15", "PPH_22", "PPH_24", "PPH_4_2"] as const;
+const KINDS = ["PPN_OUT", "PPN_IN", "PPH21", "PPH23", "PPH_FINAL", "PPH_15", "PPH_22", "PPH_24", "PPH_4_2", "PPNBM", "PPH26", "BEA_METERAI"] as const;
 type TaxKind = (typeof KINDS)[number];
 
 const DEFAULT_TAX: { code: string; name: string; kind: TaxKind; rate: string; account: string }[] = [
@@ -18,6 +18,9 @@ const DEFAULT_TAX: { code: string; name: string; kind: TaxKind; rate: string; ac
   { code: "PPH22", name: "PPh 22", kind: "PPH_22", rate: "0", account: "2200" },
   { code: "PPH24", name: "PPh 24", kind: "PPH_24", rate: "0", account: "2200" },
   { code: "PPH4-2", name: "PPh 4 ayat 2", kind: "PPH_4_2", rate: "0", account: "2200" },
+  { code: "PPNBM", name: "PPNBM", kind: "PPNBM", rate: "0", account: "2200" },
+  { code: "PPH26", name: "PPh 26", kind: "PPH26", rate: "20", account: "2200" },
+  { code: "BEA-METERAI", name: "Bea Meterai", kind: "BEA_METERAI", rate: "0", account: "2200" },
 ];
 
 const DEFAULT_ACCOUNT: Record<TaxKind, string> = {
@@ -30,6 +33,9 @@ const DEFAULT_ACCOUNT: Record<TaxKind, string> = {
   PPH_22: "2200",
   PPH_24: "2200",
   PPH_4_2: "2200",
+  PPNBM: "2200",
+  PPH26: "2200",
+  BEA_METERAI: "2200",
 };
 
 function defaultTaxAccountCode(kind: TaxKind, pref: Record<string, unknown>): string {

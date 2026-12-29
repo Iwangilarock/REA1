@@ -1073,3 +1073,10 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - UI: `public/index.html` — 3 tombol tampil + 3 tombol CSV, `asOf` diambil dari kolom Tanggal Lanjutan/Sampai, `advParty` → `salesperson`.
 - Test: `test/f164-receivable-by-salesperson.test.ts` — 2 penjual + 1 tanpa penjual, faktur 1.000.000 (55 hari → 31_60), 500.000 dibayar 200.000 (sisa 300.000), 400.000 (9 hari → 1_30), 100.000 (28 hari → 1_30), faktur lunas dikecualikan; totals 1.800.000; filter penjual; 400 `asOf required` / `Invalid date`; 3 CSV.
 - Docs: `docs/source/riset-laporan.md` Tenaga Penjual (faktur belum lunas/umur piutang per penjual) → ADA (F164); `docs/audit/runtime-routes.txt` 777→780.
+
+### F165 — Jenis Pajak Tambahan pada Master Pajak (PPNBM, PPh 26, Bea Meterai)
+- Service: `src/ledger/tax.service.ts` — `KINDS` ditambah `PPNBM`, `PPH26`, `BEA_METERAI`; `DEFAULT_TAX` men-seed `PPNBM` (tarif 0, akun 2200), `PPH26` (PPh 26, tarif 20, akun 2200), `BEA-METERAI` (Bea Meterai, tarif 0, akun 2200) untuk perusahaan baru; `DEFAULT_ACCOUNT` mengarah ke akun `pphPayableAccount` default `2200`. Tetap memakai validasi `Invalid tax kind` 400, tarif 0–100 (`Tax rate must be between 0 and 100`), kode unik per perusahaan.
+- Migrasi: `db/migrations/0098_f165_tax_kinds.sql` — constraint `taxes_kind_check` mencakup `PPH26`, `PPNBM`, `BEA_METERAI` (ditambah `PPH_4_2`).
+- UI: `public/index.html` — opsi `PPNBM`, `PPh 26`, `Bea Meterai` pada select `taxKind` form Tambah Pajak.
+- Test: `test/f165-tax-kinds.test.ts` — seed default memuat 3 jenis baru (akun 2200, tarif PPh 26 20), create PPNBM/PPh26/BEA_METERAI, update nama Bea Meterai, tipe tak dikenal 400 `Invalid tax kind`, tarif 101 ditolak 400, kode duplikat 400, hapus 200.
+- Docs: `docs/source/riset-pengaturan.md` Pajak (master) → ADA (F165); tidak ada route baru.
