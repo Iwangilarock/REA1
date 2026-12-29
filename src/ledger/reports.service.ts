@@ -5940,3 +5940,147 @@ export async function itemTransferCheck(db: Queryable, companyId: string, asOfRa
     },
   };
 }
+
+// -------------------------------------------------- F164 Laporan Piutang per Tenaga Penjual
+// Faktur belum lunas, umur piutang, dan rincian umur piutang per penjual (asOf).
+export async function receivableBySalespersonReport(
+  db: Queryable,
+  companyId: string,
+  asOfRaw?: string,
+  salespersonRaw?: string,
+) {
+  if (!asOfRaw) throw new LedgerError("asOf required", 400);
+  if (!isValidDate(asOfRaw)) throw new LedgerError("Invalid date", 400);
+  const asOf = asOfRaw;
+  const cfg = await agingConfig(db, companyId);
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const salesperson = salespersonRaw && salespersonRaw.trim() !== "" ? salespersonRaw.trim() : undefined;
+
+  const params: unknown[] = [companyId, asOf];
+  let cond = "si.company_id = $1 AND si.status IN ('POSTED','PAID') AND si.date <= $2";
+  if (salesperson) {
+    params.push(salesperson, `%${salesperson}%`);
+    cond += ` AND (si.salesperson_id::text = $${params.length - 1} OR sp.name ILIKE $${params.length})`;
+  }
+
+  const r = await db.query<{
+    id: string; number: string; date: string | Date; due_date: string | Date | null;
+    customer_name: string; status: string;
+    salesperson_id: string | null; salesperson_name: string | null;
+    total: string; tax_amount: string; withholding_amount: string;
+    paid: string; returned: string; applied: string;
+  }>(
+    `SELECT si.id, si.number, si.date, si.due_date, si.customer_name, si.status,
+            sp.id AS salesperson_id, sp.name AS salesperson_name,
+            si.total, si.tax_amount, si.withholding_amount,
+            COALESCE((SELECT SUM(CASE WHEN sr.currency_code = 'IDR' AND sr.base_amount = 0 AND sr.base_withholding = 0
+                                       THEN sr.amount ELSE sr.base_amount + sr.base_withholding END)
+                        FROM sales_receipts sr
+                       WHERE sr.company_id = si.company_id AND sr.invoice_id = si.id
+                         AND sr.status = 'POSTED'), 0) AS paid,
+            COALESCE((SELECT SUM(srt.total + srt.tax_amount) FROM sales_returns srt
+                       WHERE srt.company_id = si.company_id AND srt.invoice_id = si.id
+                         AND srt.status = 'POSTED'), 0) AS returned,
+            COALESCE((SELECT SUM(a.amount) FROM down_payment_applications a
+                       WHERE a.company_id = si.company_id AND a.invoice_id = si.id
+                         AND a.kind = 'SALES' AND a.status = 'POSTED'), 0) AS applied
+       FROM sales_invoices si
+       LEFT JOIN salespersons sp ON sp.id = si.salesperson_id AND sp.company_id = si.company_id
+      WHERE ${cond}
+      ORDER BY sp.name NULLS LAST, si.date, si.number`,
+    params,
+  );
+
+  const emptyBuckets = () => {
+    const m = new Map<string, bigint>();
+    m.set("CURRENT", 0n);
+    for (const b of cfg.buckets) m.set(b, 0n);
+    return m;
+  };
+  const bucketsJson = (m: Map<string, bigint>) => {
+    const out: Record<string, string> = {};
+    let total = 0n;
+    for (const [k, v] of m) { out[agingTotalKey(k)] = fmt(v); total += v; }
+    out.total = fmt(total);
+    return out;
+  };
+
+  const overall = emptyBuckets();
+  type Agg = {
+    salespersonId: string | null; salesperson: string; invoices: number;
+    receivable: bigint; paid: bigint; outstanding: bigint; oldestDays: number;
+    buckets: Map<string, bigint>;
+  };
+  const map = new Map<string, Agg>();
+  const spLabel = (name: string | null) => name ?? "Tanpa Penjual";
+  const spKey = (id: string | null, name: string | null) => id ?? `name:${name ?? ""}`;
+
+  let tRec = 0n, tPaid = 0n, tOut = 0n;
+  const rows: {
+    salesperson: string; number: string; date: string; dateDisplay: string; dueDate: string;
+    customer: string; status: string; receivable: string; paid: string; returned: string; applied: string;
+    outstanding: string; days: number; bucket: string;
+  }[] = [];
+
+  for (const x of r.rows) {
+    const date = dayStr(x.date);
+    const dueDate = x.due_date ? dayStr(x.due_date) : date;
+    const receivable = dec(x.total) + dec(x.tax_amount) - dec(x.withholding_amount);
+    const paid = dec(x.paid);
+    const returned = dec(x.returned), applied = dec(x.applied);
+    const outstanding = receivable - paid - returned - applied;
+    if (outstanding <= 0n) continue;
+    const days = daysBetween(cfg.base === "DUE_DATE" ? dueDate : date, asOf);
+    const bucket = agingBucket(days, cfg);
+    overall.set(bucket, (overall.get(bucket) ?? 0n) + outstanding);
+    tRec += receivable; tPaid += paid; tOut += outstanding;
+
+    const key = spKey(x.salesperson_id, x.salesperson_name);
+    let a = map.get(key);
+    if (!a) {
+      a = {
+        salespersonId: x.salesperson_id, salesperson: spLabel(x.salesperson_name), invoices: 0,
+        receivable: 0n, paid: 0n, outstanding: 0n, oldestDays: 0, buckets: emptyBuckets(),
+      };
+      map.set(key, a);
+    }
+    a.invoices += 1; a.receivable += receivable; a.paid += paid; a.outstanding += outstanding;
+    if (days > a.oldestDays) a.oldestDays = days;
+    a.buckets.set(bucket, (a.buckets.get(bucket) ?? 0n) + outstanding);
+
+    rows.push({
+      salesperson: spLabel(x.salesperson_name), number: x.number, date, dateDisplay: formatReportDate(date, dateFormat),
+      dueDate, customer: x.customer_name, status: x.status,
+      receivable: fmt(receivable), paid: fmt(paid), returned: fmt(returned), applied: fmt(applied),
+      outstanding: fmt(outstanding), days, bucket,
+    });
+  }
+
+  rows.sort((a, b) => a.salesperson.localeCompare(b.salesperson) || (b.days - a.days) || a.number.localeCompare(b.number));
+
+  const bySalesperson = [...map.values()]
+    .map((a) => ({
+      salespersonId: a.salespersonId, salesperson: a.salesperson, invoices: a.invoices,
+      receivable: fmt(a.receivable), paid: fmt(a.paid), outstanding: fmt(a.outstanding),
+      oldestDays: a.oldestDays, aging: bucketsJson(a.buckets),
+    }))
+    .sort((a, b) => (dec(b.outstanding) > dec(a.outstanding) ? 1 : dec(b.outstanding) < dec(a.outstanding) ? -1 : a.salesperson.localeCompare(b.salesperson)));
+
+  return {
+    asOf,
+    agingBase: cfg.base,
+    bucketDays: cfg.days,
+    dateFormat,
+    salesperson: salesperson ?? null,
+    rows,
+    bySalesperson,
+    aging: bucketsJson(overall),
+    totals: {
+      salespersons: bySalesperson.length,
+      invoices: rows.length,
+      receivable: fmt(tRec),
+      paid: fmt(tPaid),
+      outstanding: fmt(tOut),
+    },
+  };
+}

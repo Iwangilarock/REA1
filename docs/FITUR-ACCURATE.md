@@ -1065,3 +1065,11 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
   - `public/index.html`: bagian "Laporan Pekerjaan Pesanan" — input Dari/Sampai, tombol Daftar Pekerjaan Pesanan, Penambahan Bahan Baku, Penyelesaian Pesanan + 3 tombol CSV.
   - `test/f163-order-work-reports.test.ts`: 1 test (2 pekerjaan, bahan 4 baris, biaya 11.500 → selesai 2 @ 5.750, ringkasan bulanan, filter status/rentang/woId, tanggal & status invalid 400, 3 CSV, void → bahan/penyelesaian tidak menghitung VOID).
   - Docs: `docs/source/riset-laporan.md` baris Pekerjaan Pesanan → ADA (F163); `docs/audit/runtime-routes.txt` +3 route.
+
+### F164 — Laporan Faktur Belum Lunas, Umur Piutang, Rincian Umur Piutang per Tenaga Penjual
+- Service: `src/ledger/reports.service.ts` — `receivableBySalespersonReport(db, companyId, asOf, salesperson)`: memakai `agingConfig` (preferensi `general.agingBase` + `defaultReceivableAgingDays`), baris = faktur `POSTED/PAID` s.d. `asOf` dengan `outstanding > 0` (refleksi retur, uang muka, penerimaan), `rows` (per faktur: piutang/dibayar/retur/uang muka/belum lunas/hari/kelompok), `bySalesperson` (jumlah faktur, piutang, dibayar, belum lunas, umur tertua, `aging` per kelompok), `aging` total, `totals`. Validasi: `asOf required` 400, `Invalid date` 400; filter `?salesperson=` cocok id atau nama (`ILIKE`).
+- Controller: `src/ledger/reports.controller.ts` — `GET reports/unpaid-invoices-by-salesperson`, `GET reports/receivable-aging-by-salesperson`, `GET reports/receivable-aging-by-salesperson-detail`.
+- CSV: `src/ledger/report-csv.ts` — 3 kasus (`unpaid-invoices-by-salesperson`, `receivable-aging-by-salesperson` + baris Total, `receivable-aging-by-salesperson-detail`).
+- UI: `public/index.html` — 3 tombol tampil + 3 tombol CSV, `asOf` diambil dari kolom Tanggal Lanjutan/Sampai, `advParty` → `salesperson`.
+- Test: `test/f164-receivable-by-salesperson.test.ts` — 2 penjual + 1 tanpa penjual, faktur 1.000.000 (55 hari → 31_60), 500.000 dibayar 200.000 (sisa 300.000), 400.000 (9 hari → 1_30), 100.000 (28 hari → 1_30), faktur lunas dikecualikan; totals 1.800.000; filter penjual; 400 `asOf required` / `Invalid date`; 3 CSV.
+- Docs: `docs/source/riset-laporan.md` Tenaga Penjual (faktur belum lunas/umur piutang per penjual) → ADA (F164); `docs/audit/runtime-routes.txt` 777→780.

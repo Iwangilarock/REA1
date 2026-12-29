@@ -13,6 +13,7 @@ import {
   deliveryOrdersDetailReport,
   deliveryStatusReport,
   salesBySalespersonReport,
+  receivableBySalespersonReport,
   inventoryAccountCheck,
   unbilledPurchaseCheck,
   itemTransferCheck,
@@ -1118,6 +1119,31 @@ export async function buildReportCsv(
         filename: `in-transit-transfer-check-${r.asOf}.csv`,
         header: ["Nomor", "Tanggal", "Status", "Kode Item", "Nama Item", "Gudang Asal", "Gudang Tujuan", "Qty Dokumen", "Qty Keluar", "Qty Masuk", "Selisih Qty", "Selisih Nilai"],
         rows: [...r.rows.map((x) => [x.number, x.date, x.status, x.itemCode, x.itemName, x.fromWarehouse, x.toWarehouse, x.qtyDoc, x.qtyOut, x.qtyIn, x.diffQty, x.diffValue]), ["Total", "", "", "", "", "", "", r.totals.qtyDoc, r.totals.qtyOut, r.totals.qtyIn, r.totals.diffQty, r.totals.diffValue]],
+      };
+    }
+    case "unpaid-invoices-by-salesperson": {
+      const r = await receivableBySalespersonReport(db, companyId, q.asOf ?? q.to, q.salesperson);
+      return {
+        filename: `faktur-belum-lunas-per-penjual-${r.asOf}.csv`,
+        header: ["Penjual", "Nomor", "Tanggal", "Jatuh Tempo", "Pelanggan", "Status", "Piutang", "Dibayar", "Retur", "Uang Muka", "Belum Lunas", "Hari", "Kelompok"],
+        rows: r.rows.map((x) => [x.salesperson, x.number, x.date, x.dueDate, x.customer, x.status, x.receivable, x.paid, x.returned, x.applied, x.outstanding, x.days, x.bucket]),
+      };
+    }
+    case "receivable-aging-by-salesperson": {
+      const r = await receivableBySalespersonReport(db, companyId, q.asOf ?? q.to, q.salesperson);
+      const bk = Object.keys(r.aging).filter((k) => k !== "total");
+      return {
+        filename: `umur-piutang-per-penjual-${r.asOf}.csv`,
+        header: ["Penjual", "Jumlah Faktur", "Piutang", "Dibayar", "Belum Lunas", "Umur Tertua", ...bk],
+        rows: [...r.bySalesperson.map((x) => [x.salesperson, x.invoices, x.receivable, x.paid, x.outstanding, x.oldestDays, ...bk.map((k) => x.aging[k])]), ["Total", r.totals.invoices, r.totals.receivable, r.totals.paid, r.totals.outstanding, "", ...bk.map((k) => r.aging[k])]],
+      };
+    }
+    case "receivable-aging-by-salesperson-detail": {
+      const r = await receivableBySalespersonReport(db, companyId, q.asOf ?? q.to, q.salesperson);
+      return {
+        filename: `rincian-umur-piutang-per-penjual-${r.asOf}.csv`,
+        header: ["Penjual", "Nomor", "Tanggal", "Jatuh Tempo", "Pelanggan", "Belum Lunas", "Hari", "Kelompok"],
+        rows: r.rows.map((x) => [x.salesperson, x.number, x.date, x.dueDate, x.customer, x.outstanding, x.days, x.bucket]),
       };
     }
     case "order-works": {

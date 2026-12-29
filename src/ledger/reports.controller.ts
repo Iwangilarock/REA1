@@ -18,6 +18,7 @@ import {
   deliveryOrdersDetailReport,
   deliveryStatusReport,
   salesBySalespersonReport,
+  receivableBySalespersonReport,
   inventoryAccountCheck,
   unbilledPurchaseCheck,
   itemTransferCheck,
@@ -716,6 +717,36 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return unbilledPurchaseCheck(db, ctx.companyId, asOf);
+  }
+
+  @Get("reports/unpaid-invoices-by-salesperson")
+  async unpaidInvoicesBySalesperson(
+    @Req() req: Request,
+    @Query("asOf") asOf?: string,
+    @Query("salesperson") salesperson?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return receivableBySalespersonReport(db, ctx.companyId, asOf, salesperson);
+  }
+
+  @Get("reports/receivable-aging-by-salesperson")
+  async receivableAgingBySalesperson(
+    @Req() req: Request,
+    @Query("asOf") asOf?: string,
+    @Query("salesperson") salesperson?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return receivableBySalespersonReport(db, ctx.companyId, asOf, salesperson);
+  }
+
+  @Get("reports/receivable-aging-by-salesperson-detail")
+  async receivableAgingBySalespersonDetail(
+    @Req() req: Request,
+    @Query("asOf") asOf?: string,
+    @Query("salesperson") salesperson?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return receivableBySalespersonReport(db, ctx.companyId, asOf, salesperson);
   }
 
   @Get("reports/in-transit-transfer-check")
