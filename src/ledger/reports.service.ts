@@ -6253,3 +6253,207 @@ export async function purchaseProcessHistory(
     },
   };
 }
+
+// -------------------------------------------------- F169 Laporan Pemindahan Barang (Ringkasan & Rincian)
+export async function itemTransfersReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  warehouseRaw?: string,
+  itemRaw?: string,
+  statusRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const warehouse = warehouseRaw && warehouseRaw.trim() !== "" ? warehouseRaw.trim() : undefined;
+  const item = itemRaw && itemRaw.trim() !== "" ? itemRaw.trim() : undefined;
+  const status = statusRaw && statusRaw.trim() !== "" ? statusRaw.trim().toUpperCase() : undefined;
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["t.company_id = $1"];
+  if (from) { params.push(from); cond.push(`t.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`t.date <= $${params.length}`); }
+  if (warehouse) {
+    params.push(`%${warehouse}%`);
+    const i = params.length;
+    cond.push(`(fw.name ILIKE $${i} OR tw.name ILIKE $${i})`);
+  }
+  if (item) {
+    params.push(`%${item}%`);
+    const i = params.length;
+    cond.push(`(i.code ILIKE $${i} OR i.name ILIKE $${i})`);
+  }
+  if (status) { params.push(status); cond.push(`t.status = $${params.length}`); }
+  const r = await db.query<{
+    id: string; number: string; date: string | Date; item_code: string; item_name: string;
+    from_name: string; to_name: string; qty: string; unit_cost: string; amount: string;
+    status: string; memo: string; qty_in: string;
+  }>(
+    `SELECT t.id, t.number, t.date, i.code AS item_code, i.name AS item_name,
+            fw.name AS from_name, tw.name AS to_name,
+            t.qty, t.unit_cost, t.amount, t.status, t.memo,
+            COALESCE((SELECT SUM(CASE WHEN m.type = 'IN' THEN m.qty WHEN m.type = 'OUT' THEN -m.qty ELSE 0 END)
+                        FROM item_movements m
+                       WHERE m.company_id = t.company_id AND m.ref_id = t.id
+                         AND m.ref_type IN ('TRF', 'TRFVOID') AND m.warehouse_id = t.to_warehouse_id), 0) AS qty_in
+       FROM item_transfers t
+       JOIN items i ON i.id = t.item_id AND i.company_id = t.company_id
+       JOIN warehouses fw ON fw.id = t.from_warehouse_id AND fw.company_id = t.company_id
+       JOIN warehouses tw ON tw.id = t.to_warehouse_id AND tw.company_id = t.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY t.date, t.number`,
+    params,
+  );
+  let tDocQty = 0n, tReceived = 0n, tValue = 0n, tPosted = 0, tVoid = 0, tPenuh = 0, tSebagian = 0, tBelum = 0;
+  const rows = r.rows.map((x) => {
+    const qtyDoc = dec(x.qty);
+    const qtyIn = dec(x.qty_in);
+    const amount = dec(x.amount);
+    let reception: string;
+    if (x.status === "VOID") { reception = "VOID"; tVoid += 1; }
+    else {
+      tPosted += 1;
+      tDocQty += qtyDoc;
+      tReceived += qtyIn;
+      tValue += amount;
+      if (qtyIn >= qtyDoc && qtyDoc > 0n) { reception = "PENUH"; tPenuh += 1; }
+      else if (qtyIn > 0n) { reception = "SEBAGIAN"; tSebagian += 1; }
+      else { reception = "BELUM"; tBelum += 1; }
+    }
+    const d = docDate(x.date);
+    return {
+      id: x.id,
+      number: x.number,
+      date: d,
+      dateDisplay: formatReportDate(d, dateFormat),
+      itemCode: x.item_code,
+      itemName: x.item_name,
+      fromWarehouse: x.from_name,
+      toWarehouse: x.to_name,
+      qty: fmt(qtyDoc),
+      qtyReceived: fmt(qtyIn),
+      unitCost: fmt(dec(x.unit_cost)),
+      amount: fmt(amount),
+      status: x.status,
+      reception,
+      memo: x.memo,
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    warehouse: warehouse ?? null,
+    item: item ?? null,
+    status: status ?? null,
+    dateFormat,
+    rows,
+    totals: {
+      transfers: rows.length,
+      posted: tPosted,
+      void: tVoid,
+      qty: fmt(tDocQty),
+      qtyReceived: fmt(tReceived),
+      amount: fmt(tValue),
+      penuh: tPenuh,
+      sebagian: tSebagian,
+      belum: tBelum,
+    },
+  };
+}
+
+export async function itemTransfersDetailReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  itemRaw?: string,
+  warehouseRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  const item = itemRaw && itemRaw.trim() !== "" ? itemRaw.trim() : undefined;
+  const warehouse = warehouseRaw && warehouseRaw.trim() !== "" ? warehouseRaw.trim() : undefined;
+  const dateFormat = await getReportDateFormat(db, companyId);
+  const params: unknown[] = [companyId];
+  const cond = ["t.company_id = $1", "t.status = 'POSTED'"];
+  if (from) { params.push(from); cond.push(`t.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`t.date <= $${params.length}`); }
+  if (item) {
+    params.push(`%${item}%`);
+    const i = params.length;
+    cond.push(`(i.code ILIKE $${i} OR i.name ILIKE $${i})`);
+  }
+  if (warehouse) {
+    params.push(`%${warehouse}%`);
+    const i = params.length;
+    cond.push(`(fw.name ILIKE $${i} OR tw.name ILIKE $${i})`);
+  }
+  const r = await db.query<{
+    item_code: string; item_name: string; from_name: string; to_name: string;
+    docs: string; qty_doc: string; qty_in: string; amount: string; last_date: string | Date;
+  }>(
+    `SELECT i.code AS item_code, i.name AS item_name, fw.name AS from_name, tw.name AS to_name,
+            COUNT(*) AS docs,
+            SUM(t.qty) AS qty_doc,
+            SUM(COALESCE((SELECT SUM(CASE WHEN m.type = 'IN' THEN m.qty WHEN m.type = 'OUT' THEN -m.qty ELSE 0 END)
+                            FROM item_movements m
+                           WHERE m.company_id = t.company_id AND m.ref_id = t.id
+                             AND m.ref_type IN ('TRF', 'TRFVOID') AND m.warehouse_id = t.to_warehouse_id), 0)) AS qty_in,
+            SUM(t.amount) AS amount,
+            MAX(t.date) AS last_date
+       FROM item_transfers t
+       JOIN items i ON i.id = t.item_id AND i.company_id = t.company_id
+       JOIN warehouses fw ON fw.id = t.from_warehouse_id AND fw.company_id = t.company_id
+       JOIN warehouses tw ON tw.id = t.to_warehouse_id AND tw.company_id = t.company_id
+      WHERE ${cond.join(" AND ")}
+      GROUP BY i.code, i.name, fw.name, tw.name
+      ORDER BY i.code, fw.name, tw.name`,
+    params,
+  );
+  let tQty = 0n, tReceived = 0n, tAmount = 0n, tDocs = 0, tPenuh = 0, tSebagian = 0, tBelum = 0;
+  const rows = r.rows.map((x) => {
+    const qtyDoc = dec(x.qty_doc);
+    const qtyIn = dec(x.qty_in);
+    const amount = dec(x.amount);
+    const docs = Number(x.docs);
+    tDocs += docs; tQty += qtyDoc; tReceived += qtyIn; tAmount += amount;
+    let reception: string;
+    if (qtyDoc > 0n && qtyIn >= qtyDoc) { reception = "PENUH"; tPenuh += 1; }
+    else if (qtyIn > 0n) { reception = "SEBAGIAN"; tSebagian += 1; }
+    else { reception = "BELUM"; tBelum += 1; }
+    const d = docDate(x.last_date);
+    return {
+      itemCode: x.item_code,
+      itemName: x.item_name,
+      fromWarehouse: x.from_name,
+      toWarehouse: x.to_name,
+      documents: docs,
+      qty: fmt(qtyDoc),
+      qtyReceived: fmt(qtyIn),
+      unitCost: qtyDoc > 0n ? fmt(divAmount(amount, qtyDoc)) : "0.0000",
+      amount: fmt(amount),
+      reception,
+      lastDate: d,
+      lastDateDisplay: formatReportDate(d, dateFormat),
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    item: item ?? null,
+    warehouse: warehouse ?? null,
+    dateFormat,
+    rows,
+    totals: {
+      pairs: rows.length,
+      documents: tDocs,
+      qty: fmt(tQty),
+      qtyReceived: fmt(tReceived),
+      amount: fmt(tAmount),
+      penuh: tPenuh,
+      sebagian: tSebagian,
+      belum: tBelum,
+    },
+  };
+}

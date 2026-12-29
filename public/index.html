@@ -1637,6 +1637,10 @@
             <button class="ghost" data-advcsv="delivery-orders-detail">CSV Rincian Pengiriman Pesanan</button>
             <button class="ghost" data-adv="delivery-status">Status Pengiriman Pesanan</button>
             <button class="ghost" data-advcsv="delivery-status">CSV Status Pengiriman Pesanan</button>
+            <button class="ghost" data-adv="item-transfers">Daftar Pemindahan Barang</button>
+            <button class="ghost" data-advcsv="item-transfers">CSV Daftar Pemindahan Barang</button>
+            <button class="ghost" data-adv="item-transfers-detail">Rincian Pemindahan Barang</button>
+            <button class="ghost" data-advcsv="item-transfers-detail">CSV Rincian Pemindahan Barang</button>
             <button class="ghost" data-adv="ar-ledger">Buku Besar Piutang</button>
             <button class="ghost" data-adv="ap-ledger">Buku Besar Utang</button>
             <button class="ghost" data-adv="payments-receipts">Penerimaan/Pembayaran</button>
@@ -6701,6 +6705,8 @@
               if (name === "sales-checkins" && $("advParty").value.trim()) q.set("sales", $("advParty").value.trim());
               if (name.startsWith("sales-by-salesperson") && $("advParty").value.trim()) q.set("salesperson", $("advParty").value.trim());
               if ((name === "delivery-orders" || name === "delivery-orders-detail" || name === "delivery-status") && $("advParty").value.trim()) q.set("customer", $("advParty").value.trim());
+              if ((name === "item-transfers" || name === "item-transfers-detail") && $("advParty").value.trim()) q.set("warehouse", $("advParty").value.trim());
+              if ((name === "item-transfers" || name === "item-transfers-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
               if (name === "purchase-process-history" && $("advParty").value.trim()) q.set("supplier", $("advParty").value.trim());
               if (name === "aging-receivable-chart" || name === "aging-payable-chart") {
                 q.delete("from"); q.delete("to");
@@ -6815,6 +6821,8 @@
           if (name === "purchase-process-history" && party) { q.delete("party"); q.set("supplier", party); }
           if (name.startsWith("sales-by-salesperson") && party) { q.delete("party"); q.set("salesperson", party); }
           if ((name === "delivery-orders" || name === "delivery-orders-detail" || name === "delivery-status") && party) { q.delete("party"); q.set("customer", party); }
+          if ((name === "item-transfers" || name === "item-transfers-detail") && party) { q.delete("party"); q.set("warehouse", party); }
+          if ((name === "item-transfers" || name === "item-transfers-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
           if (name === "sales-share" && b.dataset.groupby) q.set("groupBy", b.dataset.groupby);
           if (name === "price-adjustments") {
             if ($("advSalesCategory") && $("advSalesCategory").value) q.set("salesCategoryId", $("advSalesCategory").value);

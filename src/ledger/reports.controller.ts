@@ -17,6 +17,8 @@ import {
   deliveryOrdersReport,
   deliveryOrdersDetailReport,
   deliveryStatusReport,
+  itemTransfersReport,
+  itemTransfersDetailReport,
   salesBySalespersonReport,
   receivableBySalespersonReport,
   inventoryAccountCheck,
@@ -481,10 +483,14 @@ export class ReportsController {
     @Query("sales") sales?: string,
     @Query("salesperson") salesperson?: string,
     @Query("surveyId") surveyId?: string,
+    @Query("warehouse") warehouse?: string,
+    @Query("item") item?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     const table = await buildReportCsv(db, ctx.companyId, report, {
       assetId,
+      warehouse,
+      item,
       woId,
       bomId,
       processType,
@@ -987,6 +993,31 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return deliveryStatusReport(db, ctx.companyId, from, to, customer);
+  }
+
+  @Get("reports/item-transfers")
+  async itemTransfers(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("warehouse") warehouse?: string,
+    @Query("item") item?: string,
+    @Query("status") status?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return itemTransfersReport(db, ctx.companyId, from, to, warehouse, item, status);
+  }
+
+  @Get("reports/item-transfers-detail")
+  async itemTransfersDetail(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("item") item?: string,
+    @Query("warehouse") warehouse?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return itemTransfersDetailReport(db, ctx.companyId, from, to, item, warehouse);
   }
 
   @Get("reports/sales-orders")

@@ -12,6 +12,8 @@ import {
   deliveryOrdersReport,
   deliveryOrdersDetailReport,
   deliveryStatusReport,
+  itemTransfersReport,
+  itemTransfersDetailReport,
   salesBySalespersonReport,
   receivableBySalespersonReport,
   inventoryAccountCheck,
@@ -145,6 +147,8 @@ export async function buildReportCsv(
     sales?: string;
     salesperson?: string;
     surveyId?: string;
+    warehouse?: string;
+    item?: string;
   },
 ): Promise<Table> {
   const asOf = optDate(q.asOf);
@@ -812,6 +816,22 @@ export async function buildReportCsv(
         filename: `status-pengiriman-pesanan${suffix([from, to, q.customer])}.csv`,
         header: ["No Pesanan", "Tanggal", "Pelanggan", "Status Pesanan", "Qty Dipesan", "Qty Terkirim", "Sisa", "Status Pengiriman", "Jumlah Pengiriman", "Pengiriman Terakhir", "No Faktur", "Status Faktur"],
         rows: r.rows.map((x) => [x.number, x.dateDisplay, x.customer, x.status, x.orderedQty, x.deliveredQty, x.remainingQty, x.deliveryStatus, x.deliveryCount, x.lastDeliveryDateDisplay, x.invoiceNumber, x.invoiceStatus]),
+      };
+    }
+    case "item-transfers": {
+      const r = await itemTransfersReport(db, companyId, q.from, q.to, q.warehouse, q.item, q.status);
+      return {
+        filename: `daftar-pemindahan-barang${suffix([from, to, q.warehouse, q.item])}.csv`,
+        header: ["Nomor", "Tanggal", "Kode Barang", "Nama Barang", "Gudang Asal", "Gudang Tujuan", "Qty", "Qty Diterima", "HPP Satuan", "Nilai", "Status", "Penerimaan", "Memo"],
+        rows: r.rows.map((x) => [x.number, x.dateDisplay, x.itemCode, x.itemName, x.fromWarehouse, x.toWarehouse, x.qty, x.qtyReceived, x.unitCost, x.amount, x.status, x.reception, x.memo]),
+      };
+    }
+    case "item-transfers-detail": {
+      const r = await itemTransfersDetailReport(db, companyId, q.from, q.to, q.item, q.warehouse);
+      return {
+        filename: `rincian-pemindahan-barang${suffix([from, to, q.item, q.warehouse])}.csv`,
+        header: ["Kode Barang", "Nama Barang", "Gudang Asal", "Gudang Tujuan", "Jumlah Dokumen", "Qty", "Qty Diterima", "HPP Satuan", "Nilai", "Penerimaan", "Terakhir"],
+        rows: r.rows.map((x) => [x.itemCode, x.itemName, x.fromWarehouse, x.toWarehouse, x.documents, x.qty, x.qtyReceived, x.unitCost, x.amount, x.reception, x.lastDateDisplay]),
       };
     }
     case "sales-orders": {
