@@ -165,7 +165,7 @@ Status di `accurate-replica` dinilai dari endpoint runtime (`docs/audit/runtime-
 | Aset Tetap | Aset Tetap per Kategori | Subtotal per kategori & penyusutan tahun berjalan | ADA (F149) — `reports/assets-by-category` (+ CSV, filter `year`) |
 | Aset Tetap | Detail Aset Tetap | Komponen biaya pembentuk harga perolehan | ADA — `GET /api/v1/reports/fixed-asset-detail` (CSV `export?report=fixed-asset-detail`) (F139) |
 | Aset Tetap | Daftar Kategori Aset Tetap Pajak; Perbedaan Penyusutan | BELUM | ADA (F77) — `reports/fiscal-depreciation` (+`.csv`) |
-| Aset Tetap | Histori Aset; Jurnal Aset | Buku besar penyusutan per aset; ayat jurnal penyusutan | SEBAGIAN — jurnal penyusutan masuk buku besar, laporan historis per aset belum |
+| Aset Tetap | Histori Aset; Jurnal Aset | Buku besar penyusutan per aset; ayat jurnal penyusutan | ADA_F187 — Histori Perubahan Aset (F150) + Jurnal Aset Tetap (F187, filter aset/rentang + CSV) |
 | Aset Tetap | Histori Lokasi Aset | `POST /fixed-assets/:id/move` + riwayat mutasi (F14) | ADA — `POST /fixed-assets/:id/move` + riwayat mutasi (F14) |
 | Aset Tetap | Histori Perubahan Aset; Daftar Perubahan Aset Tetap | Jejak edit kartu aset dan penambahan nilai (capex) | ADA (F150) |
 | Aset Tetap | Daftar Disposisi Aset Tetap | Aset yang dijual/dihentikan beserta laba-rugi pelepasan | ADA — fitur disposisi (F7) |

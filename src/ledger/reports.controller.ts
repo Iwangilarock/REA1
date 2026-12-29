@@ -11,6 +11,7 @@ import {
   assetsByLocation,
   assetsByCategoryReport,
   fixedAssetChangesReport,
+  fixedAssetJournalReport,
   fixedAssetDetailReport,
   fxGainLossReport,
   salesCheckinsReport,
@@ -402,6 +403,17 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return fxGainLossReport(db, ctx.companyId, from, to, asOf, currency);
+  }
+
+  @Get("reports/fixed-asset-journal")
+  async fixedAssetJournal(
+    @Req() req: Request,
+    @Query("assetId") assetId?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return fixedAssetJournalReport(db, ctx.companyId, assetId, from, to);
   }
 
   @Get("reports/fixed-asset-detail")

@@ -1579,6 +1579,8 @@
             <button class="ghost" data-advcsv="assets-by-category">CSV Aset Tetap per Kategori</button>
             <button class="ghost" data-adv="fixed-asset-changes">Histori Perubahan Aset</button>
             <button class="ghost" data-advcsv="fixed-asset-changes">CSV Histori Perubahan Aset</button>
+            <button class="ghost" data-adv="fixed-asset-journal">Jurnal Aset Tetap</button>
+            <button class="ghost" data-advcsv="fixed-asset-journal">CSV Jurnal Aset Tetap</button>
             <button class="ghost" data-adv="sales-invoices">Daftar Faktur Penjualan</button>
             <button class="ghost" data-adv="sales-invoices-detail">Rincian Faktur Penjualan</button>
             <button class="ghost" data-advcsv="sales-invoices">CSV Faktur Penjualan</button>
@@ -6781,6 +6783,7 @@
             if (src) q.set("year", src.slice(0, 4));
           }
           if (name === "expense-detail" && $("advParty").value.trim()) q.set("account", $("advParty").value.trim());
+          if (name === "fixed-asset-journal" && $("advParty").value.trim()) q.set("assetId", $("advParty").value.trim());
               if ((name === "stock-adjustments" || name === "stock-adjustments-detail") && $("advParty").value.trim()) q.set("warehouse", $("advParty").value.trim());
               if ((name === "stock-adjustments" || name === "stock-adjustments-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
               if ((name === "project-materials" || name === "project-materials-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
@@ -6927,6 +6930,10 @@
           if (name === "expense-detail") {
             q.delete("party"); q.delete("type");
             if (party) q.set("account", party);
+          }
+          if (name === "fixed-asset-journal") {
+            q.delete("party"); q.delete("type");
+            if (party) q.set("assetId", party);
           }
           if (name === "down-payment-card") {
             if ($("advType").value) { q.delete("type"); q.set("kind", $("advType").value); }

@@ -1252,3 +1252,13 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - UI: `public/index.html` — tombol `Pengganti` pada baris faktur POSTED (prompt DPP/PPN/keterangan baru, kosong = sama), status menampilkan `Diganti` / `Pengganti n dari <nomor lama>`.
 - Test: `test/f186-tax-invoice-replacement.test.ts` (3 test) — terbit pengganti NSFP sama + REPLACED + tolak ganti/void ulang + tolak ganti VOID; validasi field; rantai 2 pengganti + FG_PENGGANTI=1, DPP terbaru, hanya 1 `<Faktur>` dan `<Pengganti>2</Pengganti>` di XML.
 - Docs: `docs/source/riset-pajak.md` (2.13).
+
+
+### F187 — Laporan Jurnal Aset Tetap (Fixed Asset Journal)
+- Migrasi: `db/migrations/0105_f187_asset_journal.sql` — `fixed_assets.disposal_journal_id` (+ backfill dari jurnal disposisi lama).
+- Service: `src/ledger/reports.service.ts` `fixedAssetJournalReport(db, companyId, assetId?, from?, to?)` — menggabungkan jurnal perolehan (`PEROLEHAN`, dari `fixed_assets.journal_id`), penyesuaian (`PENYESUAIAN`), penyusutan (`PENYUSUTAN`, run POSTED), dan disposisi (`DISPOSISI`, `disposal_journal_id`); satu baris per jurnal dengan daftar aset terkait (run penyusutan multi-aset digabung), total debit/kredit dan jumlah baris dari `journal_lines`, ringkasan per jenis; filter `assetId`, `from`/`to`; validasi tanggal 400, aset tak dikenal 404.
+- Disposisi: `src/ledger/fixed-assets.service.ts` `disposeFixedAsset` menyimpan `disposal_journal_id` pada aset.
+- Route: `GET /api/v1/reports/fixed-asset-journal?assetId=&from=&to=`; CSV via `/reports/export?report=fixed-asset-journal`.
+- UI: `public/index.html` — tombol "Jurnal Aset Tetap" + "CSV Jurnal Aset Tetap" (filter aset lewat kolom pihak).
+- Test: `test/f187-asset-journal-report.test.ts` (2 test) — 4 jenis jurnal + filter aset/rentang + error + CSV; perusahaan kosong.
+- Docs: `docs/source/riset-laporan.md` (Aset Tetap: Histori Aset; Jurnal Aset → ADA_F187).

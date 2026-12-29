@@ -751,9 +751,10 @@ export async function disposeFixedAsset(
   });
   await db.query(
     `UPDATE fixed_assets
-        SET status = 'DISPOSED', disposal_date = $1, disposal_proceeds = $2, disposal_gain_loss = $3
+        SET status = 'DISPOSED', disposal_date = $1, disposal_proceeds = $2, disposal_gain_loss = $3,
+            disposal_journal_id = $6
       WHERE id = $4 AND company_id = $5`,
-    [date, fmt(proceeds), fmt(gainLoss), id, ctx.companyId],
+    [date, fmt(proceeds), fmt(gainLoss), id, ctx.companyId, journal.id],
   );
   await audit(db, {
     companyId: ctx.companyId,

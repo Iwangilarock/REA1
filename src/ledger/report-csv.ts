@@ -6,6 +6,7 @@ import {
   assetsByLocation,
   assetsByCategoryReport,
   fixedAssetChangesReport,
+  fixedAssetJournalReport,
   fixedAssetDetailReport,
   fxGainLossReport,
   salesCheckinsReport,
@@ -507,6 +508,19 @@ export async function buildReportCsv(
       return {
         filename: `fixed-asset-changes${suffix([q.from, q.to])}.csv`,
         header: ["Nomor Aset", "Nama Aset", "Kategori", "Tanggal", "Jenis", "Keterangan", "Nilai", "Nilai Buku"],
+        rows,
+      };
+    }
+    case "fixed-asset-journal": {
+      const r = await fixedAssetJournalReport(db, companyId, q.assetId, q.from, q.to);
+      const rows: Cell[][] = r.rows.map((x) => [
+        x.journalNumber, x.date, x.kind, x.assetNumber, x.assets.map((a) => a.name).join(", "),
+        x.memo, x.debit, x.credit, String(x.lines), x.status,
+      ]);
+      rows.push(["Jumlah", "", "", "", "", String(r.totals.journals), r.totals.debit, r.totals.credit, String(r.totals.lines), ""]);
+      return {
+        filename: `fixed-asset-journal${suffix([q.from, q.to])}.csv`,
+        header: ["Nomor Jurnal", "Tanggal", "Jenis", "Nomor Aset", "Nama Aset", "Keterangan", "Debit", "Kredit", "Baris", "Status"],
         rows,
       };
     }

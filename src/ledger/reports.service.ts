@@ -845,6 +845,131 @@ export async function fixedAssetChangesReport(
   };
 }
 
+export async function fixedAssetJournalReport(
+  db: Queryable,
+  companyId: string,
+  assetId?: string,
+  fromInput?: string,
+  toInput?: string,
+) {
+  const from = fromInput && fromInput !== "" ? fromInput : undefined;
+  const to = toInput && toInput !== "" ? toInput : undefined;
+  if (from && !isValidDate(from)) throw new LedgerError("Invalid date", 400);
+  if (to && !isValidDate(to)) throw new LedgerError("Invalid date", 400);
+  if (from && to && from > to) throw new LedgerError("from must be <= to", 400);
+
+  const assetFilter = assetId && assetId !== "" ? assetId : null;
+  if (assetFilter) {
+    const a = await db.query(`SELECT 1 FROM fixed_assets WHERE id = $1 AND company_id = $2`, [assetFilter, companyId]);
+    if (!a.rows.length) throw new LedgerError("Fixed asset not found", 404);
+  }
+
+  const r = await db.query<{
+    journal_id: string; number: string; date: string | Date; memo: string; journal_status: string;
+    asset_id: string; asset_number: string; asset_name: string; kind: string;
+  }>(
+    `WITH src AS (
+       SELECT fa.journal_id AS journal_id, fa.id AS asset_id, 'PEROLEHAN' AS kind
+         FROM fixed_assets fa
+        WHERE fa.company_id = $1 AND fa.status <> 'VOID' AND fa.journal_id IS NOT NULL
+       UNION ALL
+       SELECT adj.journal_id, adj.asset_id, 'PENYESUAIAN'
+         FROM fixed_asset_adjustments adj
+        WHERE adj.company_id = $1 AND adj.journal_id IS NOT NULL
+       UNION ALL
+       SELECT dr.journal_id, l.asset_id, 'PENYUSUTAN'
+         FROM depreciation_run_lines l
+         JOIN depreciation_runs dr ON dr.id = l.run_id AND dr.status = 'POSTED'
+        WHERE l.company_id = $1 AND dr.journal_id IS NOT NULL
+       UNION ALL
+       SELECT fa.disposal_journal_id, fa.id, 'DISPOSISI'
+         FROM fixed_assets fa
+        WHERE fa.company_id = $1 AND fa.disposal_journal_id IS NOT NULL
+     )
+     SELECT s.kind, s.asset_id, fa.number AS asset_number, fa.name AS asset_name,
+            j.id AS journal_id, j.number, j.date, j.memo, j.status AS journal_status
+       FROM src s
+       JOIN journals j ON j.id = s.journal_id
+       JOIN fixed_assets fa ON fa.id = s.asset_id
+      WHERE ($2::uuid IS NULL OR s.asset_id = $2::uuid)
+        AND ($3::date IS NULL OR j.date >= $3::date)
+        AND ($4::date IS NULL OR j.date <= $4::date)
+      ORDER BY j.date, j.number, fa.number`,
+    [companyId, assetFilter, from ?? null, to ?? null],
+  );
+
+  const journalIds = [...new Set(r.rows.map((x) => x.journal_id))];
+  const totalsQ = journalIds.length
+    ? await db.query<{ journal_id: string; debit: string; credit: string; lines: number }>(
+        `SELECT journal_id, COALESCE(SUM(debit),0) AS debit, COALESCE(SUM(credit),0) AS credit, COUNT(*)::int AS lines
+           FROM journal_lines WHERE company_id = $1 AND journal_id = ANY($2::uuid[])
+          GROUP BY journal_id`,
+        [companyId, journalIds],
+      )
+    : { rows: [] as { journal_id: string; debit: string; credit: string; lines: number }[] };
+  const lineByJournal = new Map(totalsQ.rows.map((x) => [x.journal_id, x]));
+
+  const dstr = (v: string | Date) => (typeof v === "string" ? v.slice(0, 10) : v.toISOString().slice(0, 10));
+  type AssetRef = { id: string; number: string; name: string };
+  type Row = {
+    journalId: string; journalNumber: string; date: string; kind: string; memo: string;
+    status: string; assets: AssetRef[]; assetNumber: string; assetCount: number;
+    debit: string; credit: string; lines: number;
+  };
+  const byJournal = new Map<string, Row & { _seen: Set<string> }>();
+  for (const x of r.rows) {
+    const existing = byJournal.get(x.journal_id);
+    if (!existing) {
+      const agg = lineByJournal.get(x.journal_id);
+      byJournal.set(x.journal_id, {
+        journalId: x.journal_id,
+        journalNumber: x.number,
+        date: dstr(x.date),
+        kind: x.kind,
+        memo: x.memo ?? "",
+        status: x.journal_status,
+        assets: [{ id: x.asset_id, number: x.asset_number, name: x.asset_name }],
+        assetNumber: x.asset_number,
+        assetCount: 1,
+        debit: fmt(dec(agg?.debit ?? "0")),
+        credit: fmt(dec(agg?.credit ?? "0")),
+        lines: agg?.lines ?? 0,
+        _seen: new Set([x.asset_id]),
+      });
+    } else if (!existing._seen.has(x.asset_id)) {
+      existing._seen.add(x.asset_id);
+      existing.assets.push({ id: x.asset_id, number: x.asset_number, name: x.asset_name });
+      existing.assetNumber = existing.assets.map((a) => a.number).join(", ");
+      existing.assetCount = existing.assets.length;
+    }
+  }
+  const rows: Row[] = [...byJournal.values()].map((x) => {
+    const { _seen: _ignored, ...row } = x;
+    return row;
+  });
+  const byKind: Record<string, number> = { PEROLEHAN: 0, PENYESUAIAN: 0, PENYUSUTAN: 0, DISPOSISI: 0 };
+  let tDebit = 0n, tCredit = 0n, tLines = 0;
+  for (const row of rows) {
+    byKind[row.kind] = (byKind[row.kind] ?? 0) + 1;
+    tDebit += dec(row.debit);
+    tCredit += dec(row.credit);
+    tLines += row.lines;
+  }
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    assetId: assetFilter,
+    rows,
+    totals: {
+      journals: rows.length,
+      lines: tLines,
+      debit: fmt(tDebit),
+      credit: fmt(tCredit),
+      byKind,
+    },
+  };
+}
+
 export async function fixedAssetDetailReport(db: Queryable, companyId: string, asOf?: string) {
   if (asOf !== undefined && asOf !== "" && !isValidDate(asOf)) throw new LedgerError("Invalid asOf", 400);
   const asOfDate = asOf && asOf !== "" ? asOf : null;
