@@ -120,6 +120,13 @@ import {
   markCoretaxUploaded,
   parseCoretaxXml,
 } from "./coretax.service.js";
+import {
+  createTaxReturnNote,
+  getTaxReturnNote,
+  listTaxReturnNotes,
+  taxReturnNoteCsv,
+  voidTaxReturnNote,
+} from "./tax-return-note.service.js";
 
 async function ctxOf(req: Request) {
   const db = await getDb();
@@ -280,6 +287,67 @@ export class TaxController {
     await requireModulePermission(db, ctx, "tax");
     requireWrite(ctx);
     return voidTaxInvoice(db, ctx, id);
+  }
+
+  // F202: Nota Retur Pajak PPN (dokumen + penomoran + tautan ke retur penjualan/pembelian).
+  @Get("tax-return-notes")
+  async listReturnNotes(
+    @Req() req: Request,
+    @Query("direction") direction?: string,
+    @Query("returnType") returnType?: string,
+    @Query("returnId") returnId?: string,
+    @Query("status") status?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return listTaxReturnNotes(db, ctx.companyId, { direction, returnType, returnId, status, from, to });
+  }
+
+  @Get("tax-return-notes.csv")
+  async returnNotesCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("direction") direction?: string,
+    @Query("returnType") returnType?: string,
+    @Query("returnId") returnId?: string,
+    @Query("status") status?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await taxReturnNoteCsv(db, ctx.companyId, { direction, returnType, returnId, status, from, to });
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  @Post("tax-return-notes")
+  async createReturnNote(
+    @Req() req: Request,
+    @Body() body: { returnType?: string; returnId?: string; date?: string; number?: string; counterpartNpwp?: string; memo?: string },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    return createTaxReturnNote(db, ctx, body ?? {});
+  }
+
+  @Get("tax-return-notes/:id")
+  async getReturnNote(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return getTaxReturnNote(db, ctx.companyId, id);
+  }
+
+  @Post("tax-return-notes/:id/void")
+  async voidReturnNote(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    return voidTaxReturnNote(db, ctx, id);
   }
 
   @Get("reports/vat-return")

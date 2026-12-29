@@ -252,8 +252,14 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
 - **Status di accurate-replica**: **ADA (dasar)**. `POST` retur penjualan/pembelian menerima `taxAmount`
   manual; jurnal balik PPN eksplisit (`PPN Keluaran 2110` D untuk retur penjualan; `PPN Masukan 1150` K untuk
   retur pembelian); validasi total + PPN ≤ sisa faktur (`salesInvoiceRemaining`/`purchaseInvoiceRemaining`);
-  refund bank opsional; UI tab retur penjualan/pembelian dengan input PPN. Belum ada dokumen Nota Retur
-  atau ekspor nota retur.
+  refund bank opsional; UI tab retur penjualan/pembelian dengan input PPN.
+  **F202**: dokumen Nota Retur Pajak (`tax_return_notes`, migrasi `0116_f202_tax_return_notes.sql`) —
+  terbit dari retur ber-PPN (PPN > 0; retur tanpa PPN ditolak 400), arah `OUTPUT` (prefix `NR`, nota retur
+  keluaran) / `INPUT` (prefix `NRI`, nota retur masukan), tautan `return_type`/`return_id`/`invoice_id`,
+  `dpp`/`ppn` dari retur, tanggal tidak boleh sebelum tanggal faktur asal, satu nota POSTED per retur
+  (unique partial index), nomor manual unik opsional, void → bisa terbit ulang; route
+  `GET/POST /api/v1/tax-return-notes`, `GET /tax-return-notes/:id`, `POST /tax-return-notes/:id/void`,
+  `GET /tax-return-notes.csv`; UI panel "Nota Retur Pajak (PPN)" di tab Pajak; test `test/f202-nota-retur.test.ts`.
 
 ### 2.10 Pajak lain yang dihitung manual: PPh Final UMKM 0,5%, PPh 22, PPh 4(2), PPh 26, PPh 15, PPh 21 freelance
 
@@ -564,7 +570,7 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
 | Pajak faktur penjualan/pembelian | BELUM | **ADA** — `taxAmount` tingkat header faktur penjualan & pembelian, jurnal PPN `2110`/`1150`, impor PPN `purchase-import-vats` (3 route) |
 | Referensi kode pajak pada Barang & Jasa | BELUM | **ADA (F118)** — `items.tax_code_ref` (maks 30), `items.sales_tax_id` (PPN_OUT), `items.purchase_tax_id` (PPN_IN/PPH23) (`0090_f118_item_tax_reference.sql`); PPN faktur otomatis dari tarif master saat `taxAmount` kosong; `resolveItemTax`, `defaultItemTaxId`, `getTaxRate`, `taxFromRate` (`tax.service.ts`); test `test/f118-item-tax-reference.test.ts` |
 | Pajak uang muka & PPh 23 potong | BELUM | **ADA (SEBAGIAN)** — DP penjualan/pembelian 14 route (`down-payments.service.ts`); pemotongan PPh 23 via `pph23-withholdings` (4 route), PPh Final via `pph-final-withholdings` (4 route) |
-| Retur + PPN | BELUM | **ADA** — retur penjualan/pembelian dengan PPN, jurnal balik PPN |
+| Retur + PPN | BELUM | **ADA** — retur penjualan/pembelian dengan PPN, jurnal balik PPN; **F202**: dokumen Nota Retur Pajak (`tax-return-notes` + `.csv`, keluaran `NR-` / masukan `NRI-`) |
 | Faktur pajak keluaran/masukan (NSFP) | BELUM | **ADA** — `tax-invoice-serials` (2 route), `tax-invoices` (4 route: list, create, email, void); nomor `PREFIX-YYYY-NNNNNNNN`; kolom `transaction_code`, `ppnbm`, `creditable`, `emailed_at` |
 | e-Faktur CTAS / Legacy | BELUM | **ADA (SEBAGIAN)** — `coretax-xml` 6 route (preview, generate, import, download, uploaded) + `djp` 4 route (`0067_f65_djp_uploads.sql`); ekspor CTAS/Legacy CSV ada di `src/ledger/tax.service.ts:362-469` |
 | Email Faktur Pajak | BELUM | **ADA** — `POST /tax-invoices/:id/email`, kolom `emailed_at`, `emailed_to` |

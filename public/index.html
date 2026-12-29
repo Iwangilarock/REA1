@@ -2239,6 +2239,19 @@
           </div>
           <p id="efMsg" class="msg"></p>
 
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Nota Retur Pajak (PPN)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Jenis Retur<select id="tnType"><option value="SALES">Retur Penjualan (Keluaran)</option><option value="PURCHASE">Retur Pembelian (Masukan)</option></select></label>
+            <label>Dokumen Retur<select id="tnReturn"></select></label>
+            <label>Tanggal<input id="tnDate" type="date" /></label>
+            <label>NPWP Lawan<input id="tnNpwp" /></label>
+            <label>Keterangan<input id="tnMemo" /></label>
+            <button id="tnSave">Terbitkan Nota Retur</button>
+            <button id="tnCsv" class="ghost">CSV Nota Retur</button>
+          </div>
+          <p id="tnMsg" class="msg"></p>
+          <table><thead><tr><th>Nomor</th><th>Tanggal</th><th>Arah</th><th>No Retur</th><th>No Faktur Asal</th><th>Lawan</th><th>NPWP</th><th class="num">DPP</th><th class="num">PPN</th><th>Status</th><th></th></tr></thead><tbody id="tnBody"></tbody></table>
+
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Upload Otomatis e-Faktur / e-Bupot ke DJP</h3>
           <div class="row" style="margin-bottom:8px">
             <label>Jenis<select id="djpType"><option value="EFAKTUR">e-Faktur (PPN)</option><option value="EBUPOT">e-Bupot (Coretax)</option></select></label>
@@ -7933,6 +7946,7 @@
       async function loadTaxTab() {
         const today = new Date().toISOString().slice(0, 10);
         if (!$("tiDate").value) $("tiDate").value = today;
+        if (!$("tnDate").value) $("tnDate").value = today;
         if (!$("prDate").value) $("prDate").value = today;
         if (!$("vatMonth").value) $("vatMonth").value = today.slice(0, 7);
         if (!$("efMonth").value) $("efMonth").value = today.slice(0, 7);
@@ -8065,7 +8079,7 @@
             if (ppn === null) return;
             const description = prompt("Keterangan baru (kosong = sama)");
             if (description === null) return;
-            const body: any = {};
+            const body = {};
             if (dpp !== "") body.dpp = dpp;
             if (ppn !== "") body.ppn = ppn;
             if (description !== "") body.description = description;
@@ -8077,6 +8091,19 @@
             catch (e2) { setMsg("tiMsg", e2.message, "err"); }
           });
         } catch (e) { setMsg("tiMsg", e.message, "err"); }
+        try {
+          const tnType = $("tnType").value;
+          const [notes, srets, prets] = await Promise.all([api("/tax-return-notes"), api("/sales-returns"), api("/purchase-returns")]);
+          const rets = ((tnType === "SALES" ? srets.data : prets.data) || []).filter((r2) => r2.status === "POSTED" && Number(r2.tax_amount) > 0);
+          const cur = $("tnReturn").value;
+          $("tnReturn").innerHTML = rets.map((r2) => `<option value="${r2.id}">${r2.number} · ${r2.customer_name || r2.supplier_name || ""} · PPN ${money(r2.tax_amount)}</option>`).join("");
+          if (cur && rets.some((r2) => r2.id === cur)) $("tnReturn").value = cur;
+          $("tnBody").innerHTML = (notes.data || []).map((x) => `<tr><td>${x.number}</td><td>${x.date}</td><td>${x.direction === "OUTPUT" ? "Keluaran" : "Masukan"}</td><td>${x.returnNumber}</td><td>${x.invoiceNumber}</td><td>${x.counterpartName}</td><td>${x.counterpartNpwp}</td><td class="num">${money(x.dpp)}</td><td class="num">${money(x.ppn)}</td><td>${x.status}</td><td>${x.status === "POSTED" ? `<button class="ghost tnVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
+          $("tnBody").querySelectorAll(".tnVoid").forEach((b) => b.onclick = async () => {
+            try { await api(`/tax-return-notes/${b.dataset.id}/void`, { method: "POST", body: "{}" }); setMsg("tnMsg", "Nota retur di-void", "ok"); await loadTaxTab(); }
+            catch (e2) { setMsg("tnMsg", e2.message, "err"); }
+          });
+        } catch (e) { setMsg("tnMsg", e.message, "err"); }
         try {
           const r = await api("/employees");
           const emps = r.data || [];
@@ -8248,6 +8275,25 @@
           await loadTaxTab();
         } catch (e) { setMsg("tiMsg", e.message, "err"); }
       };
+      $("tnType").onchange = () => loadTaxTab();
+      $("tnSave").onclick = async () => {
+        const returnId = $("tnReturn").value;
+        if (!returnId) { setMsg("tnMsg", "Pilih dokumen retur terlebih dahulu", "err"); return; }
+        try {
+          const body = {
+            returnType: $("tnType").value,
+            returnId,
+            date: $("tnDate").value || undefined,
+            counterpartNpwp: $("tnNpwp").value,
+            memo: $("tnMemo").value,
+          };
+          const r = await api("/tax-return-notes", { method: "POST", body: JSON.stringify(body) });
+          setMsg("tnMsg", `Nota retur ${r.number} diterbitkan`, "ok");
+          $("tnNpwp").value = ""; $("tnMemo").value = "";
+          await loadTaxTab();
+        } catch (e) { setMsg("tnMsg", e.message, "err"); }
+      };
+      $("tnCsv").onclick = () => downloadAuthed("/tax-return-notes.csv", "tnMsg");
       $("tiEmailQueue").onclick = async () => {
         try {
           const m = $("tiEmailMonth").value.trim();
