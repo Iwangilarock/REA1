@@ -17,6 +17,7 @@ import { assertModuleEnabled, getModulePreferenceValues } from "./module-prefere
 import { defaultItemTaxId, getTaxRate, resolveTaxAccount, taxFromRateConfigured } from "./tax.service.js";
 import { resolveFobTerm } from "./shipping.service.js";
 import { recordAutoPph23Withholding } from "./pph23.service.js";
+import { recordAutoPphFinalWithholding } from "./pph-final.service.js";
 import { attachLineAttributes, saveLineAttributes } from "./custom-attribute.service.js";
 
 const SCALE = 10000n;
@@ -1093,6 +1094,7 @@ export async function createPurchasePayment(
     memo?: string; debitAccountId?: string;
     withholdingAmount?: string | number; withholdingNumber?: string;
     taxObject?: string; withholdingRate?: string | number;
+    withholdingKind?: string;
   },
 ) {
   await assertModuleEnabled(db, ctx.companyId, "purchase");
@@ -1118,6 +1120,13 @@ export async function createPurchasePayment(
     if (!body.withholdingNumber || !String(body.withholdingNumber).trim()) {
       throw new LedgerError("withholdingNumber required", 400);
     }
+  }
+  // F201: withholdingKind menentukan jenis PPh; default PPh 23 (perilaku lama).
+  const withholdingKind = body.withholdingKind !== undefined && body.withholdingKind !== null && body.withholdingKind !== ""
+    ? String(body.withholdingKind)
+    : "PPH23";
+  if (!["PPH23", "PPH_4_2", "PPH_22", "PPH_15", "PPH_FINAL", "PPH_24"].includes(withholdingKind)) {
+    throw new LedgerError("Invalid withholding kind", 400);
   }
 
   const bank = await db.query<{ id: string; account_id: string }>(
@@ -1164,7 +1173,32 @@ export async function createPurchasePayment(
   );
 
   let pph23WithholdingId: string | null = null;
-  if (withholding > 0n) {
+  let pphFinalWithholdingId: string | null = null;
+  if (withholding > 0n && withholdingKind !== "PPH23") {
+    pphFinalWithholdingId = await recordAutoPphFinalWithholding(db, ctx, {
+      date: body.date,
+      taxKind: withholdingKind,
+      type: "WITHHELD",
+      counterpartName: inv.supplier_name,
+      contactId: inv.contact_id,
+      taxObject: body.taxObject,
+      baseAmount: amount,
+      rate: body.withholdingRate !== undefined && body.withholdingRate !== null && body.withholdingRate !== ""
+        ? dec(body.withholdingRate)
+        : null,
+      amount: withholding,
+      bankAccountId: bankRow.id,
+      journalId: journal.id,
+      note: `Pembayaran pembelian ${number}`,
+      certificateNumber: String(body.withholdingNumber).trim(),
+      sourceType: "PURCHASE_PAYMENT",
+      sourceId: id,
+    });
+    await db.query(
+      `UPDATE purchase_payments SET pph_final_withholding_id = $1 WHERE id = $2 AND company_id = $3`,
+      [pphFinalWithholdingId, id, ctx.companyId],
+    );
+  } else if (withholding > 0n) {
     pph23WithholdingId = await recordAutoPph23Withholding(db, ctx, {
       date: body.date,
       type: "WITHHELD",
@@ -1217,6 +1251,8 @@ export async function createPurchasePayment(
     withholdingAmount: fmt(withholding),
     withholdingNumber: withholding > 0n ? String(body.withholdingNumber).trim() : "",
     pph23WithholdingId,
+    pphFinalWithholdingId,
+    withholdingKind,
     status: "POSTED",
     invoiceStatus,
     journalId: journal.id,
@@ -1229,7 +1265,7 @@ export async function listPurchasePayments(db: Queryable, companyId: string) {
     `SELECT pp.id, pp.number, pp.date, pp.invoice_id, pi.number AS invoice_number,
             pp.bank_account_id, ba.name AS bank_account_name,
             pp.amount, pp.journal_id, pp.status, pp.memo, pp.created_at,
-            pp.withholding_amount, pp.withholding_number, pp.pph23_withholding_id
+            pp.withholding_amount, pp.withholding_number, pp.pph23_withholding_id, pp.pph_final_withholding_id
        FROM purchase_payments pp
        LEFT JOIN purchase_invoices pi ON pi.id = pp.invoice_id
        LEFT JOIN bank_accounts ba ON ba.id = pp.bank_account_id
@@ -1245,7 +1281,7 @@ export async function getPurchasePayment(db: Queryable, companyId: string, id: s
     `SELECT pp.id, pp.number, pp.date, pp.invoice_id, pi.number AS invoice_number,
             pp.bank_account_id, ba.name AS bank_account_name,
             pp.amount, pp.journal_id, pp.status, pp.memo, pp.created_at,
-            pp.withholding_amount, pp.withholding_number, pp.pph23_withholding_id
+            pp.withholding_amount, pp.withholding_number, pp.pph23_withholding_id, pp.pph_final_withholding_id
        FROM purchase_payments pp
        LEFT JOIN purchase_invoices pi ON pi.id = pp.invoice_id
        LEFT JOIN bank_accounts ba ON ba.id = pp.bank_account_id
@@ -1264,9 +1300,9 @@ export async function voidPurchasePayment(
 ) {
   const r = await db.query<{
     id: string; number: string; invoice_id: string; journal_id: string; status: string;
-    pph23_withholding_id: string | null;
+    pph23_withholding_id: string | null; pph_final_withholding_id: string | null;
   }>(
-    `SELECT id, number, invoice_id, journal_id, status, pph23_withholding_id
+    `SELECT id, number, invoice_id, journal_id, status, pph23_withholding_id, pph_final_withholding_id
        FROM purchase_payments WHERE id = $1 AND company_id = $2`,
     [id, ctx.companyId],
   );
@@ -1283,6 +1319,12 @@ export async function voidPurchasePayment(
     await db.query(
       `UPDATE pph23_withholdings SET status = 'VOID' WHERE id = $1 AND company_id = $2 AND status = 'POSTED'`,
       [pay.pph23_withholding_id, ctx.companyId],
+    );
+  }
+  if (pay.pph_final_withholding_id) {
+    await db.query(
+      `UPDATE pph_final_withholdings SET status = 'VOID' WHERE id = $1 AND company_id = $2 AND status = 'POSTED'`,
+      [pay.pph_final_withholding_id, ctx.companyId],
     );
   }
 
