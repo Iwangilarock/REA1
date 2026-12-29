@@ -45,6 +45,7 @@ import {
   voidManufacturingOrder,
   voidMaterialIssue,
   workOrderMonitorReport,
+  workOrderJournalsReport,
   wipMaterialReport,
 } from "./manufacturing.service.js";
 
@@ -439,6 +440,18 @@ export class ManufacturingController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "manufacturing");
     return finishedGoodsDetailReport(db, ctx.companyId, from, to, item, warehouse);
+  }
+
+  @Get("reports/work-order-journals")
+  async workOrderJournals(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("woId") woId?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "manufacturing");
+    return workOrderJournalsReport(db, ctx.companyId, from, to, woId);
   }
 
   @Get("reports/standard-cost")

@@ -86,7 +86,7 @@ import {
   salesMonthlyChart,
   trialBalance,
 } from "./reports.service.js";
-import { finishedGoodsDetailReport, finishedGoodsReport, materialIssueDetailReport, materialIssueReport, overheadAllocationReport, standardCostReport, wipMaterialReport, workOrderStagesReport } from "./manufacturing.service.js";
+import { finishedGoodsDetailReport, finishedGoodsReport, materialIssueDetailReport, materialIssueReport, overheadAllocationReport, standardCostReport, wipMaterialReport, workOrderJournalsReport, workOrderStagesReport } from "./manufacturing.service.js";
 import {
   accountLedger,
   apLedger,
@@ -582,6 +582,19 @@ export async function buildReportCsv(
         filename: `tahapan-perintah-kerja${suffix([from, to])}.csv`,
         header: ["No Perintah Kerja", "Tanggal WO", "Kode Barang Jadi", "Nama Barang Jadi", "Urutan", "Tahap", "Jenis", "Pemasok Subkon", "Status", "Mulai", "Selesai", "Biaya", "Memo"],
         rows: r.rows.map((x) => [x.woNumber, x.woDate, x.itemCode, x.itemName, String(x.sequence), x.name, x.processType, x.supplierName, x.status, x.startDate ?? "", x.endDate ?? "", x.cost, x.memo]),
+      };
+    }
+    case "work-order-journals": {
+      const r = await workOrderJournalsReport(db, companyId, q.from, q.to, q.woId);
+      const rows: Cell[][] = r.rows.map((x) => [
+        x.woNumber, x.fgCode, x.fgName, x.docType, x.docNumber, x.docDate,
+        x.journalNumber, x.journalDate, x.accountCode, x.accountName, x.memo, x.debit, x.credit,
+      ]);
+      rows.push(["TOTAL", "", "", "", "", "", "", "", "", "", "", r.totals.debit, r.totals.credit]);
+      return {
+        filename: `jurnal-perintah-kerja${suffix([q.from?.replace(/-/g, ""), q.to?.replace(/-/g, "")])}.csv`,
+        header: ["No. WO", "Kode Item", "Nama Item", "Jenis Dokumen", "No. Dokumen", "Tgl Dokumen", "No. Jurnal", "Tgl Jurnal", "Kode Akun", "Nama Akun", "Memo", "Debit", "Kredit"],
+        rows,
       };
     }
     case "standard-cost": {

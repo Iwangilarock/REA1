@@ -1915,6 +1915,105 @@ export async function voidWorkOrderStage(
   return stageOut(await getStageRow(db, ctx.companyId, id));
 }
 
+export async function workOrderJournalsReport(
+  db: Queryable,
+  companyId: string,
+  fromRaw?: string,
+  toRaw?: string,
+  woIdRaw?: string,
+) {
+  const from = optDate(fromRaw);
+  const to = optDate(toRaw);
+  if (from && to && from > to) throw new LedgerError("from must be <= to", 400);
+  const woId = woIdRaw && woIdRaw.trim() !== "" ? woIdRaw.trim() : undefined;
+  const params: unknown[] = [companyId];
+  const cond = ["j.company_id = $1", "j.status = 'POSTED'"];
+  if (from) { params.push(from); cond.push(`j.date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`j.date <= $${params.length}`); }
+  if (woId) {
+    if (ISSUE_UUID_RE.test(woId)) { params.push(woId); cond.push(`wo.id::text = $${params.length}`); }
+    else { params.push(`%${woId}%`); cond.push(`wo.number ILIKE $${params.length}`); }
+  }
+  const q = await db.query<{
+    wo_id: string; wo_number: string; fg_code: string; fg_name: string;
+    doc_type: string; doc_number: string; doc_date: string;
+    journal_id: string; journal_number: string; journal_date: string; memo: string;
+    account_code: string; account_name: string; debit: string; credit: string;
+  }>(
+    `WITH docs AS (
+       SELECT mi.wo_id, 'MATERIAL' AS doc_type, mi.number AS doc_number, mi.date AS doc_date FROM material_issues mi WHERE mi.company_id = $1 AND mi.status = 'POSTED'
+       UNION ALL
+       SELECT ca.wo_id, ca.kind, ca.number, ca.date FROM cost_allocations ca WHERE ca.company_id = $1 AND ca.status = 'POSTED'
+       UNION ALL
+       SELECT fg.wo_id, 'FINISHED', fg.number, fg.date FROM finished_goods_receipts fg WHERE fg.company_id = $1 AND fg.status = 'POSTED'
+       UNION ALL
+       SELECT wo.id, 'CLOSE', wo.number, wo.date FROM work_orders wo WHERE wo.company_id = $1
+     )
+     SELECT wo.id AS wo_id, wo.number AS wo_number, fg.code AS fg_code, fg.name AS fg_name,
+            d.doc_type, d.doc_number, d.doc_date::text AS doc_date,
+            j.id AS journal_id, j.number AS journal_number, j.date::text AS journal_date, j.memo,
+            a.code AS account_code, a.name AS account_name, jl.debit, jl.credit
+       FROM docs d
+       JOIN work_orders wo ON wo.id = d.wo_id AND wo.company_id = $1
+       JOIN items fg ON fg.id = wo.item_id AND fg.company_id = wo.company_id
+       JOIN journals j ON j.company_id = $1 AND j.source = d.doc_number AND j.status = 'POSTED'
+       JOIN journal_lines jl ON jl.journal_id = j.id AND jl.company_id = j.company_id
+       JOIN accounts a ON a.id = jl.account_id AND a.company_id = jl.company_id
+      WHERE ${cond.join(" AND ")}
+      ORDER BY j.date, j.number, jl.id`,
+    params,
+  );
+  let tDebit = 0n, tCredit = 0n;
+  const journals = new Set<string>();
+  const byWo = new Map<string, { woNumber: string; fgCode: string; fgName: string; debit: bigint; credit: bigint; journals: Set<string> }>();
+  const rows = q.rows.map((x) => {
+    const debit = dec(x.debit);
+    const credit = dec(x.credit);
+    tDebit += debit; tCredit += credit;
+    journals.add(x.journal_id);
+    let g = byWo.get(x.wo_id);
+    if (!g) { g = { woNumber: x.wo_number, fgCode: x.fg_code, fgName: x.fg_name, debit: 0n, credit: 0n, journals: new Set<string>() }; byWo.set(x.wo_id, g); }
+    g.debit += debit; g.credit += credit; g.journals.add(x.journal_id);
+    return {
+      woNumber: x.wo_number,
+      fgCode: x.fg_code,
+      fgName: x.fg_name,
+      docType: x.doc_type,
+      docNumber: x.doc_number,
+      docDate: x.doc_date,
+      journalId: x.journal_id,
+      journalNumber: x.journal_number,
+      journalDate: x.journal_date,
+      accountCode: x.account_code,
+      accountName: x.account_name,
+      memo: x.memo,
+      debit: fmt(debit),
+      credit: fmt(credit),
+    };
+  });
+  return {
+    from: from ?? null,
+    to: to ?? null,
+    woId: woId ?? null,
+    rows,
+    byWorkOrder: [...byWo.values()].map((g) => ({
+      woNumber: g.woNumber,
+      fgCode: g.fgCode,
+      fgName: g.fgName,
+      journals: g.journals.size,
+      debit: fmt(g.debit),
+      credit: fmt(g.credit),
+    })),
+    totals: {
+      rows: rows.length,
+      journals: journals.size,
+      workOrders: byWo.size,
+      debit: fmt(tDebit),
+      credit: fmt(tCredit),
+    },
+  };
+}
+
 export async function workOrderStagesReport(
   db: Queryable,
   companyId: string,

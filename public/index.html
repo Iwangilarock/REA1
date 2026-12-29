@@ -1656,6 +1656,8 @@
             <button class="ghost" data-advcsv="material-issues-detail">CSV Rincian Pengambilan Bahan Baku</button>
             <button class="ghost" data-adv="finished-goods">Daftar Penyelesaian Barang Jadi</button>
             <button class="ghost" data-advcsv="finished-goods">CSV Daftar Penyelesaian Barang Jadi</button>
+            <button class="ghost" data-adv="work-order-journals">Jurnal Perintah Kerja</button>
+            <button class="ghost" data-advcsv="work-order-journals">CSV Jurnal Perintah Kerja</button>
             <button class="ghost" data-adv="finished-goods-detail">Rincian Penyelesaian Barang Jadi</button>
             <button class="ghost" data-advcsv="finished-goods-detail">CSV Rincian Penyelesaian Barang Jadi</button>
             <button class="ghost" data-adv="stock-count-sheet">Lembar Penghitungan Stok Fisik</button>
@@ -6760,6 +6762,7 @@
           if ((name === "stock-adjustments" || name === "stock-adjustments-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
           if ((name === "material-issues" || name === "material-issues-detail") && $("advParty").value.trim()) q.set("warehouse", $("advParty").value.trim());
           if ((name === "material-issues" || name === "material-issues-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
+          if (name === "work-order-journals" && $("advParty").value.trim()) q.set("woId", $("advParty").value.trim());
           if ((name === "finished-goods" || name === "finished-goods-detail") && $("advParty").value.trim()) q.set("warehouse", $("advParty").value.trim());
           if ((name === "finished-goods" || name === "finished-goods-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
           if (name === "stock-count-sheet") {
@@ -6783,6 +6786,7 @@
               if ((name === "project-materials" || name === "project-materials-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
               if ((name === "material-issues" || name === "material-issues-detail") && $("advParty").value.trim()) q.set("warehouse", $("advParty").value.trim());
               if ((name === "material-issues" || name === "material-issues-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
+              if (name === "work-order-journals" && $("advParty").value.trim()) q.set("woId", $("advParty").value.trim());
               if ((name === "finished-goods" || name === "finished-goods-detail") && $("advParty").value.trim()) q.set("warehouse", $("advParty").value.trim());
               if ((name === "finished-goods" || name === "finished-goods-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
               if (name === "purchase-process-history" && $("advParty").value.trim()) q.set("supplier", $("advParty").value.trim());
@@ -6916,6 +6920,10 @@
             q.delete("from"); q.delete("to");
             if (src) q.set("year", src.slice(0, 4));
           }
+          if (name === "work-order-journals") {
+            q.delete("party"); q.delete("type");
+            if (party) q.set("woId", party);
+          }
           if (name === "expense-detail") {
             q.delete("party"); q.delete("type");
             if (party) q.set("account", party);
@@ -6957,6 +6965,16 @@
             $("advHead").innerHTML = `<tr><th>Komponen</th><th>Jumlah</th><th>Detail</th></tr>`;
             $("advBody").innerHTML = rows.map((x) => `<tr><td>${x.Komponen}</td><td class="num">${x.Jumlah}</td><td>${x.Detail}</td></tr>`).join("");
             $("advSummary").innerHTML = `Penjualan bersih: <b>${r.netSales}</b> · Laba bersih: <b>${r.netIncome}</b> · Margin: <b>${r.marginPct}%</b>`;
+            setMsg("advMsg", `${rows.length} baris`, "ok");
+            return;
+          }
+          if (name === "work-order-journals") {
+            const rows = r.rows || [];
+            $("nwChart").style.display = "none";
+            $("advHead").innerHTML = `<tr><th>No. WO</th><th>Kode Item</th><th>Nama Item</th><th>Jenis Dokumen</th><th>No. Dokumen</th><th>Tgl Dokumen</th><th>No. Jurnal</th><th>Tgl Jurnal</th><th>Kode Akun</th><th>Nama Akun</th><th>Memo</th><th class="num">Debit</th><th class="num">Kredit</th></tr>`;
+            $("advBody").innerHTML = rows.map((x) => `<tr><td>${x.woNumber}</td><td>${x.fgCode}</td><td>${x.fgName}</td><td>${x.docType}</td><td>${x.docNumber}</td><td>${x.docDate}</td><td>${x.journalNumber}</td><td>${x.journalDate}</td><td>${x.accountCode}</td><td>${x.accountName}</td><td>${x.memo}</td><td class="num">${x.debit}</td><td class="num">${x.credit}</td></tr>`).join("");
+            const wos = (r.byWorkOrder || []).map((a) => `${a.woNumber} ${a.fgCode}: <b>D ${a.debit} / K ${a.credit}</b>`).join(" · ");
+            $("advSummary").innerHTML = `Total debit: <b>${r.totals.debit}</b> · Total kredit: <b>${r.totals.credit}</b> · ${r.totals.rows} baris · ${r.totals.journals} jurnal · ${r.totals.workOrders} perintah kerja<br>${wos}`;
             setMsg("advMsg", `${rows.length} baris`, "ok");
             return;
           }
