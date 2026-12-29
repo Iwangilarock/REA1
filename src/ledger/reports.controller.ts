@@ -36,6 +36,7 @@ import {
   grossProfitByCategory,
   salesByBrand,
   salesMatrix,
+  umkmFinalTaxReport,
   priceAdjustmentReport,
   profitAfterTax,
   netWorthChart,
@@ -606,6 +607,15 @@ export class ReportsController {
   ) {
     const { db, ctx } = await ctxOf(req);
     return salesMatrix(db, ctx.companyId, from, to, rows);
+  }
+
+  @Get("reports/umkm-final-tax")
+  async umkmFinalTax(
+    @Req() req: Request,
+    @Query("year") year?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    return umkmFinalTaxReport(db, ctx.companyId, year);
   }
 
   @Get("reports/price-adjustments")

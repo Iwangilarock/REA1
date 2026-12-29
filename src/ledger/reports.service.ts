@@ -6868,3 +6868,82 @@ export async function bestSellingItemsReport(
     totals: { items: all.length, qtySold: fmt(tQty), revenue: fmt(tRev) },
   };
 }
+
+const UMKM_MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+
+// F180: laporan PPh Final UMKM 0,5% (PP 55/2022) — omzet bruto (DPP tanpa PPN) dikurangi retur, bebas pajak s.d. Rp500 juta/tahun.
+export async function umkmFinalTaxReport(db: Queryable, companyId: string, yearRaw?: string) {
+  const year = yearRaw && yearRaw.trim() !== "" ? Number(yearRaw.trim()) : new Date().getUTCFullYear();
+  if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new LedgerError("Invalid year", 400);
+  const start = `${year}-01-01`;
+  const end = `${year}-12-31`;
+  const [sales, returns] = await Promise.all([
+    db.query<{ ym: string; amount: string; documents: number }>(
+      `SELECT to_char(date, 'YYYY-MM') AS ym, COALESCE(SUM(total), 0) AS amount, COUNT(*)::int AS documents
+         FROM sales_invoices
+        WHERE company_id = $1 AND status IN ('POSTED','PAID') AND date >= $2::date AND date <= $3::date
+        GROUP BY 1`,
+      [companyId, start, end],
+    ),
+    db.query<{ ym: string; amount: string; documents: number }>(
+      `SELECT to_char(date, 'YYYY-MM') AS ym, COALESCE(SUM(total), 0) AS amount, COUNT(*)::int AS documents
+         FROM sales_returns
+        WHERE company_id = $1 AND status = 'POSTED' AND date >= $2::date AND date <= $3::date
+        GROUP BY 1`,
+      [companyId, start, end],
+    ),
+  ]);
+  const salesByMonth = new Map(sales.rows.map((r) => [r.ym, r]));
+  const returnsByMonth = new Map(returns.rows.map((r) => [r.ym, r]));
+  const exemption = dec("500000000");
+  let cumulative = 0n;
+  let previousTax = 0n;
+  let totalSales = 0n;
+  let totalReturns = 0n;
+  const months = [];
+  for (let m = 1; m <= 12; m++) {
+    const ym = `${year}-${String(m).padStart(2, "0")}`;
+    const sale = salesByMonth.get(ym);
+    const ret = returnsByMonth.get(ym);
+    const salesAmount = dec(sale?.amount ?? "0");
+    const returnsAmount = dec(ret?.amount ?? "0");
+    const omzet = salesAmount - returnsAmount;
+    totalSales += salesAmount;
+    totalReturns += returnsAmount;
+    cumulative += omzet;
+    const taxableBase = cumulative > exemption ? cumulative - exemption : 0n;
+    const cumulativeTax = (taxableBase * 5n + 500n) / 1000n; // 0,5% dari dasar pengenaan
+    const monthlyTax = cumulativeTax - previousTax;
+    previousTax = cumulativeTax;
+    months.push({
+      month: ym,
+      label: `${UMKM_MONTHS[m - 1]} ${year}`,
+      invoices: sale?.documents ?? 0,
+      returns: ret?.documents ?? 0,
+      sales: fmt(salesAmount),
+      salesReturns: fmt(returnsAmount),
+      omzet: fmt(omzet),
+      cumulativeOmzet: fmt(cumulative),
+      taxableBase: fmt(taxableBase),
+      pphFinal: fmt(monthlyTax),
+      cumulativeTax: fmt(cumulativeTax),
+    });
+  }
+  const totalOmzet = totalSales - totalReturns;
+  const totalTaxableBase = cumulative > exemption ? cumulative - exemption : 0n;
+  const totalTax = (totalTaxableBase * 5n + 500n) / 1000n;
+  return {
+    year,
+    rate: "0.5",
+    exemptionLimit: fmt(exemption),
+    months,
+    totals: {
+      sales: fmt(totalSales),
+      salesReturns: fmt(totalReturns),
+      omzet: fmt(totalOmzet),
+      taxableBase: fmt(totalTaxableBase),
+      pphFinal: fmt(totalTax),
+    },
+    rule: "PP 55/2022 — PPh final 0,5% atas peredaran bruto di atas Rp500.000.000 per tahun; omzet = DPP penjualan (tanpa PPN) dikurangi retur penjualan terposting.",
+  };
+}

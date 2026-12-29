@@ -35,6 +35,7 @@ import {
   grossProfitByCategory,
   salesByBrand,
   salesMatrix,
+  umkmFinalTaxReport,
   priceAdjustmentReport,
   netWorthChart,
   salesVsProfit,
@@ -720,6 +721,34 @@ export async function buildReportCsv(
           x.qty,
           x.amount,
         ]),
+      };
+    }
+    case "umkm-final-tax": {
+      const r = await umkmFinalTaxReport(db, companyId, q.year);
+      return {
+        filename: `umkm-final-tax-${r.year}.csv`,
+        header: [
+          "Bulan",
+          "Faktur",
+          "Retur",
+          "Penjualan (DPP)",
+          "Retur Penjualan",
+          "Peredaran Bruto",
+          "Kumulatif Omzet",
+          "Dasar Pengenaan Pajak",
+          "PPh Final 0,5%",
+          "Kumulatif PPh",
+        ],
+        rows: [
+          ...r.months.map((x) => [
+            x.label, x.invoices, x.returns, x.sales, x.salesReturns, x.omzet,
+            x.cumulativeOmzet, x.taxableBase, x.pphFinal, x.cumulativeTax,
+          ]),
+          [
+            "TOTAL", "", "", r.totals.sales, r.totals.salesReturns, r.totals.omzet,
+            r.totals.omzet, r.totals.taxableBase, r.totals.pphFinal, r.totals.pphFinal,
+          ],
+        ],
       };
     }
     case "price-adjustments": {

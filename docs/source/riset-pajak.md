@@ -274,8 +274,7 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
 - **Aturan penting**: PPh final UMKM 0,5% dihitung dari **peredaran bruto (omzet)** tidak termasuk PPN; sejak
   2025 batas omzet bebas PPh final Rp500 juta setahun; PPh 26 bukan biaya yang bisa dipotong kecuali
   membawa dokumen; jangan pakai akun PPN untuk pajak final.
-- **Status di accurate-replica**: **BELUM**. Tidak ada jenis pajak PPh 22/26/15/4(2)/final UMKM di master
-  (kind terkunci di 4 nilai), tidak ada kalkulator omzet × 0,5%.
+- **Status di accurate-replica**: **SEBAGIAN (F180)** — laporan `GET /api/v1/reports/umkm-final-tax?year=YYYY` (CSV `export?report=umkm-final-tax&year=`) menghitung peredaran bruto bulanan (DPP penjualan tanpa PPN dikurangi retur penjualan terposting), bebas pajak Rp500 juta/tahun secara kumulatif, PPh final 0,5% atas kelebihannya per bulan beserta kumulatif; UI tombol "PPh Final UMKM 0,5%" + CSV di panel laporan lanjutan. Master jenis pajak sudah 9 jenis (termasuk `PPH_FINAL`, `PPH_22`, `PPH_24`, `PPH_4_2`); belum ada jurnal akrual/setor otomatis PPh Final UMKM dan pemotongan PPh 15/22/26 otomatis.
 
 ### 2.11 Rekonsiliasi PPN Lebih/Kurang Bayar
 
@@ -564,9 +563,9 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
 | Pencatatan gaji + PPh 21 | BELUM | **ADA** — `payrolls`, `employees` 24 kolom, `src/ledger/pph21.ts` (`PTKP`, `PTKP_STATUSES`, `TER_TABLE_A/B/C`, `pph21Annual`, `pph21Ter`), test `test/f67-payroll-complete.test.ts` |
 | SPT PPh 21 / 1721 / 1721-A1 / 1721-VI / bukti potong / e-PPh 2126 | BELUM | **ADA** — `reports/spt-1721` (+ 5 CSV), `reports/form-1721-vi`, `reports/pph21-1721`, `reports/pph21-1721-a1`, `reports/pph21-spt`, `reports/pph21-summary`, `reports/epph-2326` (+`.csv`) |
 | SPT PPh 23 / 15 / ePPh 2326 / 1771 | BELUM | **ADA (SEBAGIAN)** — `reports/pph23-return`, `reports/pph23-bupot`, `reports/pph-final-return`, `reports/pph-final-bupot`, `reports/pph-unifikasi`, `reports/pph-unifikasi-bupot`, `reports/epph-1771` (+`.csv`), `reports/epph-2326`, `reports/pph15-return` (+`.csv`), `reports/pph15-bupot` (F159) |
-| PPh Final UMKM 0,5%, PPh 22, PPh 26, PPh 4(2) | BELUM | **SEBAGIAN** — master pajak 9 jenis termasuk `PPH_FINAL`, `PPH_22`, `PPH_24`, `PPH_4_2`; pemotongan `pph-final-withholdings` (`PPH_FINAL`); PPh 22 impor via `purchase-import-vats`; belum kalkulator UMKM 0,5% dan pemotongan PPh 15/22/26 otomatis |
+| PPh Final UMKM 0,5%, PPh 22, PPh 26, PPh 4(2) | BELUM | **SEBAGIAN** — master pajak 9 jenis termasuk `PPH_FINAL`, `PPH_22`, `PPH_24`, `PPH_4_2`; pemotongan `pph-final-withholdings` (`PPH_FINAL`); PPh 22 impor via `purchase-import-vats`; laporan & kalkulasi PPh Final UMKM 0,5% via `reports/umkm-final-tax` (F180); belum pemotongan PPh 15/22/26 otomatis |
 | SPT PPh 23 / 15 / ePPh 2326 / 1771 | BELUM | **ADA** — PPh 23 (F55: ekspor CSV ePPh 2326 PPh 23/26 + ePPh 1771 Lampiran III PPh 23, `src/ledger/epph.service.ts`); PPh 15 (F159: `reports/pph15-return` + `.csv`, `reports/pph15-bupot`) |
-| PPh Final UMKM 0,5%, PPh 22, PPh 26, PPh 4(2) | BELUM | **BELUM** |
+| PPh Final UMKM 0,5%, PPh 22, PPh 26, PPh 4(2) | BELUM | **SEBAGIAN** — laporan/kalkulasi PPh Final UMKM 0,5% (`reports/umkm-final-tax`, F180) |
 
 Catatan: `docs/FITUR-ACCURATE.md` perlu diperbarui agar status Pajak/Pencatatan Gaji/SmartLink tidak lagi
 ditulis "BELUM" secara seragam; dokumen ini tidak mengubah file itu (hanya `docs/source/riset-pajak.md`).

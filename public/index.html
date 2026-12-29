@@ -1662,6 +1662,8 @@
             <button class="ghost" data-advcsv="stock-count-sheet">CSV Lembar Penghitungan Stok Fisik</button>
             <button class="ghost" data-adv="best-selling-items">Barang Paling Laku</button>
             <button class="ghost" data-advcsv="best-selling-items">CSV Barang Paling Laku</button>
+            <button class="ghost" data-adv="umkm-final-tax">PPh Final UMKM 0,5%</button>
+            <button class="ghost" data-advcsv="umkm-final-tax">CSV PPh Final UMKM 0,5%</button>
             <button class="ghost" data-adv="ar-ledger">Buku Besar Piutang</button>
             <button class="ghost" data-adv="ap-ledger">Buku Besar Utang</button>
             <button class="ghost" data-adv="payments-receipts">Penerimaan/Pembayaran</button>
@@ -6762,6 +6764,11 @@
             if ($("advParty").value.trim()) q.set("category", $("advParty").value.trim());
             if ($("advItem") && $("advItem").value) q.set("item", $("advItem").value);
           }
+          if (name === "umkm-final-tax") {
+            const src = $("advFrom").value || $("advTo").value || "";
+            q.delete("from"); q.delete("to");
+            if (src) q.set("year", src.slice(0, 4));
+          }
               if ((name === "stock-adjustments" || name === "stock-adjustments-detail") && $("advParty").value.trim()) q.set("warehouse", $("advParty").value.trim());
               if ((name === "stock-adjustments" || name === "stock-adjustments-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
               if ((name === "project-materials" || name === "project-materials-detail") && $("advItem") && $("advItem").value) q.set("item", $("advItem").value);
@@ -6895,6 +6902,11 @@
             if ($("advParty").value.trim()) q.set("category", $("advParty").value.trim());
             if ($("advItem") && $("advItem").value) q.set("item", $("advItem").value);
           }
+          if (name === "umkm-final-tax") {
+            const src = $("advFrom").value || $("advTo").value || "";
+            q.delete("from"); q.delete("to");
+            if (src) q.set("year", src.slice(0, 4));
+          }
           if (name === "down-payment-card") {
             if ($("advType").value) { q.delete("type"); q.set("kind", $("advType").value); }
             if ($("advFrom").value === "" && $("advTo").value === "") { q.delete("from"); q.delete("to"); }
@@ -6933,6 +6945,15 @@
             $("advBody").innerHTML = rows.map((x) => `<tr><td>${x.Komponen}</td><td class="num">${x.Jumlah}</td><td>${x.Detail}</td></tr>`).join("");
             $("advSummary").innerHTML = `Penjualan bersih: <b>${r.netSales}</b> · Laba bersih: <b>${r.netIncome}</b> · Margin: <b>${r.marginPct}%</b>`;
             setMsg("advMsg", `${rows.length} baris`, "ok");
+            return;
+          }
+          if (name === "umkm-final-tax") {
+            const rows = r.months || [];
+            $("nwChart").style.display = "none";
+            $("advHead").innerHTML = `<tr><th>Bulan</th><th class="num">Faktur</th><th class="num">Retur</th><th class="num">Penjualan (DPP)</th><th class="num">Retur Penjualan</th><th class="num">Peredaran Bruto</th><th class="num">Kumulatif Omzet</th><th class="num">Dasar Pengenaan Pajak</th><th class="num">PPh Final 0,5%</th><th class="num">Kumulatif PPh</th></tr>`;
+            $("advBody").innerHTML = rows.map((x) => `<tr><td>${x.label}</td><td class="num">${x.invoices}</td><td class="num">${x.returns}</td><td class="num">${x.sales}</td><td class="num">${x.salesReturns}</td><td class="num">${x.omzet}</td><td class="num">${x.cumulativeOmzet}</td><td class="num">${x.taxableBase}</td><td class="num">${x.pphFinal}</td><td class="num">${x.cumulativeTax}</td></tr>`).join("");
+            $("advSummary").innerHTML = `Tahun <b>${r.year}</b> · Tarif <b>${r.rate}%</b> · Bebas pajak s.d. <b>${r.exemptionLimit}</b> · Omzet: <b>${r.totals.omzet}</b> · DPP: <b>${r.totals.taxableBase}</b> · PPh Final: <b>${r.totals.pphFinal}</b>`;
+            setMsg("advMsg", `${rows.length} bulan — ${r.rule}`, "ok");
             return;
           }
           if (name === "sales-matrix") {
