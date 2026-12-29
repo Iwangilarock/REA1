@@ -1829,6 +1829,16 @@
           <p id="rfMsg" class="msg"></p>
           <table><thead><tr><th>Nama</th><th>Laporan</th><th>Konfigurasi</th><th></th></tr></thead><tbody id="rfBody"></tbody></table>
 
+          <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Kustomisasi Kolom Laporan (F191)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <label>Nama View<input id="rvName" placeholder="Neraca Ringkas" /></label>
+            <label>Laporan<input id="rvReport" placeholder="trial-balance" /></label>
+            <label style="flex:1 1 260px">Kolom (pisah koma, urut)<input id="rvCols" placeholder="Kode Akun, Nama Akun, Saldo" /></label>
+            <button id="rvSave">Simpan View</button>
+          </div>
+          <p id="rvMsg" class="msg"></p>
+          <table><thead><tr><th>Nama</th><th>Laporan</th><th>Kolom</th><th></th></tr></thead><tbody id="rvBody"></tbody></table>
+
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Tutup Buku Periode</h3>
           <div class="row" style="margin-bottom:8px">
             <label>Periode<input id="clPeriod" type="month" /></label>
@@ -7213,6 +7223,35 @@
           } catch (e) { setMsg("rfMsg", e.message, "err"); }
         };
         loadReportFormats();
+      }
+      async function loadReportViews() {
+        if (!$("rvBody")) return;
+        try {
+          const r = await api("/report-views");
+          $("rvBody").innerHTML = (r.data || []).map((v) => `<tr><td>${v.name}</td><td>${v.report}</td><td><code>${(v.columns || []).join(", ")}</code></td><td><button class="ghost" data-rv-export="${v.id}">Export CSV</button> <button class="ghost" data-rv-del="${v.id}">Hapus</button></td></tr>`).join("");
+          $("rvBody").querySelectorAll("[data-rv-export]").forEach((b) => b.onclick = () => {
+            const v = (r.data || []).find((x) => x.id === b.dataset.rvExport);
+            if (v) downloadCsv(v.report, { view: v.id }, "rvMsg");
+          });
+          $("rvBody").querySelectorAll("[data-rv-del]").forEach((b) => b.onclick = async () => {
+            try { await api(`/report-views/${b.dataset.rvDel}`, { method: "DELETE" }); setMsg("rvMsg", "View dihapus", "ok"); loadReportViews(); } catch (e) { setMsg("rvMsg", e.message, "err"); }
+          });
+        } catch (e) { setMsg("rvMsg", e.message, "err"); }
+      }
+      if ($("rvSave")) {
+        $("rvSave").onclick = async () => {
+          const name = $("rvName").value.trim();
+          const report = $("rvReport").value.trim();
+          const columns = $("rvCols").value.split(",").map((s) => s.trim()).filter(Boolean);
+          if (!name || !report) return setMsg("rvMsg", "Nama & laporan wajib diisi", "err");
+          try {
+            await api("/report-views", { method: "POST", body: JSON.stringify({ name, report, columns }) });
+            setMsg("rvMsg", `View "${name}" disimpan`, "ok");
+            $("rvName").value = ""; $("rvCols").value = "";
+            loadReportViews();
+          } catch (e) { setMsg("rvMsg", e.message, "err"); }
+        };
+        loadReportViews();
       }
       const FOB_OPTIONS = ["", "EXW", "FCA", "FAS", "FOB", "CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP"];
       const DOC_TYPE_LABELS = {

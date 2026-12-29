@@ -1285,3 +1285,12 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - UI: `public/index.html` — panel "Impor Rekening Koran (CSV)" di Rekonsiliasi Bank: textarea CSV, tombol Impor & Cocokkan + Cocokkan Otomatis, tabel baris mutasi dengan aksi Batal Cocok.
 - Test: `test/f190-bank-statement-import.test.ts` (3 test) — impor CSV 3 baris cocok 2 (penerimaan & pembayaran), sisanya UNMATCHED, duplikat dilewati; cocok manual + batal cocok + validasi 404/400; validasi header/tanggal/nominal nol/rows debit-kredit.
 - Docs: `docs/source/riset-integrasi.md` (§3 Rekening Koran → ADA F190; §4 Rekonsiliasi Bank → SEBAGIAN + F190), `docs/source/riset-pengaturan.md` (Status F190).
+
+### F191 — Kustomisasi Kolom Laporan (Report Views)
+- Migrasi: `db/migrations/0107_f191_report_column_views.sql` — tabel `report_views` (company_id, report, name, columns JSONB, created_by, unique company+name) + indeks company/report.
+- Service: `src/ledger/report-view.service.ts` — `listReportViews`, `getReportView`, `createReportView`, `updateReportView`, `deleteReportView` (nama wajib ≤80, laporan slug `a-z0-9-`, kolom array string unik maks 30, duplikat nama 409, audit `report_view`), `applyReportView(header, rows, columns)` memilih & mengurutkan ulang kolom; kolom tak dikenal → 400 `Unknown column in view: <nama>`.
+- Route: `src/ledger/reports.controller.ts` — `GET/POST/PATCH/DELETE /api/v1/report-views`, dan `GET /api/v1/reports/export?report=...&view=<id>` menerapkan view (laporan view harus sama dengan `report`, kalau beda 400).
+- UI: `public/index.html` — panel "Kustomisasi Kolom Laporan (F191)" di halaman laporan: nama view, laporan, kolom pisah koma, Simpan View, tabel view dengan Export CSV dan Hapus.
+- Test: `test/f191-report-column-view.test.ts` (3 test) — unit `applyReportView` (subset/urutan/kolom tak dikenal/kosong); CRUD + validasi 400/409/404; export CSV memakai view (header jadi `Saldo,Kode Akun,Nama Akun`, tanpa view tetap urutan asli), laporan beda 400, kolom salah 400.
+- Docs: `docs/source/riset-laporan.md` (Kustomisasi Laporan → SEBAGIAN F191), `docs/source/riset-pengaturan.md` (Status F191).
+- Belum: urutan baris/sort per view, filter nilai tersimpan di view, kolom skrip terhitung.

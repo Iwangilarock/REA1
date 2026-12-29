@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, Res } fr
 import type { Request, Response } from "express";
 import { buildReportCsv, toCsv } from "./report-csv.js";
 import { getDb } from "../db.js";
+import { LedgerError } from "../ledger.js";
 import { authenticate, requireModulePermission } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
 import {
@@ -174,6 +175,14 @@ import {
   listReportFormats,
   updateReportFormat,
 } from "./report-format.service.js";
+import {
+  applyReportView,
+  createReportView,
+  deleteReportView,
+  getReportView,
+  listReportViews,
+  updateReportView,
+} from "./report-view.service.js";
 
 async function ctxOf(req: Request) {
   const db = await getDb();
@@ -444,6 +453,36 @@ export class ReportsController {
     return pph23PaymentReport(db, ctx.companyId, month || (from ? from.slice(0, 7) : undefined), type);
   }
 
+  @Get("report-views")
+  async listReportViews(@Req() req: Request, @Query("report") report?: string) {
+    const { db, ctx } = await ctxOf(req);
+    return listReportViews(db, ctx.companyId, report);
+  }
+
+  @Get("report-views/:id")
+  async getReportView(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    return getReportView(db, ctx.companyId, id);
+  }
+
+  @Post("report-views")
+  async createReportView(@Req() req: Request, @Body() body: { name?: unknown; report?: unknown; columns?: unknown }) {
+    const { db, ctx } = await ctxOf(req);
+    return createReportView(db, ctx, body ?? {});
+  }
+
+  @Patch("report-views/:id")
+  async updateReportView(@Req() req: Request, @Param("id") id: string, @Body() body: { name?: unknown; report?: unknown; columns?: unknown }) {
+    const { db, ctx } = await ctxOf(req);
+    return updateReportView(db, ctx, id, body ?? {});
+  }
+
+  @Delete("report-views/:id")
+  async deleteReportView(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    return deleteReportView(db, ctx, id);
+  }
+
   @Get("report-formats")
   async listReportFormats(@Req() req: Request, @Query("report") report?: string) {
     const { db, ctx } = await ctxOf(req);
@@ -513,9 +552,10 @@ export class ReportsController {
     @Query("includeZero") includeZero?: string,
     @Query("account") account?: string,
     @Query("source") source?: string,
+    @Query("view") view?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
-    const table = await buildReportCsv(db, ctx.companyId, report, {
+    let table = await buildReportCsv(db, ctx.companyId, report, {
       account,
       source,
       assetId,
@@ -551,6 +591,11 @@ export class ReportsController {
       year,
       groupBy,
     });
+    if (view) {
+      const v = await getReportView(db, ctx.companyId, view);
+      if (report && v.report !== report) throw new LedgerError(`View "${v.name}" is for report ${v.report}`, 400);
+      table = { ...table, ...applyReportView(table.header, table.rows as (string | number | null)[][], v.columns) };
+    }
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));
