@@ -129,6 +129,12 @@ describe("approval template per transaction type", () => {
       "stock_opname",
       "cash_bank",
       "fixed_asset",
+      "sales_quote",
+      "price_adjustment",
+      "purchase_requisition",
+      "work_order",
+      "material_issue",
+      "finished_goods_receipt",
     ]);
 
     const bad = await s.api("/approval-setting", {

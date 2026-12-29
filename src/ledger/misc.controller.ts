@@ -4,6 +4,8 @@ import { toCsv } from "./report-csv.js";
 import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
+import { LedgerError } from "../ledger.js";
+import { createApprovalRequest, needsApproval } from "./approval.service.js";
 import {
   createPaymentTerm,
   listPaymentTerms,
@@ -113,6 +115,12 @@ export class MiscController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "sales");
     requireWrite(ctx);
+    if (!body?.date || !Array.isArray(body?.lines) || body.lines.length === 0) {
+      throw new LedgerError("date and lines required", 400);
+    }
+    if (await needsApproval(db, ctx, "sales_quote")) {
+      return createApprovalRequest(db, ctx, body, "sales_quote");
+    }
     return createQuotation(db, ctx, body);
   }
 

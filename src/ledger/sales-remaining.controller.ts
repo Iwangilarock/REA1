@@ -5,6 +5,8 @@ import type { Request } from "express";
 import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
+import { createApprovalRequest, needsApproval } from "./approval.service.js";
+import { LedgerError } from "../ledger.js";
 import {
   createGiftVoucher,
   createSalesCategory,
@@ -215,6 +217,12 @@ export class SalesRemainingController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "sales");
     requireWrite(ctx);
+    if (!body?.date || !Array.isArray(body?.lines) || body.lines.length === 0) {
+      throw new LedgerError("date and lines required", 400);
+    }
+    if (await needsApproval(db, ctx, "price_adjustment")) {
+      return createApprovalRequest(db, ctx, body ?? {}, "price_adjustment");
+    }
     return createPriceAdjustment(db, ctx, body ?? {});
   }
 

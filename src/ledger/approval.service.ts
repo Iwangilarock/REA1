@@ -9,6 +9,10 @@ import { createSalesReturn, createPurchaseReturn } from "./down-payments.service
 import { createItemAdjustment, createItemTransfer, postStockOpname } from "./inventory.service.js";
 import { createReceipt, createPayment, createTransfer } from "./cash.service.js";
 import { createFixedAsset } from "./fixed-assets.service.js";
+import { createQuotation } from "./misc.service.js";
+import { createPriceAdjustment } from "./price-adjustment.service.js";
+import { createPurchaseRequisition } from "./purchase-requisition.service.js";
+import { createWorkOrder, createMaterialIssue, createFinishedGoodsReceipt } from "./manufacturing.service.js";
 
 export const APPROVAL_STATUSES = ["PENDING", "APPROVED", "REJECTED"];
 
@@ -29,6 +33,12 @@ export const APPROVAL_ENTITY_TYPES = [
   "stock_opname",
   "cash_bank",
   "fixed_asset",
+  "sales_quote",
+  "price_adjustment",
+  "purchase_requisition",
+  "work_order",
+  "material_issue",
+  "finished_goods_receipt",
 ] as const;
 export type ApprovalEntityType = (typeof APPROVAL_ENTITY_TYPES)[number];
 
@@ -363,6 +373,38 @@ async function approveRow(
       const doc = await createFixedAsset(db, actor, payload as never);
       entityId = doc.id;
       journalId = doc.journal_id;
+      break;
+    }
+    case "sales_quote": {
+      const doc = await createQuotation(db, actor, payload as never);
+      entityId = doc.id;
+      break;
+    }
+    case "price_adjustment": {
+      const doc = await createPriceAdjustment(db, actor, payload as never);
+      entityId = doc.id;
+      break;
+    }
+    case "purchase_requisition": {
+      const doc = await createPurchaseRequisition(db, actor, payload as never);
+      entityId = doc.id;
+      break;
+    }
+    case "work_order": {
+      const doc = await createWorkOrder(db, actor, payload as never);
+      entityId = doc.id;
+      break;
+    }
+    case "material_issue": {
+      const doc = await createMaterialIssue(db, actor, payload as never);
+      entityId = doc.id;
+      journalId = (doc as { journalId?: string | null }).journalId ?? null;
+      break;
+    }
+    case "finished_goods_receipt": {
+      const doc = await createFinishedGoodsReceipt(db, actor, payload as never);
+      entityId = doc.id;
+      journalId = doc.journalId;
       break;
     }
     default:

@@ -116,6 +116,12 @@ const ALL_TYPES = [
   "stock_opname",
   "cash_bank",
   "fixed_asset",
+  "sales_quote",
+  "price_adjustment",
+  "purchase_requisition",
+  "work_order",
+  "material_issue",
+  "finished_goods_receipt",
 ];
 
 async function enable(s: OwnerCtx, entityTypes: string[]) {

@@ -3,6 +3,8 @@ import type { Request } from "express";
 import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
+import { createApprovalRequest, needsApproval } from "./approval.service.js";
+import { LedgerError } from "../ledger.js";
 import {
   confirmPurchaseRequisition,
   convertPurchaseRequisition,
@@ -37,6 +39,12 @@ export class PurchaseRequisitionController {
   ) {
     const { db, ctx } = await ctxOf(req);
     requireWrite(ctx);
+    if (!body?.date || !Array.isArray(body?.lines) || body.lines.length === 0) {
+      throw new LedgerError("date and lines required", 400);
+    }
+    if (await needsApproval(db, ctx, "purchase_requisition")) {
+      return createApprovalRequest(db, ctx, body, "purchase_requisition");
+    }
     return createPurchaseRequisition(db, ctx, body);
   }
 

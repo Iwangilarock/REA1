@@ -3,6 +3,8 @@ import type { Request } from "express";
 import { getDb } from "../db.js";
 import { authenticate, requireModulePermission, requireWrite } from "../auth/auth.service.js";
 import { header } from "../auth/auth.controller.js";
+import { createApprovalRequest, needsApproval } from "./approval.service.js";
+import { LedgerError } from "../ledger.js";
 import {
   closeWorkOrder,
   confirmManufacturingOrder,
@@ -146,6 +148,10 @@ export class ManufacturingController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "manufacturing");
     requireWrite(ctx);
+    if (!body?.moId || !body?.date) throw new LedgerError("moId and date required", 400);
+    if (await needsApproval(db, ctx, "work_order")) {
+      return createApprovalRequest(db, ctx, body, "work_order");
+    }
     return createWorkOrder(db, ctx, body);
   }
 
@@ -208,6 +214,12 @@ export class ManufacturingController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "manufacturing");
     requireWrite(ctx);
+    if (!body?.woId || !body?.date || !body?.warehouseId || !Array.isArray(body?.lines) || body.lines.length === 0) {
+      throw new LedgerError("woId, date, warehouseId and lines required", 400);
+    }
+    if (await needsApproval(db, ctx, "material_issue")) {
+      return createApprovalRequest(db, ctx, body, "material_issue");
+    }
     return createMaterialIssue(db, ctx, body);
   }
 
@@ -291,6 +303,12 @@ export class ManufacturingController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "manufacturing");
     requireWrite(ctx);
+    if (!body?.woId || !body?.warehouseId || !body?.date) {
+      throw new LedgerError("woId, warehouseId and date required", 400);
+    }
+    if (await needsApproval(db, ctx, "finished_goods_receipt")) {
+      return createApprovalRequest(db, ctx, body, "finished_goods_receipt");
+    }
     return createFinishedGoodsReceipt(db, ctx, body);
   }
 
