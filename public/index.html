@@ -835,11 +835,12 @@
           <h3 style="font-size:14px;color:var(--mut)">Gudang</h3>
           <div class="row" style="margin-bottom:8px">
             <label>Nama Gudang<input id="whName" placeholder="Gudang Utama" /></label>
+            <label>Cabang<select id="whBranch"><option value="">— tanpa cabang —</option></select></label>
             <button id="whAdd">Tambah Gudang</button>
           </div>
           <p id="whMsg" class="msg"></p>
           <table>
-            <thead><tr><th>Nama</th><th>Status</th></tr></thead>
+            <thead><tr><th>Nama</th><th>Cabang</th><th>Status</th></tr></thead>
             <tbody id="whBody"></tbody>
           </table>
 
@@ -1509,7 +1510,7 @@
             <label>Pihak<input id="advParty" placeholder="Pelanggan/Pemasok" /></label>
             <label>Tipe<select id="advType"><option value="">Semua</option><option value="SALES">Penjualan</option><option value="PURCHASE">Pembelian</option></select></label>
             <label>Periode<select id="advGran"><option value="month">Bulan</option><option value="quarter">Kuartal</option><option value="year">Tahun</option></select></label>
-            <label>Baris<select id="advRows"><option value="item">Barang</option><option value="customer">Pelanggan</option><option value="warehouse">Barang per Gudang</option></select></label>
+            <label>Baris<select id="advRows"><option value="item">Barang</option><option value="customer">Pelanggan</option><option value="warehouse">Barang per Gudang</option><option value="branch">Barang per Cabang</option></select></label>
             <label>Kategori Jual<select id="advSalesCategory"><option value="">Semua</option></select></label>
             <label>Barang<select id="advItem"><option value="">Semua</option></select></label>
             <label>Rekening<select id="advBank"><option value="">Semua</option></select></label>
@@ -5219,11 +5220,12 @@
         } catch (e) { setMsg("pckMsg", e.message, "err"); }
       };
 
-      const invState = { items: [], warehouses: [], suppliers: [], brands: [], taxes: [] };
+      const invState = { items: [], warehouses: [], suppliers: [], brands: [], taxes: [], branches: [] };
 
       async function loadInventoryTab() {
         try {
-          const [items, whs, cts, brs, txs, cas] = await Promise.all([api("/items"), api("/warehouses"), api("/contacts"), api("/brands"), api("/taxes").catch(() => ({ data: [] })), api("/custom-attributes").catch(() => ({ data: [] }))]);
+          const [items, whs, cts, brs, txs, cas, cab] = await Promise.all([api("/items"), api("/warehouses"), api("/contacts"), api("/brands"), api("/taxes").catch(() => ({ data: [] })), api("/custom-attributes").catch(() => ({ data: [] })), api("/branches").catch(() => ({ data: [] }))]);
+          invState.branches = (cab.data || []).filter((b) => b.is_active !== false);
           invState.items = items.data || [];
           invState.attributes = (cas.data || []).filter((a) => a.isActive !== false);
           $("itAttrWrap").innerHTML = invState.attributes.map((a) => {
@@ -5306,7 +5308,8 @@
             } catch (e) { setMsg("itMsg", e.message, "err"); }
           });
           $("whBody").innerHTML = invState.warehouses.map((w) => `<tr>
-            <td>${w.name}</td><td>${w.is_active === false ? "Nonaktif" : "Aktif"}</td></tr>`).join("");
+            <td>${w.name}</td><td>${w.branch_name || "—"}</td><td>${w.is_active === false ? "Nonaktif" : "Aktif"}</td></tr>`).join("");
+          if ($("whBranch")) $("whBranch").innerHTML = `<option value="">— tanpa cabang —</option>` + invState.branches.map((b) => `<option value="${b.id}">${b.name}</option>`).join("");
           const itemOpts = `<option value="">— semua barang —</option>` + invState.items.map((i) => `<option value="${i.id}">${i.code} · ${i.name}</option>`).join("");
           const whOpts = `<option value="">— semua gudang —</option>` + invState.warehouses.map((w) => `<option value="${w.id}">${w.name}</option>`).join("");
           for (const id of ["adjItem", "stItem", "layItem", "snItem"]) { const v = $(id).value; $(id).innerHTML = id === "layItem" ? invState.items.filter((i) => (i.cost_method || "AVG") === "FIFO").map((i) => `<option value="${i.id}">${i.code} · ${i.name}</option>`).join("") || `<option value="">— tidak ada item FIFO —</option>` : itemOpts; if (v) $(id).value = v; }
@@ -5366,9 +5369,10 @@
 
       $("whAdd").onclick = async () => {
         try {
-          await api("/warehouses", { method: "POST", body: JSON.stringify({ name: $("whName").value }) });
+          await api("/warehouses", { method: "POST", body: JSON.stringify({ name: $("whName").value, branchId: $("whBranch") && $("whBranch").value ? $("whBranch").value : null }) });
           setMsg("whMsg", "Gudang ditambahkan", "ok");
           $("whName").value = "";
+          if ($("whBranch")) $("whBranch").value = "";
           await loadInventoryTab();
         } catch (e) { setMsg("whMsg", e.message, "err"); }
       };

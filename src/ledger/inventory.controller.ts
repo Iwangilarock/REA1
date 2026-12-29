@@ -150,7 +150,7 @@ export class InventoryController {
   }
 
   @Post("warehouses")
-  async createWarehouse(@Req() req: Request, @Body() body: { name: string }) {
+  async createWarehouse(@Req() req: Request, @Body() body: { name?: string; branchId?: string | null }) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "inventory");
     requireWrite(ctx);
@@ -168,7 +168,7 @@ export class InventoryController {
   async updateWarehouse(
     @Req() req: Request,
     @Param("id") id: string,
-    @Body() body: { name?: string; isActive?: boolean },
+    @Body() body: { name?: string; isActive?: boolean; branchId?: string | null },
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "inventory");

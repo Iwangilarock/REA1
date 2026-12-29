@@ -216,12 +216,16 @@ export interface WarehouseRow {
   name: string;
   is_active: boolean;
   created_at: string;
+  branch_id: string | null;
+  branch_name: string | null;
 }
 
 export async function getWarehouseRow(db: Queryable, companyId: string, id: string): Promise<WarehouseRow> {
   const r = await db.query<WarehouseRow>(
-    `SELECT id, company_id, name, is_active, created_at
-       FROM warehouses WHERE id = $1 AND company_id = $2`,
+    `SELECT w.id, w.company_id, w.name, w.is_active, w.created_at, w.branch_id, b.name AS branch_name
+       FROM warehouses w
+       LEFT JOIN branches b ON b.id = w.branch_id AND b.company_id = w.company_id
+      WHERE w.id = $1 AND w.company_id = $2`,
     [id, companyId],
   );
   if (!r.rows.length) throw new LedgerError("Warehouse not found", 404);
@@ -561,7 +565,7 @@ export async function updateItem(
 export async function createWarehouse(
   db: Queryable,
   ctx: { companyId: string; userId: string },
-  body: { name?: string },
+  body: { name?: string; branchId?: string | null },
 ) {
   if (!body?.name) throw new LedgerError("name required", 400);
   const dup = await db.query(`SELECT 1 FROM warehouses WHERE company_id = $1 AND name = $2`, [
@@ -569,10 +573,11 @@ export async function createWarehouse(
     body.name,
   ]);
   if (dup.rows.length) throw new LedgerError("Warehouse name already exists", 400);
+  const branchId = await validateWarehouseBranch(db, ctx.companyId, body.branchId);
   const id = randomUUID();
   await db.query(
-    `INSERT INTO warehouses (id, company_id, name, is_active) VALUES ($1,$2,$3,true)`,
-    [id, ctx.companyId, body.name],
+    `INSERT INTO warehouses (id, company_id, name, is_active, branch_id) VALUES ($1,$2,$3,true,$4)`,
+    [id, ctx.companyId, body.name, branchId],
   );
   await audit(db, {
     companyId: ctx.companyId,
@@ -580,14 +585,27 @@ export async function createWarehouse(
     action: "CREATE",
     entity: "warehouse",
     entityId: id,
-    detail: { name: body.name },
+    detail: { name: body.name, branchId },
   });
   return getWarehouseRow(db, ctx.companyId, id);
 }
 
+async function validateWarehouseBranch(db: Queryable, companyId: string, raw: string | null | undefined): Promise<string | null> {
+  const branchId = raw === undefined || raw === null || raw === "" ? null : raw;
+  if (branchId) {
+    if (!UUID_RE.test(branchId)) throw new LedgerError("Invalid branchId", 400);
+    const r = await db.query(`SELECT 1 FROM branches WHERE id = $1 AND company_id = $2`, [branchId, companyId]);
+    if (!r.rows.length) throw new LedgerError("Branch not found", 404);
+  }
+  return branchId;
+}
+
 export async function listWarehouses(db: Queryable, companyId: string) {
   const r = await db.query(
-    `SELECT id, name, is_active, created_at FROM warehouses WHERE company_id = $1 ORDER BY created_at, id`,
+    `SELECT w.id, w.name, w.is_active, w.created_at, w.branch_id, b.name AS branch_name
+       FROM warehouses w
+       LEFT JOIN branches b ON b.id = w.branch_id AND b.company_id = w.company_id
+      WHERE w.company_id = $1 ORDER BY w.created_at, w.id`,
     [companyId],
   );
   return { data: r.rows };
@@ -597,7 +615,7 @@ export async function updateWarehouse(
   db: Queryable,
   ctx: { companyId: string; userId: string },
   id: string,
-  body: { name?: string; isActive?: boolean },
+  body: { name?: string; isActive?: boolean; branchId?: string | null },
 ) {
   const cur = await getWarehouseRow(db, ctx.companyId, id);
   const name = body.name ?? cur.name;
@@ -611,9 +629,10 @@ export async function updateWarehouse(
     if (dup.rows.length) throw new LedgerError("Warehouse name already exists", 400);
   }
   const isActive = body.isActive === undefined ? cur.is_active : body.isActive;
+  const branchId = body.branchId === undefined ? cur.branch_id : await validateWarehouseBranch(db, ctx.companyId, body.branchId);
   await db.query(
-    `UPDATE warehouses SET name = $1, is_active = $2 WHERE id = $3 AND company_id = $4`,
-    [name, isActive, id, ctx.companyId],
+    `UPDATE warehouses SET name = $1, is_active = $2, branch_id = $3 WHERE id = $4 AND company_id = $5`,
+    [name, isActive, branchId, id, ctx.companyId],
   );
   await audit(db, {
     companyId: ctx.companyId,
@@ -621,7 +640,7 @@ export async function updateWarehouse(
     action: "UPDATE",
     entity: "warehouse",
     entityId: id,
-    detail: { name, isActive },
+    detail: { name, isActive, branchId },
   });
   return getWarehouseRow(db, ctx.companyId, id);
 }

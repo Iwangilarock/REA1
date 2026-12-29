@@ -2057,13 +2057,14 @@ export async function salesByBrand(db: Queryable, companyId: string, fromRaw?: s
   };
 }
 
-type SalesMatrixRows = "item" | "customer" | "warehouse";
+type SalesMatrixRows = "item" | "customer" | "warehouse" | "branch";
 
 function parseMatrixRows(v: string | undefined): SalesMatrixRows {
   if (v === undefined || v === "" || v === "item") return "item";
   if (v === "customer") return "customer";
   if (v === "warehouse") return "warehouse";
-  throw new LedgerError("rows must be item, customer, or warehouse", 400);
+  if (v === "branch") return "branch";
+  throw new LedgerError("rows must be item, customer, warehouse, or branch", 400);
 }
 
 export async function salesMatrix(
@@ -2078,7 +2079,8 @@ export async function salesMatrix(
   const dateFormat = await getReportDateFormat(db, companyId);
   const r = await db.query<{
     item_key: string; item_label: string; customer_key: string; customer_label: string;
-    warehouse_key: string; warehouse_label: string; qty: string; amount: string;
+    warehouse_key: string; warehouse_label: string;
+    branch_key: string; branch_label: string; qty: string; amount: string;
   }>(
     `SELECT COALESCE(sol.item_id::text, '') AS item_key,
             COALESCE(NULLIF(btrim(i.name),''), NULLIF(btrim(sol.description),''), 'Tanpa Barang') AS item_label,
@@ -2086,6 +2088,8 @@ export async function salesMatrix(
             COALESCE(NULLIF(btrim(c.name),''), NULLIF(btrim(so.customer_name),''), 'Tanpa Pelanggan') AS customer_label,
             COALESCE(dl.warehouse_id::text, '') AS warehouse_key,
             COALESCE(NULLIF(btrim(wh.name),''), 'Tanpa Gudang') AS warehouse_label,
+            COALESCE(wh.branch_id::text, '') AS branch_key,
+            COALESCE(NULLIF(btrim(br.name),''), 'Tanpa Cabang') AS branch_label,
             COALESCE(SUM(dl.qty),0) AS qty,
             COALESCE(SUM(dl.amount),0) AS amount
        FROM deliveries d
@@ -2095,8 +2099,9 @@ export async function salesMatrix(
        LEFT JOIN items i ON i.id = sol.item_id AND i.company_id = d.company_id
        LEFT JOIN contacts c ON c.id = so.contact_id AND c.company_id = d.company_id
        LEFT JOIN warehouses wh ON wh.id = dl.warehouse_id AND wh.company_id = d.company_id
+       LEFT JOIN branches br ON br.id = wh.branch_id AND br.company_id = d.company_id
       WHERE d.company_id = $1 AND d.status = 'POSTED' AND d.date >= $2 AND d.date <= $3
-      GROUP BY 1, 2, 3, 4, 5, 6`,
+      GROUP BY 1, 2, 3, 4, 5, 6, 7, 8`,
     [companyId, from, to],
   );
   type Agg = { key: string; label: string; qty: bigint; amount: bigint };
@@ -2114,8 +2119,22 @@ export async function salesMatrix(
     const amount = dec(x.amount);
     const rowKey = rowDimension === "customer" ? x.customer_key : x.item_key;
     const rowLabel = rowDimension === "customer" ? x.customer_label : x.item_label;
-    const colKey = rowDimension === "customer" ? x.item_key : rowDimension === "warehouse" ? x.warehouse_key : x.customer_key;
-    const colLabel = rowDimension === "customer" ? x.item_label : rowDimension === "warehouse" ? x.warehouse_label : x.customer_label;
+    const colKey =
+      rowDimension === "customer"
+        ? x.item_key
+        : rowDimension === "warehouse"
+          ? x.warehouse_key
+          : rowDimension === "branch"
+            ? x.branch_key
+            : x.customer_key;
+    const colLabel =
+      rowDimension === "customer"
+        ? x.item_label
+        : rowDimension === "warehouse"
+          ? x.warehouse_label
+          : rowDimension === "branch"
+            ? x.branch_label
+            : x.customer_label;
     bump(rowAgg, rowKey, rowLabel, qty, amount);
     bump(colAgg, colKey, colLabel, qty, amount);
     const ck = `${rowKey}\u0000${colKey}`;
