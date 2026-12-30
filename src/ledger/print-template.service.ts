@@ -6,6 +6,7 @@ import { getSettings, getTaxProfileCompleteness } from "./settings.service.js";
 import { getDelivery, getSalesInvoice, getSalesOrder } from "./sales.service.js";
 import { getPurchaseInvoice, getPurchaseOrder } from "./purchasing.service.js";
 import { getTaxInvoice } from "./tax.service.js";
+import { pph211721a1Detail } from "./pph23.service.js";
 
 export const PRINT_DOC_TYPES = [
   "SALES_INVOICE",
@@ -14,6 +15,7 @@ export const PRINT_DOC_TYPES = [
   "PURCHASE_INVOICE",
   "PURCHASE_ORDER",
   "TAX_INVOICE",
+  "PPH21_BUPOT",
 ] as const;
 export type PrintDocType = (typeof PRINT_DOC_TYPES)[number];
 const PAPER_SIZES = ["A4", "A5", "LETTER", "F4"];
@@ -57,6 +59,7 @@ const DOC_TITLES: Record<PrintDocType, string> = {
   PURCHASE_INVOICE: "PURCHASE INVOICE",
   PURCHASE_ORDER: "PURCHASE ORDER",
   TAX_INVOICE: "FAKTUR PAJAK",
+  PPH21_BUPOT: "BUKTI POTONG PPh 21",
 };
 
 interface PrintTemplateRow {
@@ -570,6 +573,13 @@ interface PrintDoc {
   // F225: biaya lainnya (faktur penjualan) & potongan untuk bagian cetakan.
   otherCosts?: Array<{ description: string; amount: string }>;
   withholding?: string | null;
+  // F236: data Bukti Potong PPh 21 (Formulir 1721-A1).
+  bupot?: {
+    year: string; months: number; idNumber: string; position: string; address: string; ptkpStatus: string;
+    gross: string; biayaJabatan: string; pension: string; bpjsHealth: string;
+    netIncome: string; ptkp: string; pkp: string;
+    taxWithheld: string; taxAnnual: string; taxDifference: string; net: string;
+  };
 }
 
 async function loadDoc(db: Queryable, companyId: string, docType: PrintDocType, id: string): Promise<PrintDoc> {
@@ -639,6 +649,41 @@ async function loadDoc(db: Queryable, companyId: string, docType: PrintDocType, 
       number: po.number, date: po.date, partner: po.supplier_name, partnerLabel: "Dari",
       status: po.status, memo: po.memo, lines: po.lines,
       subtotal: po.total, tax: null, total: po.total,
+    };
+  }
+  if (docType === "PPH21_BUPOT") {
+    // F236: cetak Bukti Potong PPh 21 pegawai tetap (Formulir 1721-A1). id = "<employeeId>" atau
+    // "<employeeId>:<year>".
+    const sep = id.indexOf(":");
+    const employeeId = sep >= 0 ? id.slice(0, sep) : id;
+    const year = sep >= 0 ? id.slice(sep + 1) : undefined;
+    const rep = await pph211721a1Detail(db, companyId, year || undefined, employeeId);
+    const s = rep.summary;
+    const e = rep.employee;
+    const lines: Array<Record<string, unknown>> = [
+      { description: "Penghasilan Bruto", qty: "1", unit_price: s.gross, amount: s.gross },
+      { description: "Biaya Jabatan", qty: "1", unit_price: s.biaya_jabatan, amount: s.biaya_jabatan },
+      { description: "Iuran Pensiun", qty: "1", unit_price: s.pension_contribution, amount: s.pension_contribution },
+      { description: "Penghasilan Neto", qty: "1", unit_price: s.net_income, amount: s.net_income },
+      { description: "PTKP", qty: "1", unit_price: s.ptkp, amount: s.ptkp },
+      { description: "Penghasilan Kena Pajak", qty: "1", unit_price: s.pkp, amount: s.pkp },
+      { description: "PPh 21 Terutang", qty: "1", unit_price: s.tax_annual, amount: s.tax_annual },
+      { description: "PPh 21 Dipotong", qty: "1", unit_price: s.tax_withheld, amount: s.tax_withheld },
+      { description: "Selisih PPh 21", qty: "1", unit_price: s.tax_difference, amount: s.tax_difference },
+    ];
+    return {
+      number: `1721-A1/${rep.year}/${e.npwp || e.id_number || e.id.slice(0, 8)}`,
+      date: `${rep.year}-12-31`, partner: e.name, partnerLabel: "Pegawai", status: "FINAL",
+      memo: `Bukti Potong PPh 21 Pegawai Tetap Tahun Pajak ${rep.year} (Formulir 1721-A1)`,
+      lines, subtotal: s.gross, tax: s.tax_annual, total: s.net,
+      partner_npwp: e.npwp || e.id_number, partner_address: e.address || "",
+      bupot: {
+        year: rep.year, months: s.months, idNumber: e.id_number || "", position: e.position || "",
+        address: e.address || "", ptkpStatus: e.ptkp_status || "",
+        gross: s.gross, biayaJabatan: s.biaya_jabatan, pension: s.pension_contribution,
+        bpjsHealth: s.bpjs_health, netIncome: s.net_income, ptkp: s.ptkp, pkp: s.pkp,
+        taxWithheld: s.tax_withheld, taxAnnual: s.tax_annual, taxDifference: s.tax_difference, net: s.net,
+      },
     };
   }
   if (docType === "TAX_INVOICE") {
@@ -865,6 +910,26 @@ export async function renderDocument(
     dpp: doc.dpp === undefined ? "" : amount(doc.dpp, decimalFormat),
     ppn: doc.ppn === undefined ? "" : amount(doc.ppn, decimalFormat),
     ppnbm: doc.ppnbm === undefined ? "" : amount(doc.ppnbm, decimalFormat),
+    // F236: variabel Bukti Potong PPh 21 (1721-A1).
+    bupot_year: doc.bupot?.year ?? "",
+    employee_name: doc.bupot ? doc.partner : "",
+    employee_npwp: doc.bupot ? doc.partner_npwp ?? "" : "",
+    employee_nik: doc.bupot?.idNumber ?? "",
+    employee_position: doc.bupot?.position ?? "",
+    employee_address: doc.bupot?.address ?? "",
+    ptkp_status: doc.bupot?.ptkpStatus ?? "",
+    months_count: doc.bupot === undefined ? "" : String(doc.bupot.months),
+    gross: doc.bupot ? amount(doc.bupot.gross, decimalFormat) : "",
+    biaya_jabatan: doc.bupot ? amount(doc.bupot.biayaJabatan, decimalFormat) : "",
+    pension_contribution: doc.bupot ? amount(doc.bupot.pension, decimalFormat) : "",
+    bpjs_health: doc.bupot ? amount(doc.bupot.bpjsHealth, decimalFormat) : "",
+    net_income: doc.bupot ? amount(doc.bupot.netIncome, decimalFormat) : "",
+    ptkp: doc.bupot ? amount(doc.bupot.ptkp, decimalFormat) : "",
+    pkp: doc.bupot ? amount(doc.bupot.pkp, decimalFormat) : "",
+    tax_withheld: doc.bupot ? amount(doc.bupot.taxWithheld, decimalFormat) : "",
+    tax_annual: doc.bupot ? amount(doc.bupot.taxAnnual, decimalFormat) : "",
+    tax_difference: doc.bupot ? amount(doc.bupot.taxDifference, decimalFormat) : "",
+    net: doc.bupot ? amount(doc.bupot.net, decimalFormat) : "",
     ...attrVarsOf(doc),
   };
   const renderPlacement = (placement: PrintLayoutPlacement) =>
@@ -892,6 +957,14 @@ export async function renderDocument(
   if (doc.partner_npwp) metaRows.push(["NPWP", doc.partner_npwp]);
   if (doc.partner_address) metaRows.push(["Alamat Pajak", doc.partner_address]);
   if (doc.transaction_code) metaRows.push(["Kode Transaksi", doc.transaction_code]);
+  // F236: meta Bukti Potong PPh 21.
+  if (doc.bupot) {
+    metaRows.splice(1, 0, ["Tahun Pajak", doc.bupot.year]);
+    if (doc.bupot.idNumber) metaRows.push(["NIK", doc.bupot.idNumber]);
+    if (doc.bupot.position) metaRows.push(["Jabatan", doc.bupot.position]);
+    if (doc.bupot.ptkpStatus) metaRows.push(["Status PTKP", doc.bupot.ptkpStatus]);
+    metaRows.push(["Masa", `${doc.bupot.months} bulan`]);
+  }
   // F228: referensi faktur pajak & PO pada cetakan faktur penjualan mengikuti preferensi profil pajak.
   if (docType === "SALES_INVOICE" && settings.includeTaxInvoiceNumber && doc.tax_invoice_no) {
     metaRows.push(["No. Faktur Pajak", doc.tax_invoice_no]);
@@ -929,7 +1002,7 @@ export async function renderDocument(
     ? `<table class="sign"><tr>
         <td>Dibuat oleh<br /><div class="space"></div>(_______________)</td>
         <td>Disetujui oleh<br /><div class="space"></div>(_______________)</td>
-        <td>${esc(doc.partnerLabel === "Dari" ? "Pemasok" : "Pelanggan")}<br /><div class="space"></div>${esc(doc.partner)}</td>
+        <td>${esc(doc.partnerLabel === "Dari" ? "Pemasok" : docType === "PPH21_BUPOT" ? "Pegawai" : "Pelanggan")}<br /><div class="space"></div>${esc(doc.partner)}</td>
       </tr></table>`
     : "";
 

@@ -1637,3 +1637,11 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - Validasi 400: withholding pada DP non-tunai, `withholdingAmount` negatif / ≥ total, `withholdingBase` ≤ 0, tarif ≤ 0 atau > 100.
 - Test `test/f235-dp-pph23-withholding.test.ts` (3 lulus) — DP pembelian + PPN + PPh 23 (saldo 1250/1150/2200/1110, bukti potong, void), DP penjualan (1160/1110/2130, tipe RECEIVED), validasi 400.
 - Docs: `docs/source/riset-pajak.md` §2.7.
+
+## F236 — Cetak Bukti Potong PPh 21 (Formulir 1721-A1) via Desain Cetakan
+- Jenis dokumen cetak baru `PPH21_BUPOT` (`src/ledger/print-template.service.ts`, judul "BUKTI POTONG PPh 21"); migrasi `db/migrations/0137_f236_pph21_bupot_print.sql` melonggarkan CHECK `print_templates_doc_type_check`.
+- `loadDoc` merakit dokumen dari `pph211721a1Detail`: nomor `1721-A1/<tahun>/<NPWP|NIK>`, pegawai, NPWP/NIK/alamat/jabatan/PTKP, ringkasan 9 baris (Bruto, Biaya Jabatan, Iuran Pensiun, Neto, PTKP, PKP, PPh Terutang, PPh Dipotong, Selisih); subtotal/tax/total = bruto/terutang/neto.
+- Variabel layout baru: `bupot_year`, `employee_name`, `employee_npwp`, `employee_nik`, `employee_position`, `employee_address`, `ptkp_status`, `months_count`, `gross`, `biaya_jabatan`, `pension_contribution`, `bpjs_health`, `net_income`, `ptkp`, `pkp`, `tax_withheld`, `tax_annual`, `tax_difference`, `net`; meta tambahan Tahun Pajak/NIK/Jabatan/Status PTKP/Masa; blok tanda tangan berlabel "Pegawai".
+- Route cetak generik `GET /api/v1/print/PPH21_BUPOT/:id` dengan `id = <employeeId>` atau `<employeeId>:<year>`, izin modul `payroll` (`src/ledger/print.controller.ts`); 404 bila tak ada payroll tahun tsb, 400 id tidak valid.
+- UI (`public/index.html`): opsi jenis dokumen "Bukti Potong PPh 21 (1721-A1)" pada Desain Cetakan + label, dan tombol "Cetak" per baris pada laporan 1721-A1.
+- Test `test/f236-pph21-bupot-print.test.ts` (1 lulus): template `PPH21_BUPOT`, render variabel & ringkasan, validasi 404/400, isolasi perusahaan.

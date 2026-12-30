@@ -688,7 +688,7 @@ ditulis "BELUM" secara seragam; dokumen ini tidak mengubah file itu (hanya `docs
    (F221 faktur penjualan, F229 faktur pembelian, F230 bukti potong otomatis dari potongan faktur — sudah)
 4. Ekspor CSV/XML SPT Masa PPN (skema kolom e-Faktur/Coretax) dan Daftar PPN Masukan/Keluaran; rekap
    1721/23/15/4(2); masuk ke ekspor CSV laporan.
-5. PPh 21: TER bulanan, perhitungan tahunan Desember, PTKP/biaya jabatan, 1721-A1/1721-VI, e-PPh 2126.
+5. PPh 21: TER bulanan, perhitungan tahunan Desember, PTKP/biaya jabatan, 1721-A1/1721-VI, e-PPh 2126. Cetak bukti potong 1721-A1 per pegawai via desain cetakan `PPH21_BUPOT` (F236, `GET /print/PPH21_BUPOT/<employeeId>:<tahun>`), variabel `bupot_year`/`employee_npwp`/`gross`/`pkp`/`tax_withheld`/`tax_annual`/dst.
 
 ---
 

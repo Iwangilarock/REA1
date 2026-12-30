@@ -2029,6 +2029,7 @@
               <option value="PURCHASE_INVOICE">Faktur Pembelian</option>
               <option value="PURCHASE_ORDER">Purchase Order</option>
               <option value="TAX_INVOICE">Faktur Pajak</option>
+              <option value="PPH21_BUPOT">Bukti Potong PPh 21 (1721-A1)</option>
             </select></label>
             <label>Nama Cetakan<input id="ptName" placeholder="Invoice 2 Ply" /></label>
             <label>Kertas<select id="ptPaper"><option value="A4">A4</option><option value="A5">A5</option><option value="LETTER">LETTER</option><option value="F4">F4</option></select></label>
@@ -7541,7 +7542,7 @@
       const DOC_TYPE_LABELS = {
         SALES_INVOICE: "Faktur Penjualan", SALES_ORDER: "Sales Order", DELIVERY: "Surat Jalan",
         PURCHASE_INVOICE: "Faktur Pembelian", PURCHASE_ORDER: "Purchase Order",
-        TAX_INVOICE: "Faktur Pajak",
+        TAX_INVOICE: "Faktur Pajak", PPH21_BUPOT: "Bukti Potong PPh 21 (1721-A1)",
       };
       // F115: FOB diambil dari master /fob-terms (FOB Destination, FOB Shipping Point, dst.)
       async function fillFobSelect(id) {
@@ -9636,10 +9637,14 @@
         try {
           const r = await api(`/reports/pph21-1721-a1?year=${encodeURIComponent($("p21Year").value)}`);
           $("p21A1Summary").innerHTML = `1721-A1 ${r.year} · ${r.company.name || ""} ${r.company.npwp ? `(${r.company.npwp})` : ""} · Bruto <b>${money(r.total.gross)}</b> · Disetor <b>${money(r.total.tax_withheld)}</b> · Terutang <b>${money(r.total.tax_annual)}</b> · Selisih <b>${money(r.total.tax_difference)}</b>`;
-          $("p21A1Body").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.employee_name}</td><td>${x.npwp || ""}</td><td>${x.ptkp_status || ""}</td><td class="num">${x.months}</td><td class="num">${money(x.gross)}</td><td class="num">${money(x.biaya_jabatan)}</td><td class="num">${money(x.pension_contribution)}</td><td class="num">${money(x.pkp)}</td><td class="num">${money(x.tax_withheld)}</td><td class="num">${money(x.tax_annual)}</td><td class="num">${money(x.tax_difference)}</td><td><button class="ghost p21A1Det" data-emp="${x.employee_id}">Rincian</button></td></tr>`).join("");
+          $("p21A1Body").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.employee_name}</td><td>${x.npwp || ""}</td><td>${x.ptkp_status || ""}</td><td class="num">${x.months}</td><td class="num">${money(x.gross)}</td><td class="num">${money(x.biaya_jabatan)}</td><td class="num">${money(x.pension_contribution)}</td><td class="num">${money(x.pkp)}</td><td class="num">${money(x.tax_withheld)}</td><td class="num">${money(x.tax_annual)}</td><td class="num">${money(x.tax_difference)}</td><td><button class="ghost p21A1Det" data-emp="${x.employee_id}">Rincian</button> <button class="ghost p21A1Print" data-emp="${x.employee_id}">Cetak</button></td></tr>`).join("");
           $("p21A1DetailSummary").innerHTML = ""; $("p21A1DetailBody").innerHTML = "";
           $("p21A1Body").querySelectorAll(".p21A1Det").forEach((b) => {
             b.onclick = () => loadP21A1Detail(b.dataset.emp);
+          });
+          // F236: cetak Bukti Potong PPh 21 (1721-A1) lewat desain cetakan PPH21_BUPOT.
+          $("p21A1Body").querySelectorAll(".p21A1Print").forEach((b) => {
+            b.onclick = () => openAuthedHtml(`/print/PPH21_BUPOT/${b.dataset.emp}:${encodeURIComponent(r.year)}`, "p23RepMsg");
           });
           setMsg("p23RepMsg", `1721-A1 ${r.year}: ${(r.rows || []).length} karyawan`, "ok");
         } catch (e) { setMsg("p23RepMsg", e.message, "err"); }
