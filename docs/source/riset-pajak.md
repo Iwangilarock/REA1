@@ -559,6 +559,8 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   "ePPh 2326 dan ePPh 1771". **F215**: kode objek pajak PPh 23 (`pph23_withholdings.tax_object_code`,
   format `XX-XXX-XX`, daftar `GET /api/v1/pph23-object-codes`, tampil di bukti potong & ePPh 2326
   serta XML Coretax BPPU; dikirim dari form bukti potong/pembayaran pembelian/penerimaan penjualan).
+  **F221**: PPh 23 item-level per baris faktur penjualan (kode objek + tarif per baris, DPP = amount baris,
+  tarif master dipakai bila kosong; laporan `GET /reports/pph23-item-lines`).
   Keterbatasan: NTPN kosong, lampiran selain PPh 23 belum diisi; header mengikuti format
   impor DJP yang terdokumentasi publik, belum diverifikasi terhadap template resmi terbaru.
 
@@ -605,7 +607,8 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   **F220**: filter cabang (`branchId`) — kolom `branch_id` pada `tax_invoices`, `pph21_withholdings`,
   `pph23_withholdings`, `pph_final_withholdings` (migrasi 0128); diterima di body create faktur/bukti potong dan
   query `vat-return`, `vat-invoice-list`, `withholding-recap` (+`.csv`); UI select Cabang di tiga bagian tab Pajak.
-  Sisa: PPh 23 item-level, DPP 11/12 PPN 12%.
+  **F221**: PPh 23 item-level pada faktur penjualan (`sales_invoice_lines.pph23_object_code/pph23_rate/pph23_base/pph23_amount`, migrasi 0129),
+  withholding faktur otomatis dari jumlah PPh 23 baris (`BP23-<nomor>`), laporan `GET /reports/pph23-item-lines` (+`.csv`), UI kolom objek/tarif pada baris faktur. Sisa: DPP 11/12 PPN 12%.
 
 ---
 

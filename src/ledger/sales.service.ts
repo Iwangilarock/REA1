@@ -23,7 +23,7 @@ import { applyPriceAdjustments } from "./price-adjustment.service.js";
 import { attachLineAttributes, mergeItemAttributes, saveLineAttributes } from "./custom-attribute.service.js";
 import { isValidEmail, MailerError, sendMail } from "../mailer.js";
 import { renderEmailTemplate } from "./doc-email.service.js";
-import { recordAutoPph23Withholding } from "./pph23.service.js";
+import { normalizeObjectCode, recordAutoPph23Withholding } from "./pph23.service.js";
 import { calcWithholdingAmount, masterWithholdingRate, PPH_FINAL_KINDS, recordAutoPphFinalWithholding } from "./pph-final.service.js";
 
 const SCALE = 10000n;
@@ -104,11 +104,15 @@ export interface SalesLineInput {
   itemId?: string;
   discount?: string | number;
   attributes?: Record<string, string | number | null>;
+  // F221: PPh 23 item-level
+  pph23ObjectCode?: string;
+  pph23Rate?: string | number;
 }
 
 function normalizeLines(lines: SalesLineInput[] | undefined): {
   description: string; qty: bigint; unitPrice: bigint; amount: bigint; discount: bigint; itemId: string | null;
   attributes: Record<string, string | number | null>;
+  pph23ObjectCode: string; pph23Rate: bigint | null; pph23Base: bigint; pph23Amount: bigint;
 }[] {
   if (!Array.isArray(lines) || lines.length === 0) throw new LedgerError("lines required", 400);
   return lines.map((l, i) => {
@@ -125,7 +129,14 @@ function normalizeLines(lines: SalesLineInput[] | undefined): {
     const amount = gross - discount;
     const itemId = typeof l.itemId === "string" && l.itemId ? l.itemId : null;
     const attributes = l.attributes && typeof l.attributes === "object" && !Array.isArray(l.attributes) ? l.attributes : {};
-    return { description: String(l.description ?? ""), qty, unitPrice, amount, discount, itemId, attributes };
+    const pph23ObjectCode = normalizeObjectCode(l.pph23ObjectCode);
+    let pph23Rate: bigint | null = null;
+    if (l.pph23Rate !== undefined && l.pph23Rate !== null && (l.pph23Rate as unknown) !== "") {
+      pph23Rate = dec(l.pph23Rate);
+      if (pph23Rate <= 0n || pph23Rate > dec("100")) throw new LedgerError(`line ${i + 1}: pph23Rate must be greater than 0 and at most 100`, 400);
+    }
+    if (pph23Rate !== null && !pph23ObjectCode) throw new LedgerError(`line ${i + 1}: pph23ObjectCode required`, 400);
+    return { description: String(l.description ?? ""), qty, unitPrice, amount, discount, itemId, attributes, pph23ObjectCode, pph23Rate, pph23Base: 0n, pph23Amount: 0n };
   });
 }
 
@@ -897,6 +908,20 @@ export async function createSalesInvoice(
   if (salesCategoryId) await applyPriceAdjustments(db, ctx.companyId, salesCategoryId, rawLines);
   const lines = normalizeLines(rawLines);
   for (const l of lines) l.itemId = await resolveItemId(db, ctx.companyId, l.itemId);
+  // F221: PPh 23 item-level — baris ber-kode objek dihitung DPP (amount baris) x tarif (eksplisit / master PPh 23).
+  let itemWithholding = 0n;
+  if (lines.some((l) => l.pph23ObjectCode)) {
+    const defaultPph23Rate = await masterWithholdingRate(db, ctx.companyId, "PPH23");
+    for (const l of lines) {
+      if (!l.pph23ObjectCode) continue;
+      const r = l.pph23Rate ?? defaultPph23Rate;
+      if (r <= 0n || r > dec("100")) throw new LedgerError("pph23Rate must be greater than 0 and at most 100", 400);
+      l.pph23Rate = r;
+      l.pph23Base = l.amount;
+      l.pph23Amount = calcWithholdingAmount(l.amount, r);
+      itemWithholding += l.pph23Amount;
+    }
+  }
   const linesTotal = lines.reduce((acc, l) => acc + l.amount, 0n);
   const discountAmount = normalizeHeaderDiscount(body.discountAmount, linesTotal);
   const discountTiers = normalizeDiscountTiers(body.discountTiers);
@@ -946,9 +971,11 @@ export async function createSalesInvoice(
   if (body.withholdingAmount !== undefined && body.withholdingAmount !== null && body.withholdingAmount !== "") {
     withholding = dec(body.withholdingAmount);
     if (withholding < 0n) throw new LedgerError("withholdingAmount cannot be negative", 400);
+  } else if (itemWithholding > 0n) {
+    withholding = itemWithholding;
   }
-  const withholdingNumber = String(body.withholdingNumber ?? "").trim();
-  if (withholding > 0n && !withholdingNumber) throw new LedgerError("withholdingNumber required", 400);
+  let withholdingNumber = String(body.withholdingNumber ?? "").trim();
+  if (withholding > 0n && !withholdingNumber && itemWithholding === 0n) throw new LedgerError("withholdingNumber required", 400);
   if (withholding > total + tax) throw new LedgerError("withholdingAmount cannot exceed invoice total", 400);
 
   const currencyCode = String(body.currencyCode ?? "IDR").trim().toUpperCase() || "IDR";
@@ -1038,6 +1065,7 @@ export async function createSalesInvoice(
   const journalLines = projectId ? baseLines.map((l) => ({ ...l, projectId })) : baseLines;
 
   const number = await nextNumber(db, ctx.companyId, "SI", "sales_invoices", undefined, ctx.userId);
+  if (withholding > 0n && !withholdingNumber) withholdingNumber = `BP23-${number}`;
   const memo = body.memo === undefined ? salesPref.salesMemo : body.memo;
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
@@ -1080,9 +1108,11 @@ export async function createSalesInvoice(
     const lineId = randomUUID();
     await db.query(
       `INSERT INTO sales_invoice_lines
-         (id, company_id, invoice_id, description, qty, unit_price, amount, discount, item_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      [lineId, ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount), fmt(l.discount), l.itemId],
+         (id, company_id, invoice_id, description, qty, unit_price, amount, discount, item_id,
+          pph23_object_code, pph23_rate, pph23_base, pph23_amount)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+      [lineId, ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount), fmt(l.discount), l.itemId,
+       l.pph23ObjectCode, l.pph23Rate !== null ? fmt(l.pph23Rate) : null, fmt(l.pph23Base), fmt(l.pph23Amount)],
     );
     await saveLineAttributes(db, ctx, "SALES_INVOICE", id, lineId, l.attributes);
   }
@@ -1199,7 +1229,8 @@ export async function listSalesInvoices(db: Queryable, companyId: string) {
 export async function getSalesInvoice(db: Queryable, companyId: string, id: string) {
   const inv = await getInvoiceRow(db, companyId, id);
   const lines = await db.query(
-    `SELECT id, description, qty, unit_price, amount, discount, item_id
+    `SELECT id, description, qty, unit_price, amount, discount, item_id,
+            pph23_object_code, pph23_rate, pph23_base, pph23_amount
        FROM sales_invoice_lines WHERE invoice_id = $1 AND company_id = $2 ORDER BY id`,
     [id, companyId],
   );

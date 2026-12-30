@@ -27,7 +27,7 @@ export const PPH23_OBJECT_CODES = [
 ];
 const OBJECT_CODE_RE = /^\d{2}-\d{3}-\d{2}$/;
 
-function normalizeObjectCode(v: unknown): string {
+export function normalizeObjectCode(v: unknown): string {
   const code = typeof v === "string" ? v.trim() : "";
   if (code && !OBJECT_CODE_RE.test(code)) throw new LedgerError("Invalid taxObjectCode (format XX-XXX-XX)", 400);
   return code;
@@ -413,6 +413,83 @@ export async function pph23ReturnCsv(db: Queryable, companyId: string, month?: s
       row.count,
       row.baseAmount,
       effectiveRate(row.baseAmount, row.amount),
+      row.amount,
+    ]),
+  };
+}
+
+export async function pph23ItemLines(db: Queryable, companyId: string, month?: string) {
+  const m = validMonth(month);
+  const r = await db.query<{
+    invoice_number: string; date: string | Date; customer_name: string; description: string;
+    amount: string; pph23_object_code: string; pph23_rate: string | null; pph23_base: string; pph23_amount: string;
+  }>(
+    `SELECT si.number AS invoice_number, si.date, si.customer_name, sil.description,
+            sil.amount, sil.pph23_object_code, sil.pph23_rate, sil.pph23_base, sil.pph23_amount
+       FROM sales_invoice_lines sil
+       JOIN sales_invoices si ON si.id = sil.invoice_id AND si.company_id = sil.company_id
+      WHERE sil.company_id = $1 AND si.status = 'POSTED' AND sil.pph23_amount > 0
+        AND to_char(si.date,'YYYY-MM') = $2
+      ORDER BY si.date, si.number, sil.id`,
+    [companyId, m],
+  );
+  let totalBase = 0n;
+  let totalAmount = 0n;
+  const byCodeMap = new Map<string, { objectCode: string; count: number; baseAmount: bigint; amount: bigint }>();
+  const rows = r.rows.map((row) => {
+    const base = dec(row.pph23_base);
+    const amount = dec(row.pph23_amount);
+    totalBase += base;
+    totalAmount += amount;
+    const cur = byCodeMap.get(row.pph23_object_code) ?? { objectCode: row.pph23_object_code, count: 0, baseAmount: 0n, amount: 0n };
+    cur.count += 1;
+    cur.baseAmount += base;
+    cur.amount += amount;
+    byCodeMap.set(row.pph23_object_code, cur);
+    return {
+      invoiceNumber: row.invoice_number,
+      date: dateOnly(row.date),
+      customerName: row.customer_name,
+      description: row.description,
+      lineAmount: fmt(dec(row.amount)),
+      objectCode: row.pph23_object_code,
+      rate: row.pph23_rate !== null && row.pph23_rate !== undefined ? fmt(dec(row.pph23_rate)) : "",
+      baseAmount: fmt(base),
+      amount: fmt(amount),
+    };
+  });
+  const byCode = [...byCodeMap.values()]
+    .sort((a, b) => a.objectCode.localeCompare(b.objectCode))
+    .map((c) => ({
+      objectCode: c.objectCode,
+      count: c.count,
+      baseAmount: fmt(c.baseAmount),
+      amount: fmt(c.amount),
+    }));
+  return {
+    month: m,
+    count: rows.length,
+    rows,
+    byCode,
+    totals: { baseAmount: fmt(totalBase), amount: fmt(totalAmount) },
+  };
+}
+
+export async function pph23ItemLinesCsv(db: Queryable, companyId: string, month?: string) {
+  const rep = await pph23ItemLines(db, companyId, month);
+  return {
+    filename: `pph23-item-lines-${rep.month}.csv`,
+    header: ["Bulan", "Nomor Faktur", "Tanggal", "Pelanggan", "Deskripsi", "Nilai Baris", "Kode Objek", "Tarif", "DPP PPh 23", "PPh 23"],
+    rows: rep.rows.map((row) => [
+      rep.month,
+      row.invoiceNumber,
+      row.date,
+      row.customerName,
+      row.description,
+      row.lineAmount,
+      row.objectCode,
+      row.rate,
+      row.baseAmount,
       row.amount,
     ]),
   };

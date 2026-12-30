@@ -529,7 +529,7 @@
             <label>Memo<input id="siMemo" placeholder="Memo" /></label>
           </div>
           <table class="lines">
-            <thead><tr><th>Deskripsi</th><th class="num">Qty</th><th class="num">Harga</th><th class="num">Diskon</th><th></th></tr></thead>
+            <thead><tr><th>Deskripsi</th><th class="num">Qty</th><th class="num">Harga</th><th class="num">Diskon</th><th>Objek PPh 23</th><th class="num">Tarif %</th><th></th></tr></thead>
             <tbody id="siLines"></tbody>
           </table>
           <div class="row" style="margin-top:8px">
@@ -3961,13 +3961,14 @@
           .map((a) => `<option value="${a.id}">${a.code} · ${a.name}</option>`).join("");
       }
 
-      function purchaseLineRow(tbodyId, withDiscount = false, withAccount = false) {
+      function purchaseLineRow(tbodyId, withDiscount = false, withAccount = false, withPph23 = false) {
         const tr = document.createElement("tr");
         tr.innerHTML = `<td><input placeholder="Deskripsi" /></td>
           <td><input class="num" type="number" step="0.0001" value="1" /></td>
           <td><input class="num" type="number" step="0.0001" value="0" /></td>
           ${withDiscount ? `<td><input class="num" type="number" step="0.0001" value="0" data-discount /></td>` : ""}
           ${withAccount ? `<td><select data-account>${expenseAccountOptions()}</select></td>` : ""}
+          ${withPph23 ? `<td><input placeholder="Kode objek 24-XXX-XX" data-pph23-code /></td><td><input class="num" type="number" step="0.01" placeholder="tarif" data-pph23-rate /></td>` : ""}
           <td><button class="ghost" data-del>×</button></td>`;
         tr.querySelector("[data-del]").onclick = () => tr.remove();
         $(tbodyId).appendChild(tr);
@@ -3983,6 +3984,10 @@
           if (disc) line.discount = disc.value;
           const acc = tr.querySelector("[data-account]");
           if (acc && acc.value) line.accountId = acc.value;
+          const pphCode = tr.querySelector("[data-pph23-code]");
+          if (pphCode && pphCode.value.trim()) line.pph23ObjectCode = pphCode.value.trim();
+          const pphRate = tr.querySelector("[data-pph23-rate]");
+          if (pphRate && pphRate.value) line.pph23Rate = pphRate.value;
           return line;
         });
       }
@@ -4454,7 +4459,7 @@
       const salesState = { sos: [], deliveries: [], invoices: [], receipts: [], banks: [] };
 
       $("soLineAdd").onclick = () => purchaseLineRow("soLines", true);
-      $("siLineAdd").onclick = () => purchaseLineRow("siLines", true);
+      $("siLineAdd").onclick = () => purchaseLineRow("siLines", true, false, true);
 
       async function fillSalespersonSelect(id) {
         try {
@@ -4614,7 +4619,7 @@
           await loadEcommerceOAuth();
         } catch (e) { setMsg("soMsg", e.message, "err"); }
         if ($("soLines").children.length === 0) purchaseLineRow("soLines", true);
-        if ($("siLines").children.length === 0) purchaseLineRow("siLines", true);
+        if ($("siLines").children.length === 0) purchaseLineRow("siLines", true, false, true);
         if (!$("soDate").value) $("soDate").value = todayStr();
         if (!$("doDate").value) $("doDate").value = todayStr();
         if (!$("siDate").value) $("siDate").value = todayStr();
@@ -4752,7 +4757,7 @@
           };
           const res = await api("/sales-invoices", { method: "POST", body: JSON.stringify(body) });
           setMsg("siMsg", `Faktur ${res.number} diposting`, "ok");
-          $("siLines").innerHTML = ""; purchaseLineRow("siLines", true);
+          $("siLines").innerHTML = ""; purchaseLineRow("siLines", true, false, true);
           $("siCustomer").value = ""; $("siContact").value = ""; $("siTax").value = "0"; $("siMemo").value = "";
           $("siDeliveryTerm").value = ""; $("siFob").value = ""; $("siDiscount").value = "0"; $("siSalesperson").value = "";
           $("siCategory").value = ""; $("siGiftVoucher").value = "";
