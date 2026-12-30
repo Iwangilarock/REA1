@@ -7557,7 +7557,7 @@
           if (cur) el.value = cur;
         } catch (e) { /* terms optional */ }
       }
-      const settingsState = { deliveryTerms: [], fobTerms: [], printTemplates: [], dtEditing: null, fobEditing: null, ptEditing: null, ptLayout: [] };
+      const settingsState = { deliveryTerms: [], fobTerms: [], printTemplates: [], dtEditing: null, fobEditing: null, ptEditing: null, ptLayout: [], ptEditingEl: null };
 
       async function loadDeliveryTerms() {
         try {
@@ -7673,15 +7673,54 @@
               : e.type === "IMAGE"
               ? `<b>Gambar</b> <img src="${escHtml(e.text)}" alt="" style="height:${e.height}px;max-width:100%;vertical-align:middle" />`
               : `<b>${escHtml(e.type)}</b> ${escHtml(e.text)}`;
-          return `<div style="display:flex;align-items:flex-start;gap:6px;margin:4px 0">
-            <div style="width:${e.width}%;border:${e.border ? "1px solid #333" : "1px dashed var(--bd)"};padding:2px 4px;font-size:${e.fontSize}px;font-weight:${e.bold ? 700 : 400};text-align:${(e.align || "LEFT").toLowerCase()};overflow:hidden">
+          return `<div class="pt-el-row" draggable="true" data-pt-el-row="${i}" style="display:flex;align-items:flex-start;gap:6px;margin:4px 0;${settingsState.ptEditingEl === i ? "outline:2px solid #2a7;outline-offset:1px;" : ""}">
+            <span style="cursor:grab;color:var(--mut);user-select:none" title="Seret untuk mengurutkan">⋮⋮</span>
+            <div style="flex:1;width:${e.width}%;border:${e.border ? "1px solid #333" : "1px dashed var(--bd)"};padding:2px 4px;font-size:${e.fontSize}px;font-weight:${e.bold ? 700 : 400};text-align:${(e.align || "LEFT").toLowerCase()};overflow:hidden">
               <span style="font-size:10px;color:var(--mut)">[${escHtml(e.placement)}]</span> ${content}
             </div>
+            <button class="ghost" data-pt-el-edit="${i}">Edit</button>
             <button class="ghost" data-pt-el-up="${i}" ${i === 0 ? "disabled" : ""}>↑</button>
             <button class="ghost" data-pt-el-down="${i}" ${i === settingsState.ptLayout.length - 1 ? "disabled" : ""}>↓</button>
             <button class="ghost" data-pt-el-del="${i}">Hapus</button>
           </div>`;
         }).join("");
+        let dragFrom = null;
+        box.querySelectorAll("[data-pt-el-row]").forEach((row) => {
+          row.ondragstart = (ev) => { dragFrom = Number(row.dataset.ptElRow); ev.dataTransfer.effectAllowed = "move"; };
+          row.ondragover = (ev) => { if (dragFrom !== null) { ev.preventDefault(); row.style.borderTop = "2px solid #2a7"; } };
+          row.ondragleave = () => { row.style.borderTop = ""; };
+          row.ondrop = (ev) => {
+            ev.preventDefault(); row.style.borderTop = "";
+            const to = Number(row.dataset.ptElRow);
+            if (dragFrom === null || dragFrom === to) return;
+            const [moved] = settingsState.ptLayout.splice(dragFrom, 1);
+            settingsState.ptLayout.splice(to, 0, moved);
+            if (settingsState.ptEditingEl !== null) settingsState.ptEditingEl = null;
+            dragFrom = null;
+            renderPtLayout();
+          };
+          row.ondragend = () => { box.querySelectorAll("[data-pt-el-row]").forEach((r) => { r.style.borderTop = ""; }); dragFrom = null; };
+        });
+        box.querySelectorAll("[data-pt-el-edit]").forEach((b) => b.onclick = () => {
+          const i = Number(b.dataset.ptElEdit);
+          const e = settingsState.ptLayout[i];
+          if (!e) return;
+          settingsState.ptEditingEl = i;
+          $("ptElType").value = e.type || "TEXT";
+          $("ptElText").value = e.text || "";
+          $("ptElPlacement").value = e.placement || "BODY";
+          $("ptElFontSize").value = e.fontSize ?? 12;
+          $("ptElAlign").value = e.align || "LEFT";
+          $("ptElWidth").value = e.width ?? 100;
+          $("ptElHeight").value = e.height ?? 80;
+          $("ptElColumns").value = (e.columns || []).join(",");
+          $("ptElBold").checked = !!e.bold;
+          $("ptElBorder").checked = !!e.border;
+          $("ptElParts").value = (e.parts || []).join(",");
+          $("ptElAdd").textContent = "Simpan Elemen";
+          setMsg("ptElMsg", `Mengedit elemen #${i + 1}`, "ok");
+          renderPtLayout();
+        });
         box.querySelectorAll("[data-pt-el-up]").forEach((b) => b.onclick = () => {
           const i = Number(b.dataset.ptElUp);
           if (i > 0) { [settingsState.ptLayout[i - 1], settingsState.ptLayout[i]] = [settingsState.ptLayout[i], settingsState.ptLayout[i - 1]]; renderPtLayout(); }
@@ -7744,14 +7783,26 @@
             : [],
           ...(parts && parts.length ? { parts } : {}),
         };
-        if (settingsState.ptLayout.length >= 30) { setMsg("ptElMsg", "Maksimal 30 elemen", "err"); return; }
-        settingsState.ptLayout.push(el);
-        $("ptElText").value = "";
-        $("ptElColumns").value = "";
-        $("ptElParts").value = "";
+        if (settingsState.ptEditingEl !== null && settingsState.ptLayout[settingsState.ptEditingEl]) {
+          settingsState.ptLayout[settingsState.ptEditingEl] = el;
+        } else {
+          if (settingsState.ptLayout.length >= 30) { setMsg("ptElMsg", "Maksimal 30 elemen", "err"); return; }
+          settingsState.ptLayout.push(el);
+        }
+        resetPtElForm();
         setMsg("ptElMsg", "", "");
         renderPtLayout();
       };
+      function resetPtElForm() {
+        settingsState.ptEditingEl = null;
+        $("ptElText").value = "";
+        $("ptElColumns").value = "";
+        $("ptElParts").value = "";
+        $("ptElBold").checked = false;
+        $("ptElBorder").checked = false;
+        $("ptElAdd").textContent = "Tambah Elemen";
+        renderPtLayout();
+      }
 
       async function loadPrintTemplateUsers() {
         try {
@@ -7793,6 +7844,8 @@
             const allowed = Array.isArray(t.allowedUserIds) ? t.allowedUserIds : [];
             for (const o of $("ptAllowedUsers").options) o.selected = allowed.includes(o.value);
             settingsState.ptLayout = Array.isArray(t.layout) ? JSON.parse(JSON.stringify(t.layout)) : [];
+            settingsState.ptEditingEl = null;
+            $("ptElAdd").textContent = "Tambah Elemen";
             setMsg("ptElMsg", "", "");
             renderPtLayout();
             setMsg("ptMsg", "Mode edit: " + t.name, "ok");
@@ -7822,6 +7875,8 @@
         $("ptHeader").value = ""; $("ptFooter").value = "";
         for (const o of $("ptAllowedUsers").options) o.selected = false;
         settingsState.ptLayout = [];
+        settingsState.ptEditingEl = null;
+        $("ptElAdd").textContent = "Tambah Elemen";
         renderPtLayout();
         $("ptElMsg").textContent = "";
         $("ptMsg").textContent = "";

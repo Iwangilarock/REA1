@@ -1565,3 +1565,10 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - UI `public/index.html`: opsi elemen "Bagian Dokumen" + input "Bagian (SECTION)" di editor layout, tampilan ringkas SECTION di daftar elemen, tombol "Pratinjau"/"Tutup Pratinjau" memuat HTML hasil ke iframe.
 - Test `test/f225-print-section-preview.test.ts` (5 lulus) — SECTION lengkap merender satu tabel baris + satu total + biaya lainnya + Potongan PPh tanpa placeholder tersisa; SECTION tanpa `lines` mempertahankan tabel bawaan; kolom tabel baru memunculkan labelnya; `parts` salah 400; pratinjau 404 tanpa dokumen, memuat nomor dokumen, tidak membuat template, tipe/ layout salah 400.
 - Docs: `docs/source/riset-pengaturan.md` §6 — status editor layout visual diperbarui.
+
+### F226 — Urutan Ulang Drag-and-Drop dan Edit Elemen pada Editor Layout Cetakan
+
+- UI `public/index.html`: daftar elemen layout cetakan kini bisa diurutkan ulang dengan seret-lepas (HTML5 `draggable` per baris, pegangan `⋮⋮`, garis penanda posisi saat `dragover`, `ondrop` memindahkan elemen ke indeks tujuan); tombol ↑/↓ dan Hapus tetap ada. Tombol "Edit" per elemen memuat seluruh kolom elemen (tipe, isi, posisi, font, rata, lebar, tinggi, kolom, bold, border, bagian SECTION) ke form; tombol berubah menjadi "Simpan Elemen" dan menyimpan mengganti elemen di indeks yang sama (bukan menambah). "Reset Form"/"Reset elemen"/memuat template lain mengembalikan mode tambah (`ptEditingEl = null`, label "Tambah Elemen"). Elemen yang sedang diedit ditandai outline hijau.
+- Backend: tidak berubah — urutan array `layout` yang disimpan lewat `POST/PATCH print-templates` sudah menentukan urutan render; ditutup dengan test.
+- Test `test/f226-print-layout-reorder.test.ts` (2 lulus) — layout A-B mencetak A sebelum B, PATCH urutan terbalik mengubah urutan cetak; markup UI memuat `draggable="true"`, `data-pt-el-row`, `data-pt-el-edit`, `ondragstart`, `ondrop`, `Simpan Elemen`, `ptEditingEl`.
+- Docs: `docs/source/riset-pengaturan.md` §6 — editor layout kini drag-and-drop + edit elemen di tempat.
