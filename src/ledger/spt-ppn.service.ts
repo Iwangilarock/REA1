@@ -4,6 +4,7 @@
 // faktur masukan dengan creditable = false masuk Lampiran B2 (tidak dapat dikreditkan).
 import type { Queryable } from "../db.js";
 import { dec, fmt, LedgerError } from "../ledger.js";
+import { parseBranchFilter } from "./tax-branch.js";
 
 export const PPN_1111_SECTIONS = ["A1", "A2", "B1", "B2"] as const;
 export type Ppn1111Section = (typeof PPN_1111_SECTIONS)[number];
@@ -84,6 +85,7 @@ export interface Ppn1111LampiranRow {
 export interface Ppn1111Report {
   month: string;
   form: "1111";
+  branchId: string | null;
   induk: {
     ekspor: { dpp: string; ppn: string; ppnbm: string };
     dnDipungutSendiri: { dpp: string; ppn: string; ppnbm: string };
@@ -114,17 +116,25 @@ export async function getSptPpn1111(
   month?: string,
   priorCredit?: string | number,
   advancePaid?: string | number,
+  branchId?: string,
 ): Promise<Ppn1111Report> {
   const m = validMonth(month);
   const prior = nonNegative(priorCredit, "priorCredit");
   const advance = nonNegative(advancePaid, "advancePaid");
+  const branch = parseBranchFilter(branchId) ?? null;
+  const params: unknown[] = [companyId, m];
+  let branchSql = "";
+  if (branch) {
+    params.push(branch);
+    branchSql = ` AND branch_id = $${params.length}`;
+  }
   const r = await db.query<TaxInvoiceRow>(
     `SELECT number, date, tax_invoice_no, direction, partner_name, partner_npwp,
             transaction_code, dpp, ppn, ppnbm, description, creditable
        FROM tax_invoices
-      WHERE company_id = $1 AND status = 'POSTED' AND to_char(date,'YYYY-MM') = $2
+      WHERE company_id = $1 AND status = 'POSTED' AND to_char(date,'YYYY-MM') = $2${branchSql}
       ORDER BY date, number`,
-    [companyId, m],
+    params,
   );
 
   const ekspor = emptyBucket();
@@ -186,6 +196,7 @@ export async function getSptPpn1111(
   return {
     month: m,
     form: "1111",
+    branchId: branch,
     induk: {
       ekspor: fmtBucket(ekspor),
       dnDipungutSendiri: fmtBucket(dnDipungutSendiri),
@@ -222,8 +233,9 @@ export async function sptPpn1111IndukCsv(
   month?: string,
   priorCredit?: string | number,
   advancePaid?: string | number,
+  branchId?: string,
 ) {
-  const rep = await getSptPpn1111(db, companyId, month, priorCredit, advancePaid);
+  const rep = await getSptPpn1111(db, companyId, month, priorCredit, advancePaid, branchId);
   const i = rep.induk;
   return {
     filename: `spt-ppn-1111-induk-${rep.month}.csv`,
@@ -267,9 +279,10 @@ export async function sptPpn1111LampiranCsv(
   section: string | undefined,
   priorCredit?: string | number,
   advancePaid?: string | number,
+  branchId?: string,
 ) {
   const sec = parseSection(section);
-  const rep = await getSptPpn1111(db, companyId, month, priorCredit, advancePaid);
+  const rep = await getSptPpn1111(db, companyId, month, priorCredit, advancePaid, branchId);
   const list = rep.lampiran[sec.toLowerCase() as "a1" | "a2" | "b1" | "b2"];
   return {
     filename: `spt-ppn-1111-${sec.toLowerCase()}-${rep.month}.csv`,
@@ -298,9 +311,10 @@ export async function sptPpn1111CoretaxCsv(
   section: string | undefined,
   priorCredit?: string | number,
   advancePaid?: string | number,
+  branchId?: string,
 ) {
   const sec = parseSection(section);
-  const rep = await getSptPpn1111(db, companyId, month, priorCredit, advancePaid);
+  const rep = await getSptPpn1111(db, companyId, month, priorCredit, advancePaid, branchId);
   const list = rep.lampiran[sec.toLowerCase() as "a1" | "a2" | "b1" | "b2"];
   const docKind = sec === "A1" || sec === "A2" ? "Faktur Pajak" : "Faktur Pajak Masukan";
   return {

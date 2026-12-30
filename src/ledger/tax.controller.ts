@@ -713,10 +713,11 @@ export class TaxController {
     @Query("month") month?: string,
     @Query("priorCredit") priorCredit?: string,
     @Query("advancePaid") advancePaid?: string,
+    @Query("branchId") branchId?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    return getSptPpn1111(db, ctx.companyId, month, priorCredit, advancePaid);
+    return getSptPpn1111(db, ctx.companyId, month, priorCredit, advancePaid, branchId);
   }
 
   @Get("reports/spt-ppn-1111/induk.csv")
@@ -726,10 +727,11 @@ export class TaxController {
     @Query("month") month?: string,
     @Query("priorCredit") priorCredit?: string,
     @Query("advancePaid") advancePaid?: string,
+    @Query("branchId") branchId?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    const table = await sptPpn1111IndukCsv(db, ctx.companyId, month, priorCredit, advancePaid);
+    const table = await sptPpn1111IndukCsv(db, ctx.companyId, month, priorCredit, advancePaid, branchId);
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));
@@ -743,10 +745,11 @@ export class TaxController {
     @Query("month") month?: string,
     @Query("priorCredit") priorCredit?: string,
     @Query("advancePaid") advancePaid?: string,
+    @Query("branchId") branchId?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    const table = await sptPpn1111LampiranCsv(db, ctx.companyId, month, section, priorCredit, advancePaid);
+    const table = await sptPpn1111LampiranCsv(db, ctx.companyId, month, section, priorCredit, advancePaid, branchId);
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));
@@ -760,10 +763,11 @@ export class TaxController {
     @Query("month") month?: string,
     @Query("priorCredit") priorCredit?: string,
     @Query("advancePaid") advancePaid?: string,
+    @Query("branchId") branchId?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    const table = await sptPpn1111CoretaxCsv(db, ctx.companyId, month, section, priorCredit, advancePaid);
+    const table = await sptPpn1111CoretaxCsv(db, ctx.companyId, month, section, priorCredit, advancePaid, branchId);
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));

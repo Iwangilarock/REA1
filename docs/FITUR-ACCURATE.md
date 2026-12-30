@@ -1611,3 +1611,9 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - Controller `src/ledger/tax.controller.ts` — query `branchId` di endpoint `reports/pph21-1721-recap`, `reports/pph23-return`, `reports/pph23-bupot`, `reports/pph-final-return`, `reports/pph-final-bupot`, `reports/pph15-return`, `reports/pph15-bupot` beserta `.csv`-nya; branchId bukan UUID → 400 (`parseBranchFilter`).
 - Test `test/f231-tax-report-branch-filter.test.ts` (1 lulus) — dua cabang A/B: rekap 1721, SPT/bupot PPh 23, PPh Final (PPH_FINAL), PPh 15 terfilter benar + CSV, `branchId` invalid 400 di ketujuh laporan.
 - Docs: `docs/source/riset-pajak.md` §2.21.
+
+## F232 — Filter Cabang pada SPT Masa PPN Formulir 1111
+- Service `src/ledger/spt-ppn.service.ts` — `getSptPpn1111`, `sptPpn1111IndukCsv`, `sptPpn1111LampiranCsv`, `sptPpn1111CoretaxCsv` menerima `branchId` (filter `tax_invoices.branch_id`); respons induk memuat `branchId`.
+- Controller `src/ledger/tax.controller.ts` — query `branchId` pada `reports/spt-ppn-1111`, `reports/spt-ppn-1111/induk.csv`, `reports/spt-ppn-1111/:section.csv`, `reports/spt-ppn-1111/:section/coretax.csv`; UUID invalid → 400 (`parseBranchFilter`).
+- Test `test/f232-spt-ppn-branch-filter.test.ts` (1 lulus) — faktur pajak cabang A/B/tanpa cabang: induk + lampiran A1 + CSV induk/lampiran/coretax terfilter benar, `branchId` invalid 400 di 4 endpoint.
+- Docs: `docs/source/riset-pajak.md` §2.17 + §2.21.
