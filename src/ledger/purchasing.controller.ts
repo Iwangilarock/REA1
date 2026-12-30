@@ -157,6 +157,7 @@ export class PurchasingController {
       taxAmount?: string | number;
       memo?: string;
       taxId?: string;
+      vatCreditable?: boolean | string;
       lines: PurchaseLineInput[];
     },
   ) {

@@ -196,7 +196,11 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   PPN Impor Valas (`purchase_invoice_import_vats.tax_exchange_rate`, field `taxExchangeRate` pada
   `POST /api/v1/purchase-import-vats`; DPP PPN & PPh 22 = nilai valas × kurs KMK; kosong = kurs
   transaksi; kurs pajak ≤ 0 ditolak 400), ikut di daftar dan laporan `reports/pph22-import`, UI input
-  "Kurs Pajak (KMK)". Sisa: pemisahan PPN Masukan yang bisa/tidak bisa dikreditkan, PPh 23 item-level.
+  "Kurs Pajak (KMK)". **F218**: pemisahan PPN Masukan dapat/tidak dapat dikreditkan per faktur
+  pembelian (`purchase_invoices.vat_creditable`, field `vatCreditable` pada `POST /api/v1/purchase-invoices`;
+  default `true` → PPN Masukan ke `1150`; `false` → PPN dikapitalisasi ke akun beban pertama atau `Persediaan (1300)`,
+  retur pembelian ikut mengkredit `1300`; laporan `GET /api/v1/reports/vat-noncreditable` + `.csv`,
+  filter `from`/`to`), UI select "PPN Masukan Dapat Dikreditkan". Sisa: PPh 23 item-level.
 
 ### 2.7 Pajak pada Uang Muka (DP) penjualan & pembelian
 

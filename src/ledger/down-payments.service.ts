@@ -926,7 +926,10 @@ async function createReturn(
     }
   } else {
     const inventory = await accountIdByCode(db, ctx.companyId, "1300");
-    const vatIn = await accountIdByCode(db, ctx.companyId, "1150");
+    // F218: bila PPN Masukan faktur asal tidak dapat dikreditkan (dikapitalisasi ke persediaan),
+    // retur mengkredit persediaan, bukan akun PPN Masukan 1150.
+    const vatCreditable = (invRow as { vat_creditable?: boolean }).vat_creditable !== false;
+    const vatIn = await accountIdByCode(db, ctx.companyId, vatCreditable ? "1150" : "1300");
     const ap = await accountIdByCode(db, ctx.companyId, "2100");
     const byAccount = (src: typeof lines) => {
       const m = new Map<string, bigint>();

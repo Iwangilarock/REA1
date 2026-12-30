@@ -17,6 +17,7 @@ import {
 import { getSptPpn1111, sptPpn1111CoretaxCsv, sptPpn1111IndukCsv, sptPpn1111LampiranCsv } from "./spt-ppn.service.js";
 import { vatInvoiceList as vatInvoiceListSvc, vatInvoiceListCsv as vatInvoiceListCsvSvc } from "./vat-list.service.js";
 import { pph22ImportReport as pph22ImportSvc, pph22ImportCsv as pph22ImportCsvSvc } from "./purchasing-extras.service.js";
+import { nonCreditableVatReport as nonCreditableVatSvc, nonCreditableVatCsv as nonCreditableVatCsvSvc } from "./vat-noncreditable.service.js";
 import {
   withholdingRecap as withholdingRecapSvc,
   withholdingRecapCsv as withholdingRecapCsvSvc,
@@ -550,6 +551,33 @@ export class TaxController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
     const table = await pph22ImportCsvSvc(db, ctx.companyId, { from, to });
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  // F218: Laporan PPN Masukan tidak dapat dikreditkan (faktur pembelian vat_creditable=false) + CSV.
+  @Get("reports/vat-noncreditable")
+  async vatNonCreditable(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return nonCreditableVatSvc(db, ctx.companyId, { from, to });
+  }
+
+  @Get("reports/vat-noncreditable.csv")
+  async vatNonCreditableCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await nonCreditableVatCsvSvc(db, ctx.companyId, { from, to });
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));

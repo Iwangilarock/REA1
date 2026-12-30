@@ -675,11 +675,11 @@ async function getInvoiceRow(db: Queryable, companyId: string, id: string) {
   const r = await db.query<{
     id: string; number: string; date: string; supplier_name: string; contact_id: string | null; po_id: string | null;
     status: string; tax_amount: string; total: string; journal_id: string; memo: string; created_at: string;
-    due_date: string | null; payment_term_id: string | null; kind: string;
+    due_date: string | null; payment_term_id: string | null; kind: string; vat_creditable: boolean;
     fob: string; fob_term_id: string | null; fob_term_name: string | null;
   }>(
     `SELECT pi.id, pi.number, pi.date, pi.supplier_name, pi.contact_id, pi.po_id, pi.status, pi.tax_amount, pi.total,
-            pi.journal_id, pi.memo, pi.created_at, pi.due_date, pi.payment_term_id, pi.kind,
+            pi.journal_id, pi.memo, pi.created_at, pi.due_date, pi.payment_term_id, pi.kind, pi.vat_creditable,
             pi.fob, pi.fob_term_id, ft.name AS fob_term_name
        FROM purchase_invoices pi
        LEFT JOIN fob_terms ft ON ft.id = pi.fob_term_id
@@ -708,10 +708,20 @@ export async function createPurchaseInvoice(
     extraCosts?: { name?: string; amount: string | number }[];
     roundingAmount?: string | number;
     taxId?: string;
+    vatCreditable?: boolean | string;
     lines: PurchaseLineInput[];
   },
 ) {
   await assertModuleEnabled(db, ctx.companyId, "purchase");
+
+  // F218: PPN Masukan tidak dapat dikreditkan → PPN dikapitalisasi ke persediaan/beban.
+  let vatCreditable = true;
+  if (body?.vatCreditable !== undefined && body?.vatCreditable !== null && (body.vatCreditable as unknown) !== "") {
+    if (typeof body.vatCreditable === "boolean") vatCreditable = body.vatCreditable;
+    else if (body.vatCreditable === "true" || body.vatCreditable === "1") vatCreditable = true;
+    else if (body.vatCreditable === "false" || body.vatCreditable === "0") vatCreditable = false;
+    else throw new LedgerError("vatCreditable must be a boolean", 400);
+  }
 
   const contact = body?.contactId
     ? await resolveContact(db, ctx.companyId, body.contactId, "SUPPLIER")
@@ -890,7 +900,19 @@ export async function createPurchaseInvoice(
   }
   if (rounding > 0n) journalLines.push({ accountId: roundingAccount, debit: fmt(rounding) });
   if (rounding < 0n) journalLines.push({ accountId: roundingAccount, credit: fmt(-rounding) });
-  if (tax > 0n) journalLines.push({ accountId: vatAccount, debit: fmt(tax) });
+  if (tax > 0n) {
+    if (vatCreditable) {
+      journalLines.push({ accountId: vatAccount, debit: fmt(tax) });
+    } else {
+      // F218: PPN Masukan tidak dapat dikreditkan → dibebankan ke akun beban (kind EXPENSE)
+      // atau dikapitalisasi ke persediaan (kind INVENTORY/MIXED).
+      const expenseAcc = [...expenseByAccount.keys()][0];
+      const target = kind === "EXPENSE" && expenseAcc ? expenseAcc : inventoryAccount;
+      const existing = journalLines.find((l) => l.accountId === target && l.debit);
+      if (existing) existing.debit = fmt(dec(existing.debit as string) + tax);
+      else journalLines.push({ accountId: target, debit: fmt(tax) });
+    }
+  }
   const mainApCredit = splitDifference
     ? (priceDifference < 0n ? receivedValue + priceDifference : receivedValue) + extraTotal + rounding + tax
     : total + tax;
@@ -931,14 +953,14 @@ export async function createPurchaseInvoice(
   await db.query(
     `INSERT INTO purchase_invoices
        (id, company_id, number, date, supplier_name, contact_id, po_id, status, tax_amount, total, journal_id, memo,
-        due_date, payment_term_id, extra_costs, extra_cost_total, rounding_amount, kind, fob_term_id, fob)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,'POSTED',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+        due_date, payment_term_id, extra_costs, extra_cost_total, rounding_amount, kind, fob_term_id, fob, vat_creditable)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,'POSTED',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
     [
       id, ctx.companyId, number, body.date, supplierName, contactId,
       body.poId ?? null, fmt(tax), fmt(total), journal.id, memo,
       due.dueDate, due.paymentTermId,
       JSON.stringify(extraCosts.map((c) => ({ name: c.name, amount: fmt(c.amount) }))),
-      fmt(extraTotal), fmt(rounding), kind, fobTerm?.id ?? null, fob,
+      fmt(extraTotal), fmt(rounding), kind, fobTerm?.id ?? null, fob, vatCreditable,
     ],
   );
   for (const l of lines) {
@@ -990,6 +1012,7 @@ export async function createPurchaseInvoice(
     roundingAmount: fmt(rounding),
     taxAmount: fmt(tax),
     total: fmt(total),
+    vatCreditable,
     totalPayable: fmt(total + tax),
     priceDifference: fmt(priceDifference),
     journalId: journal.id,
@@ -1003,10 +1026,10 @@ export async function listPurchaseInvoices(db: Queryable, companyId: string) {
   const r = await db.query<{
     id: string; number: string; date: string; supplier_name: string; contact_id: string | null; po_id: string | null;
     status: string; tax_amount: string; total: string; journal_id: string; memo: string; created_at: string;
-    fob: string; fob_term_id: string | null; fob_term_name: string | null;
+    fob: string; fob_term_id: string | null; fob_term_name: string | null; vat_creditable: boolean;
   }>(
     `SELECT pi.id, pi.number, pi.date, pi.supplier_name, pi.contact_id, pi.po_id, pi.status, pi.tax_amount, pi.total,
-            pi.journal_id, pi.memo, pi.created_at,
+            pi.journal_id, pi.memo, pi.created_at, pi.vat_creditable,
             pi.due_date, pi.payment_term_id, pi.extra_costs, pi.extra_cost_total, pi.rounding_amount, pi.kind,
             pi.fob, pi.fob_term_id, ft.name AS fob_term_name
        FROM purchase_invoices pi
