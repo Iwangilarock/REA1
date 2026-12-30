@@ -144,14 +144,84 @@ export async function resolveTaxAccount(
   return (direction === "SALES" ? row.sales_account_id : row.purchase_account_id) ?? row.account_id;
 }
 
-// Tarif pajak (bigint 4 desimal) dari master pajak.
-export async function getTaxRate(db: Queryable, companyId: string, taxId: string): Promise<bigint> {
+// Tarif pajak (bigint 4 desimal) dari master pajak. F222: bila `onDate` (YYYY-MM-DD) diberikan,
+// pakai tarif riwayat terbaru yang `effective_from <= onDate`; fallback ke tarif master.
+export async function getTaxRate(db: Queryable, companyId: string, taxId: string, onDate?: string): Promise<bigint> {
   const r = await db.query<{ rate: string }>(
     `SELECT rate FROM taxes WHERE id = $1 AND company_id = $2`,
     [taxId, companyId],
   );
   if (!r.rows.length) throw new LedgerError("Tax not found", 404);
+  if (onDate) {
+    const h = await db.query<{ rate: string }>(
+      `SELECT rate FROM tax_rates
+        WHERE company_id = $1 AND tax_id = $2 AND effective_from <= $3::date
+        ORDER BY effective_from DESC LIMIT 1`,
+      [companyId, taxId, onDate],
+    );
+    if (h.rows[0]) return dec(h.rows[0].rate);
+  }
   return dec(r.rows[0].rate);
+}
+
+function validEffectiveDate(v: unknown): string {
+  const s = String(v ?? "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(Date.parse(s))) {
+    throw new LedgerError("effectiveFrom must be YYYY-MM-DD", 400);
+  }
+  return s;
+}
+
+export async function listTaxRates(db: Queryable, companyId: string, taxId: string) {
+  const t = await db.query<{ rate: string }>(`SELECT rate FROM taxes WHERE id = $1 AND company_id = $2`, [taxId, companyId]);
+  if (!t.rows.length) throw new LedgerError("Tax not found", 404);
+  const r = await db.query<{ id: string; effective_from: string | Date; rate: string }>(
+    `SELECT id, effective_from, rate FROM tax_rates WHERE company_id = $1 AND tax_id = $2 ORDER BY effective_from DESC`,
+    [companyId, taxId],
+  );
+  return {
+    taxId,
+    currentRate: fmt(dec(t.rows[0].rate)),
+    data: r.rows.map((x) => ({
+      id: x.id,
+      effectiveFrom: x.effective_from instanceof Date ? x.effective_from.toISOString().slice(0, 10) : String(x.effective_from).slice(0, 10),
+      rate: fmt(dec(x.rate)),
+    })),
+  };
+}
+
+export async function upsertTaxRate(
+  db: Queryable,
+  ctx: { companyId: string; userId: string },
+  taxId: string,
+  body: { effectiveFrom?: string; rate?: string | number },
+) {
+  await assertModuleEnabled(db, ctx.companyId, "tax");
+  const t = await db.query(`SELECT 1 FROM taxes WHERE id = $1 AND company_id = $2`, [taxId, ctx.companyId]);
+  if (!t.rows.length) throw new LedgerError("Tax not found", 404);
+  const effectiveFrom = validEffectiveDate(body?.effectiveFrom);
+  const rate = validRate(body?.rate);
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO tax_rates (id, company_id, tax_id, effective_from, rate)
+     VALUES ($1,$2,$3,$4,$5)
+     ON CONFLICT (tax_id, effective_from) DO UPDATE SET rate = EXCLUDED.rate
+     RETURNING id`,
+    [id, ctx.companyId, taxId, effectiveFrom, fmt(rate)],
+  );
+  const row = await db.query<{ id: string }>(
+    `SELECT id FROM tax_rates WHERE tax_id = $1 AND effective_from = $2`,
+    [taxId, effectiveFrom],
+  );
+  await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "UPSERT", entity: "tax_rate", entityId: row.rows[0]?.id ?? id, detail: { taxId, effectiveFrom, rate: fmt(rate) } });
+  return { id: row.rows[0]?.id ?? id, taxId, effectiveFrom, rate: fmt(rate) };
+}
+
+export async function deleteTaxRate(db: Queryable, ctx: { companyId: string; userId: string }, taxId: string, rateId: string) {
+  const r = await db.query(`DELETE FROM tax_rates WHERE id = $1 AND tax_id = $2 AND company_id = $3 RETURNING id`, [rateId, taxId, ctx.companyId]);
+  if (!r.rows.length) throw new LedgerError("Tax rate not found", 404);
+  await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "DELETE", entity: "tax_rate", entityId: rateId, detail: { taxId } });
+  return { deleted: true, id: rateId };
 }
 
 // DPP × tarif% dengan pembulatan ke 0,0001 (bigint berskala 4 desimal).

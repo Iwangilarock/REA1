@@ -33,12 +33,15 @@ import {
   importInputTaxInvoices,
   importPjapOutTaxInvoices,
   deleteTax,
+  deleteTaxRate,
   listSerials,
   listTaxInvoices,
+  listTaxRates,
   listUnusedSerialNumbers,
   listTaxes,
   replaceTaxInvoice,
   updateTax,
+  upsertTaxRate,
   vatReturn,
   voidTaxInvoice,
 } from "./tax.service.js";
@@ -211,6 +214,33 @@ export class TaxController {
     await requireModulePermission(db, ctx, "tax");
     requireWrite(ctx);
     return deleteTax(db, ctx, id);
+  }
+
+  @Get("taxes/:id/rates")
+  async rates(@Req() req: Request, @Param("id") id: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return listTaxRates(db, ctx.companyId, id);
+  }
+
+  @Post("taxes/:id/rates")
+  async addRate(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() body: { effectiveFrom?: string; rate?: string | number },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    return upsertTaxRate(db, ctx, id, body);
+  }
+
+  @Delete("taxes/:id/rates/:rateId")
+  async removeRate(@Req() req: Request, @Param("id") id: string, @Param("rateId") rateId: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    requireWrite(ctx);
+    return deleteTaxRate(db, ctx, id, rateId);
   }
 
   @Get("tax-invoice-serials")

@@ -963,7 +963,7 @@ export async function createSalesInvoice(
     tax = dec(body.taxAmount as string | number);
     if (tax < 0n) throw new LedgerError("taxAmount cannot be negative", 400);
   } else if (taxId) {
-    tax = await taxFromRateConfigured(db, ctx.companyId, grossTotal, await getTaxRate(db, ctx.companyId, taxId));
+    tax = await taxFromRateConfigured(db, ctx.companyId, grossTotal, await getTaxRate(db, ctx.companyId, taxId, body.date));
   }
   if (total + tax <= 0n) throw new LedgerError("Invoice total must be greater than 0", 400);
 

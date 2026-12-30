@@ -1533,3 +1533,11 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - UI: `public/index.html` — tabel baris Faktur Penjualan (`siLines`) tambah kolom "Objek PPh 23" + "Tarif %"; `readLines` mengirim `pph23ObjectCode` / `pph23Rate`.
 - Test: `test/f221-pph23-invoice-item-lines.test.ts` (2 test) — faktur 3 baris (jasa 10jt 24-104-03 tarif master 2% = 200rb, sewa 1jt 24-102-01 override 15% = 150rb, barang tanpa objek) → withholding faktur 350.000, nomor `BP23-<no>`; detail baris memuat kolom PPh 23; laporan item-lines count 2, totals 350rb/11jt, `byCode`, CSV memuat objek & deskripsi, bulan kosong, `month=2026-13` → 400; kode objek invalid → 400, tarif tanpa kode objek → 400.
 - Docs: `docs/source/riset-pajak.md` §2.19 & §2.21 — PPh 23 item-level ditutup F221; sisa: DPP 11/12 PPN 12%.
+
+### F222 — Tarif Pajak Berlaku-Mulai-Tanggal (Rate History)
+- Migrasi: `db/migrations/0130_f222_tax_rate_history.sql` — tabel `tax_rates` (`tax_id`, `effective_from DATE`, `rate NUMERIC(8,4)`, unik `tax_id+effective_from`, index per perusahaan+pajak+tanggal).
+- Service: `src/ledger/tax.service.ts` — `getTaxRate(db, companyId, taxId, onDate?)` memilih tarif riwayat terbaru `effective_from <= onDate` (fallback tarif master); `listTaxRates`, `upsertTaxRate` (validasi `effectiveFrom` YYYY-MM-DD dan tarif 0–100 → 400; tanggal sama menimpa), `deleteTaxRate`. `createSalesInvoice` (`sales.service.ts`) dan `createPurchaseInvoice` (`purchasing.service.ts`) mengirim `body.date` agar PPN dihitung dengan tarif yang berlaku pada tanggal dokumen.
+- Route: `src/ledger/tax.controller.ts` — `GET/POST /api/v1/taxes/:id/rates`, `DELETE /api/v1/taxes/:id/rates/:rateId` (modul `tax`, tulis butuh `requireWrite`).
+- UI: `public/index.html` — tombol "Tarif" per baris master pajak (prompt tanggal berlaku + tarif %).
+- Test: `test/f222-tax-rate-history.test.ts` (1 test) — master 11%, riwayat 12% mulai 2026-01-01 dan 13% mulai 2026-07-01: faktur 2025-12-31 → PPN 110.000, 2026-01-15 → 120.000, 2026-07-01 → 130.000; faktur pembelian 2026-02-01 → 60.000; daftar riwayat urut terbaru, upsert tanggal sama, hapus riwayat mengembalikan tarif 12%; tanggal invalid/tarif 150 → 400, pajak tak ada → 404.
+- Docs: `docs/source/riset-pajak.md` §2.1 — tarif berlaku-mulai-tanggal ditutup F222.

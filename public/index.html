@@ -8178,7 +8178,18 @@
           if (!$("taxPurchaseAccount").options.length) $("taxPurchaseAccount").innerHTML = accountOptions("");
           $("taxBody").innerHTML = (t.data || []).map((x) => `<tr><td>${x.code}</td><td>${x.name}</td><td>${x.kind}</td>
             <td class="num">${money(x.rate)}</td><td>${x.account_code || ""}</td><td>${x.sales_account_code || ""}</td><td>${x.purchase_account_code || ""}</td><td>${x.is_active ? "Aktif" : "Nonaktif"}</td>
-            <td><button class="ghost taxDel" data-id="${x.id}">Hapus</button></td></tr>`).join("");
+            <td><button class="ghost taxRate" data-id="${x.id}">Tarif</button> <button class="ghost taxDel" data-id="${x.id}">Hapus</button></td></tr>`).join("");
+          $("taxBody").querySelectorAll(".taxRate").forEach((b) => b.onclick = async () => {
+            const eff = prompt("Berlaku mulai (YYYY-MM-DD)");
+            if (!eff) return;
+            const rate = prompt("Tarif %");
+            if (rate === null || rate === "") return;
+            try {
+              const r = await api(`/taxes/${b.dataset.id}/rates`, { method: "POST", body: JSON.stringify({ effectiveFrom: eff, rate }) });
+              setMsg("taxMsg", `Tarif ${r.rate}% berlaku ${r.effectiveFrom} tersimpan`, "ok");
+              await loadTaxTab();
+            } catch (e2) { setMsg("taxMsg", e2.message, "err"); }
+          });
           $("taxBody").querySelectorAll(".taxDel").forEach((b) => b.onclick = async () => {
             if (!confirm("Hapus pajak ini?")) return;
             try {

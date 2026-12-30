@@ -72,6 +72,9 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   auto-seed 4 pajak; UI tab "Pajak & Payroll". **Jenis yang didukung hanya** `PPN_OUT`, `PPN_IN`, `PPH21`, `PPH23`.
   Belum ada jenis PPh 22/26/15/4(2)/final/UMKM, belum ada pemisahan akun perkiraan penjualan vs pembelian per
   tipe pajak (satu `account_id`), belum ada tarif berlapis/berlaku-mulai-tanggal.
+  **F222**: tarif berlaku-mulai-tanggal via tabel `tax_rates` (`GET/POST /taxes/:id/rates`, `DELETE /taxes/:id/rates/:rateId`);
+  `getTaxRate` memilih tarif riwayat terbaru `effective_from <= tanggal faktur` (fallback tarif master);
+  faktur penjualan & pembelian memakai tanggal dokumen.
 
 ### 2.2 Data pajak perusahaan & Preferensi Pajak (DPP 11/12, PPN 12%)
 
