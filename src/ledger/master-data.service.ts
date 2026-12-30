@@ -363,6 +363,8 @@ interface ContactRow {
   phone: string;
   address: string;
   credit_limit: string;
+  default_tax_id: string | null;
+  default_tax_name: string | null;
   is_active: boolean;
   created_at: string | Date;
 }
@@ -388,6 +390,8 @@ function contactJson(r: ContactRow) {
     phone: r.phone,
     address: r.address,
     creditLimit: fmt(dec(r.credit_limit ?? "0")),
+    defaultTaxId: r.default_tax_id ?? null,
+    defaultTaxName: r.default_tax_name ?? null,
     isActive: Boolean(r.is_active),
     createdAt: r.created_at,
   };
@@ -396,9 +400,11 @@ function contactJson(r: ContactRow) {
 async function getContactRow(db: Queryable, companyId: string, id: string): Promise<ContactRow> {
   const r = await db.query<ContactRow>(
     `SELECT c.id, c.company_id, c.type, c.code, c.name, c.category_id, mc.name AS category_name,
-            c.npwp, c.email, c.phone, c.address, c.credit_limit, c.is_active, c.created_at
+            c.npwp, c.email, c.phone, c.address, c.credit_limit, c.is_active, c.created_at,
+            c.default_tax_id, tx.name AS default_tax_name
        FROM contacts c
        LEFT JOIN master_categories mc ON mc.id = c.category_id
+       LEFT JOIN taxes tx ON tx.id = c.default_tax_id
       WHERE c.id = $1 AND c.company_id = $2`,
     [id, companyId],
   );
@@ -428,15 +434,24 @@ export async function resolveContact(
   companyId: string,
   contactId: string,
   kind: "CUSTOMER" | "SUPPLIER",
-): Promise<{ id: string; name: string }> {
-  const r = await db.query<{ id: string; name: string; type: string }>(
-    `SELECT id, name, type FROM contacts WHERE id = $1 AND company_id = $2`,
+): Promise<{ id: string; name: string; defaultTaxId: string | null }> {
+  const r = await db.query<{ id: string; name: string; type: string; default_tax_id: string | null }>(
+    `SELECT id, name, type, default_tax_id FROM contacts WHERE id = $1 AND company_id = $2`,
     [contactId, companyId],
   );
   const c = r.rows[0];
   if (!c) throw new LedgerError("Contact not found", 404);
   if (c.type !== kind && c.type !== "BOTH") throw new LedgerError(`Contact must be ${kind}`, 400);
-  return { id: c.id, name: c.name };
+  return { id: c.id, name: c.name, defaultTaxId: c.default_tax_id ?? null };
+}
+
+// F238: pajak default kontak — divalidasi milik perusahaan yang sama.
+async function resolveDefaultTax(db: Queryable, companyId: string, taxId: string | null | undefined): Promise<string | null> {
+  if (taxId === undefined || taxId === null || taxId === "") return null;
+  if (typeof taxId !== "string" || !UUID_RE.test(taxId)) throw new LedgerError("Invalid defaultTaxId", 400);
+  const r = await db.query(`SELECT 1 FROM taxes WHERE id = $1 AND company_id = $2`, [taxId, companyId]);
+  if (!r.rows.length) throw new LedgerError("Tax not found", 404);
+  return taxId;
 }
 
 export async function listContacts(db: Queryable, companyId: string, type?: string, q?: string) {
@@ -453,9 +468,11 @@ export async function listContacts(db: Queryable, companyId: string, type?: stri
   }
   const r = await db.query<ContactRow>(
     `SELECT c.id, c.company_id, c.type, c.code, c.name, c.category_id, mc.name AS category_name,
-            c.npwp, c.email, c.phone, c.address, c.credit_limit, c.is_active, c.created_at
+            c.npwp, c.email, c.phone, c.address, c.credit_limit, c.is_active, c.created_at,
+            c.default_tax_id, tx.name AS default_tax_name
        FROM contacts c
        LEFT JOIN master_categories mc ON mc.id = c.category_id
+       LEFT JOIN taxes tx ON tx.id = c.default_tax_id
       WHERE ${where.join(" AND ")}
       ORDER BY c.code`,
     params,
@@ -476,6 +493,7 @@ export async function createContact(
     phone?: string;
     address?: string;
     creditLimit?: string | number;
+    defaultTaxId?: string | null;
   },
 ) {
   const type = body?.type;
@@ -492,6 +510,7 @@ export async function createContact(
       ? await defaultCategoryId(db, ctx.companyId, contactKind)
       : await resolveContactCategory(db, ctx.companyId, body?.categoryId);
   const creditLimit = parseCreditLimit(body?.creditLimit) ?? "0.0000";
+  const defaultTaxId = await resolveDefaultTax(db, ctx.companyId, body?.defaultTaxId);
   const dup = await db.query(`SELECT 1 FROM contacts WHERE company_id = $1 AND code = $2`, [
     ctx.companyId,
     code,
@@ -499,8 +518,8 @@ export async function createContact(
   if (dup.rows.length) throw new LedgerError("Contact code already exists", 409);
   const id = randomUUID();
   await db.query(
-    `INSERT INTO contacts (id, company_id, type, code, name, category_id, npwp, email, phone, address, credit_limit, is_active)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,true)`,
+    `INSERT INTO contacts (id, company_id, type, code, name, category_id, npwp, email, phone, address, credit_limit, default_tax_id, is_active)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,true)`,
     [
       id,
       ctx.companyId,
@@ -513,6 +532,7 @@ export async function createContact(
       body.phone ?? "",
       body.address ?? "",
       creditLimit,
+      defaultTaxId,
     ],
   );
   await audit(db, {
@@ -540,6 +560,7 @@ export async function updateContact(
     phone?: string;
     address?: string;
     creditLimit?: string | number;
+    defaultTaxId?: string | null;
     isActive?: boolean;
   },
 ) {
@@ -578,13 +599,15 @@ export async function updateContact(
   const address = body?.address ?? cur.address;
   const parsedLimit = parseCreditLimit(body?.creditLimit);
   const creditLimit = parsedLimit ?? cur.credit_limit;
+  const defaultTaxId =
+    body?.defaultTaxId === undefined ? cur.default_tax_id : await resolveDefaultTax(db, ctx.companyId, body.defaultTaxId);
   const isActive = body?.isActive === undefined ? cur.is_active : Boolean(body.isActive);
   await db.query(
     `UPDATE contacts
         SET type = $1, code = $2, name = $3, category_id = $4, npwp = $5,
-            email = $6, phone = $7, address = $8, is_active = $9, credit_limit = $10
-      WHERE id = $11 AND company_id = $12`,
-    [type, code, name, categoryId, npwp, email, phone, address, isActive, creditLimit, id, ctx.companyId],
+            email = $6, phone = $7, address = $8, is_active = $9, credit_limit = $10, default_tax_id = $11
+      WHERE id = $12 AND company_id = $13`,
+    [type, code, name, categoryId, npwp, email, phone, address, isActive, creditLimit, defaultTaxId, id, ctx.companyId],
   );
   await audit(db, {
     companyId: ctx.companyId,

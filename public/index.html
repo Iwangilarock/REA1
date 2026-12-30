@@ -2829,12 +2829,13 @@
             <label>Kode<input id="ctCode" /></label>
             <label>Nama<input id="ctName" /></label>
             <label>Kategori<select id="ctCat"></select></label>
+            <label>Pajak default<select id="ctTax"></select></label>
             <label>Email<input id="ctEmail" /></label>
             <label>Telepon<input id="ctPhone" /></label>
             <button id="ctSave">Tambah Kontak</button>
           </div>
           <p id="ctMsg" class="msg"></p>
-          <table><thead><tr><th>Jenis</th><th>Kode</th><th>Nama</th><th>Kategori</th><th>Email</th><th>Telepon</th><th>Status</th><th></th></tr></thead><tbody id="ctBody"></tbody></table>
+          <table><thead><tr><th>Jenis</th><th>Kode</th><th>Nama</th><th>Kategori</th><th>Pajak</th><th>Email</th><th>Telepon</th><th>Status</th><th></th></tr></thead><tbody id="ctBody"></tbody></table>
 
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">Pencatatan Beban (Akrual)</h3>
           <div class="row" style="margin-bottom:8px">
@@ -9072,14 +9073,15 @@
       if (state.token) showApp(null);
 
       // ---------------------------------------------- Master & Akrual (F19)
-      const masterState = { cats: [], contacts: [], accruals: [], accounts: [], banks: [], schedules: [] };
+      const masterState = { cats: [], contacts: [], accruals: [], accounts: [], banks: [], schedules: [], taxes: [] };
       const KIND_LABEL = { CUSTOMER: "Pelanggan", SUPPLIER: "Pemasok", ITEM: "Barang", SALES: "Penjualan" };
       async function loadMasterTab() {
         try {
-          const [cats, cts, accs, banks, acrs, scheds] = await Promise.all([
-            api("/categories"), api("/contacts"), api("/accounts"), api("/bank-accounts"), api("/accruals"), api("/accrual-schedules"),
+          const [cats, cts, accs, banks, acrs, scheds, txs] = await Promise.all([
+            api("/categories"), api("/contacts"), api("/accounts"), api("/bank-accounts"), api("/accruals"), api("/accrual-schedules"), api("/taxes").catch(() => ({ data: [] })),
           ]);
           masterState.cats = cats.data || [];
+          masterState.taxes = txs.data || [];
           masterState.contacts = cts.data || [];
           masterState.accounts = (accs.data || accs.accounts || accs || []).filter((a) => a && a.id);
           masterState.banks = (banks.data || banks.bankAccounts || banks || []).filter((b) => b && b.id);
@@ -9124,9 +9126,13 @@
         const curCat = $("ctCat").value;
         $("ctCat").innerHTML = `<option value="">— tanpa kategori —</option>` + catOpts;
         if (curCat) $("ctCat").value = curCat;
+        const curTax = $("ctTax").value;
+        $("ctTax").innerHTML = `<option value="">— tanpa pajak default —</option>` +
+          masterState.taxes.map((t) => `<option value="${t.id}">${t.name} (${t.kind})</option>`).join("");
+        if (curTax) $("ctTax").value = curTax;
         $("ctBody").innerHTML = masterState.contacts.map((c) => `<tr>
           <td>${c.type === "BOTH" ? "Keduanya" : (KIND_LABEL[c.type] || c.type)}</td><td>${c.code}</td><td>${c.name}</td>
-          <td>${c.categoryName || ""}</td><td>${c.email || ""}</td><td>${c.phone || ""}</td><td>${c.isActive ? "Aktif" : "Nonaktif"}</td>
+          <td>${c.categoryName || ""}</td><td>${c.defaultTaxName || ""}</td><td>${c.email || ""}</td><td>${c.phone || ""}</td><td>${c.isActive ? "Aktif" : "Nonaktif"}</td>
           <td><button class="ghost ctToggle" data-id="${c.id}">${c.isActive ? "Nonaktifkan" : "Aktifkan"}</button></td></tr>`).join("");
         $("ctBody").querySelectorAll(".ctToggle").forEach((b) => b.onclick = async () => {
           const c = masterState.contacts.find((x) => x.id === b.dataset.id);
@@ -9210,6 +9216,7 @@
         try {
           const body = { type: $("ctType").value, code: $("ctCode").value, name: $("ctName").value, email: $("ctEmail").value, phone: $("ctPhone").value };
           if ($("ctCat").value) body.categoryId = $("ctCat").value;
+          if ($("ctTax").value) body.defaultTaxId = $("ctTax").value;
           await api("/contacts", { method: "POST", body: JSON.stringify(body) });
           setMsg("ctMsg", "Kontak ditambahkan", "ok");
           for (const id of ["ctCode", "ctName", "ctEmail", "ctPhone"]) $(id).value = "";

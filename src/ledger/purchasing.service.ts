@@ -802,7 +802,8 @@ export async function createPurchaseInvoice(
   const total = linesTotal + extraTotal + rounding;
   if (total <= 0n) throw new LedgerError("Invoice total must be greater than 0", 400);
   const explicitTax = body.taxAmount !== undefined && body.taxAmount !== null && body.taxAmount !== "";
-  const taxId = body.taxId || (explicitTax ? null : await defaultItemTaxId(db, ctx.companyId, lines.map((l) => l.itemId), "PURCHASE"));
+  // F238: fallback pajak default kontak bila item tidak menentukan pajak.
+  const taxId = body.taxId || (explicitTax ? null : ((await defaultItemTaxId(db, ctx.companyId, lines.map((l) => l.itemId), "PURCHASE")) ?? contact?.defaultTaxId ?? null));
   let tax = 0n;
   if (explicitTax) {
     tax = dec(body.taxAmount as string | number);

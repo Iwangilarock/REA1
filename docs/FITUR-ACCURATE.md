@@ -1654,3 +1654,11 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - `pph23Bupot` (`src/ledger/pph23.service.ts`) kini menyertakan `id` per baris; UI `public/index.html` menambah opsi "Bukti Potong PPh 23" pada Desain Cetakan + label, dan tombol "Cetak" per baris laporan e-Bupot PPh 23.
 - Test `test/f237-pph23-bupot-print.test.ts` (1 lulus).
 - Docs: `docs/source/riset-pajak.md` §2.8.
+
+## F238 — Pajak Default per Pelanggan/Pemasok (`contacts.default_tax_id`)
+- Migrasi `db/migrations/0139_f238_contact_default_tax.sql`: kolom `contacts.default_tax_id` (FK `taxes(id)`) + indeks.
+- `src/ledger/master-data.service.ts`: `createContact`/`updateContact` menerima `defaultTaxId` (validasi UUID → 400, tidak ada/beda perusahaan → 404 via `resolveDefaultTax`); `listContacts`/`getContactRow`/`contactJson` menyertakan `defaultTaxId`, `defaultTaxName`; `resolveContact` mengembalikan `defaultTaxId`.
+- `src/ledger/sales.service.ts` & `src/ledger/purchasing.service.ts`: urutan pajak faktur = `body.taxId` → `taxAmount` eksplisit → pajak default item → pajak default kontak.
+- UI `public/index.html`: select "Pajak default" di form Kontak, kolom Pajak di tabel kontak, `masterState.taxes` dari `GET /taxes`.
+- Test `test/f238-contact-default-tax.test.ts` (2 lulus).
+- Docs: `docs/source/riset-pajak.md` §2.7.

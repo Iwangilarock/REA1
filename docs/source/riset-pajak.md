@@ -241,7 +241,7 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   jurnal uang muka ada; F235 menambahkan **pemotongan PPh 23 atas DP tunai** (`withholdingAmount`/`withholdingBase`/
   `withholdingRate` → bukti potong otomatis `sourceType` `SALES_DOWN_PAYMENT`/`PURCHASE_DOWN_PAYMENT`, jurnal utang
   PPh 23 / PPh 23 dibayar dimuka, void DP membatalkan bukti potong). Jalur penerimaan/pembayaran sudah ada (2.8);
-  belum ada master data pajak per pelanggan/tipe transaksi pajak.
+  **F238**: master data pajak per pelanggan/pemasok ada (`contacts.default_tax_id`, migrasi `0139_f238_contact_default_tax.sql`) — faktur penjualan/pembelian memakai pajak default kontak bila tidak ada `taxId`/`taxAmount` dan item tidak menentukan pajak (item tetap prioritas); validasi UUID 400, tidak ada/beda perusahaan 404.
 
 ### 2.8 Pemotongan PPh 23 saat penerimaan/pembayaran & bukti potong
 
