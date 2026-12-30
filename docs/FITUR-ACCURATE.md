@@ -1624,3 +1624,9 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - UI `public/index.html` — kolom tombol "Rincian" pada tabel 1721-A1; klik memuat ringkasan tahunan + tabel bulanan ke `#p21A1DetailSummary` / `#p21A1DetailBody`.
 - Test `test/f233-pph21-1721-a1-detail.test.ts` (1 lulus) — rincian 3 masa (VOID & tahun lain dikecualikan), total bruto/PPh cocok, biaya jabatan > 0, CSV memuat header + masa terfilter, 400/404, isolasi antar perusahaan.
 - Docs: `docs/source/riset-pajak.md` §2.21.
+
+## F234 — Akun Beban & Utang PPh Final UMKM dari Preferensi Pajak
+- Service `src/ledger/module-preferences.service.ts` — dua preferensi modul `tax` baru: `umkmExpenseAccount` ("Akun Beban PPh Final UMKM", default `6900`) dan `umkmPayableAccount` ("Akun Utang PPh Final UMKM", default `2200`).
+- Service `src/ledger/umkm-final.service.ts` — `postUmkmFinalTaxAccrual` memakai `umkmExpenseAccount` / `umkmPayableAccount` (fallback `pphPayableAccount` → `2200`) saat payload tidak menyertakan `expenseAccountId`/`payableAccountId`; `postUmkmFinalTaxPayment` memakai `umkmPayableAccount` sebagai fallback. Validasi tipe akun (`EXPENSE` / `LIABILITY`) tetap berlaku; nilai preferensi yang salah tipe ditolak 400 saat akrual.
+- Test `test/f234-umkm-tax-account-preferences.test.ts` (3 lulus) — default 6900/2200, override preferensi 6200/2160 terpakai di akrual & setor, kode akun tak dikenal 400, tipe salah 400 saat akrual, payload eksplisit tetap menang.
+- Docs: `docs/source/riset-pajak.md` §2.3 + §2.10.

@@ -144,12 +144,19 @@ export async function accrueUmkmFinalTax(
   if (dup.rows.length) throw new LedgerError(`Accrual already posted for ${period}`, 409);
 
   const pref = await getModulePreferenceValues(db, ctx.companyId, "tax");
-  const expenseAccountId = await resolveAccount(db, ctx.companyId, body?.expenseAccountId, "6900", "EXPENSE", "Expense");
+  const expenseAccountId = await resolveAccount(
+    db,
+    ctx.companyId,
+    body?.expenseAccountId,
+    String(pref.umkmExpenseAccount || "6900"),
+    "EXPENSE",
+    "Expense",
+  );
   const payableAccountId = await resolveAccount(
     db,
     ctx.companyId,
     body?.payableAccountId,
-    String(pref.pphPayableAccount || "2200"),
+    String(pref.umkmPayableAccount || pref.pphPayableAccount || "2200"),
     "LIABILITY",
     "Payable",
   );
@@ -219,7 +226,7 @@ export async function payUmkmFinalTax(
     db,
     ctx.companyId,
     acc.rows[0].payable_account_id,
-    String(pref.pphPayableAccount || "2200"),
+    String(pref.umkmPayableAccount || pref.pphPayableAccount || "2200"),
     "LIABILITY",
     "Payable",
   );

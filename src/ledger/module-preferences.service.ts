@@ -129,6 +129,8 @@ export const MODULE_SPECS: Record<string, ModuleSpec> = {
       vatPayableAccount: { label: "Akun Utang PPN", kind: "account", default: "2200" },
       vatOverpaymentAccount: { label: "Akun Lebih Bayar PPN (Kompensasi)", kind: "account", default: "1160" },
       pphPayableAccount: { label: "Akun Utang PPh", kind: "account", default: "2200" },
+      umkmExpenseAccount: { label: "Akun Beban PPh Final UMKM", kind: "account", default: "6900" },
+      umkmPayableAccount: { label: "Akun Utang PPh Final UMKM", kind: "account", default: "2200" },
       pphPrepaidAccount: { label: "Akun PPh Dibayar Dimuka", kind: "account", default: "1160" },
     },
   },
