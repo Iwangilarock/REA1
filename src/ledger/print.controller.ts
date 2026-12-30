@@ -160,7 +160,7 @@ export class PrintController {
     const { db, ctx } = await ctxOf(req);
     const isPurchase = String(docType ?? "").toUpperCase().startsWith("PURCHASE");
     const upper = String(docType ?? "").toUpperCase();
-    const module = upper === "TAX_INVOICE" ? "tax" : upper === "PPH21_BUPOT" ? "payroll" : isPurchase ? "purchasing" : "sales";
+    const module = upper === "TAX_INVOICE" || upper === "PPH23_BUPOT" ? "tax" : upper === "PPH21_BUPOT" ? "payroll" : isPurchase ? "purchasing" : "sales";
     await requireModulePermission(db, ctx, module);
     const result = await renderDocument(db, ctx.companyId, docType, id, templateId, { userId: ctx.userId, role: ctx.role });
     res.setHeader("Content-Type", "text/html; charset=utf-8");

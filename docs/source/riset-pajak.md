@@ -646,6 +646,7 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   `reports/pph15-bupot` (+ semua `.csv`); respons memuat `branchId`; nilai bukan UUID → 400.
   **F232**: filter cabang `branchId` pada SPT Masa PPN 1111 — `reports/spt-ppn-1111`, `/induk.csv`,
   `/:section.csv`, `/:section/coretax.csv` memfilter `tax_invoices.branch_id`; nilai bukan UUID → 400.
+  **F237**: cetak Bukti Potong PPh 23 (BPPU) lewat desain cetakan `PPH23_BUPOT` (`GET /print/PPH23_BUPOT/:id`, variabel `pph23_bupot_type/tax_object/tax_object_code/base/rate/tax`, `counterpart_npwp`; `pph23-withholdings` report memuat `id`).
   **F221**: PPh 23 item-level pada faktur penjualan (`sales_invoice_lines.pph23_object_code/pph23_rate/pph23_base/pph23_amount`, migrasi 0129),
   withholding faktur otomatis dari jumlah PPh 23 baris (`BP23-<nomor>`), laporan `GET /reports/pph23-item-lines` (+`.csv`), UI kolom objek/tarif pada baris faktur. **F223**: PPN atas uang muka (DP) memakai `getTaxRate` + pref `tax.dppFactor` (11/12), faktur pajak uang muka & faktur pelunasan merujuk faktur uang muka (`is_down_payment`, `down_payment_id`, `down_payment_tax_invoice_id`, migrasi 0131), e-Faktur `FG_UANG_MUKA` + referensi.
 

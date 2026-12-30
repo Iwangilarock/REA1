@@ -2030,6 +2030,7 @@
               <option value="PURCHASE_ORDER">Purchase Order</option>
               <option value="TAX_INVOICE">Faktur Pajak</option>
               <option value="PPH21_BUPOT">Bukti Potong PPh 21 (1721-A1)</option>
+              <option value="PPH23_BUPOT">Bukti Potong PPh 23</option>
             </select></label>
             <label>Nama Cetakan<input id="ptName" placeholder="Invoice 2 Ply" /></label>
             <label>Kertas<select id="ptPaper"><option value="A4">A4</option><option value="A5">A5</option><option value="LETTER">LETTER</option><option value="F4">F4</option></select></label>
@@ -2577,7 +2578,7 @@
           <p id="f27Pph21Summary"></p>
           <table><thead><tr><th>Karyawan</th><th>NPWP</th><th>PTKP</th><th>Jenis</th><th class="num">Transaksi</th><th class="num">Bruto</th><th class="num">PPh 21</th><th class="num">Iuran Pensiun</th><th class="num">BPJS</th><th class="num">Neto</th></tr></thead><tbody id="f27Pph21Body"></tbody></table>
           <p id="f27BupotSummary" style="margin-top:10px"></p>
-          <table><thead><tr><th>Nomor</th><th>Tanggal</th><th>Lawan</th><th>NPWP</th><th>Objek Pajak</th><th class="num">Dasar</th><th class="num">Tarif %</th><th class="num">PPh 23</th></tr></thead><tbody id="f27BupotBody"></tbody></table>
+          <table><thead><tr><th>Nomor</th><th>Tanggal</th><th>Lawan</th><th>NPWP</th><th>Objek Pajak</th><th class="num">Dasar</th><th class="num">Tarif %</th><th class="num">PPh 23</th><th></th></tr></thead><tbody id="f27BupotBody"></tbody></table>
 
           <h3 style="font-size:14px;color:var(--mut);margin-top:22px">PPh Final / PPh 4 ayat 2 / PPh 15 / 22 / 24</h3>
           <div class="row" style="margin-bottom:8px">
@@ -7542,7 +7543,7 @@
       const DOC_TYPE_LABELS = {
         SALES_INVOICE: "Faktur Penjualan", SALES_ORDER: "Sales Order", DELIVERY: "Surat Jalan",
         PURCHASE_INVOICE: "Faktur Pembelian", PURCHASE_ORDER: "Purchase Order",
-        TAX_INVOICE: "Faktur Pajak", PPH21_BUPOT: "Bukti Potong PPh 21 (1721-A1)",
+        TAX_INVOICE: "Faktur Pajak", PPH21_BUPOT: "Bukti Potong PPh 21 (1721-A1)", PPH23_BUPOT: "Bukti Potong PPh 23",
       };
       // F115: FOB diambil dari master /fob-terms (FOB Destination, FOB Shipping Point, dst.)
       async function fillFobSelect(id) {
@@ -9628,7 +9629,11 @@
         try {
           const r = await api(`/reports/pph23-bupot${f27MonthQuery()}`);
           $("f27BupotSummary").innerHTML = `e-Bupot PPh 23 ${r.month} · Bukti <b>${(r.rows || []).length}</b> · Dasar <b>${money(r.total.baseAmount)}</b> · PPh 23 <b>${money(r.total.amount)}</b>`;
-          $("f27BupotBody").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.number}</td><td>${x.date}</td><td>${x.counterpart_name}</td><td>${x.npwp || ""}</td><td>${x.tax_object}</td><td class="num">${money(x.base_amount)}</td><td class="num">${money(x.rate)}</td><td class="num">${money(x.amount)}</td></tr>`).join("");
+          $("f27BupotBody").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.number}</td><td>${x.date}</td><td>${x.counterpart_name}</td><td>${x.npwp || ""}</td><td>${x.tax_object}</td><td class="num">${money(x.base_amount)}</td><td class="num">${money(x.rate)}</td><td class="num">${money(x.amount)}</td><td><button class="ghost p23BupotPrint" data-id="${x.id}">Cetak</button></td></tr>`).join("");
+          // F237: cetak Bukti Potong PPh 23 lewat desain cetakan PPH23_BUPOT.
+          $("f27BupotBody").querySelectorAll(".p23BupotPrint").forEach((b) => {
+            b.onclick = () => openAuthedHtml(`/print/PPH23_BUPOT/${b.dataset.id}`, "f27Msg");
+          });
           setMsg("f27Msg", `e-Bupot PPh 23 ${r.month} dimuat`, "ok");
         } catch (e) { setMsg("f27Msg", e.message, "err"); }
       };

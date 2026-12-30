@@ -1029,10 +1029,10 @@ export async function pph23Bupot(db: Queryable, companyId: string, month?: strin
   let branchCond = "";
   if (br) { params.push(br); branchCond = ` AND w.branch_id = $${params.length}`; }
   const r = await db.query<{
-    number: string; date: string; counterpart_name: string; npwp: string;
+    id: string; number: string; date: string; counterpart_name: string; npwp: string;
     tax_object: string; tax_object_code: string; base_amount: string; rate: string; amount: string;
   }>(
-    `SELECT w.number, w.date, w.counterpart_name, COALESCE(c.npwp, '') AS npwp,
+    `SELECT w.id, w.number, w.date, w.counterpart_name, COALESCE(c.npwp, '') AS npwp,
             w.tax_object, w.tax_object_code, w.base_amount, w.rate, w.amount
        FROM pph23_withholdings w
        LEFT JOIN contacts c ON c.id = w.contact_id
@@ -1049,6 +1049,7 @@ export async function pph23Bupot(db: Queryable, companyId: string, month?: strin
     totalBase += base;
     totalAmount += amount;
     return {
+      id: row.id,
       number: row.number,
       date: String(row.date).slice(0, 10),
       counterpart_name: row.counterpart_name,

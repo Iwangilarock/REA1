@@ -6,7 +6,7 @@ import { getSettings, getTaxProfileCompleteness } from "./settings.service.js";
 import { getDelivery, getSalesInvoice, getSalesOrder } from "./sales.service.js";
 import { getPurchaseInvoice, getPurchaseOrder } from "./purchasing.service.js";
 import { getTaxInvoice } from "./tax.service.js";
-import { pph211721a1Detail } from "./pph23.service.js";
+import { getPph23Withholding, pph211721a1Detail } from "./pph23.service.js";
 
 export const PRINT_DOC_TYPES = [
   "SALES_INVOICE",
@@ -16,6 +16,7 @@ export const PRINT_DOC_TYPES = [
   "PURCHASE_ORDER",
   "TAX_INVOICE",
   "PPH21_BUPOT",
+  "PPH23_BUPOT",
 ] as const;
 export type PrintDocType = (typeof PRINT_DOC_TYPES)[number];
 const PAPER_SIZES = ["A4", "A5", "LETTER", "F4"];
@@ -60,6 +61,7 @@ const DOC_TITLES: Record<PrintDocType, string> = {
   PURCHASE_ORDER: "PURCHASE ORDER",
   TAX_INVOICE: "FAKTUR PAJAK",
   PPH21_BUPOT: "BUKTI POTONG PPh 21",
+  PPH23_BUPOT: "BUKTI POTONG PPh 23",
 };
 
 interface PrintTemplateRow {
@@ -580,6 +582,11 @@ interface PrintDoc {
     netIncome: string; ptkp: string; pkp: string;
     taxWithheld: string; taxAnnual: string; taxDifference: string; net: string;
   };
+  // F237: data Bukti Potong PPh 23 (e-Bupot / BPPU).
+  bupot23?: {
+    type: string; taxObject: string; taxObjectCode: string;
+    baseAmount: string; rate: string; amount: string; npwp: string;
+  };
 }
 
 async function loadDoc(db: Queryable, companyId: string, docType: PrintDocType, id: string): Promise<PrintDoc> {
@@ -683,6 +690,34 @@ async function loadDoc(db: Queryable, companyId: string, docType: PrintDocType, 
         gross: s.gross, biayaJabatan: s.biaya_jabatan, pension: s.pension_contribution,
         bpjsHealth: s.bpjs_health, netIncome: s.net_income, ptkp: s.ptkp, pkp: s.pkp,
         taxWithheld: s.tax_withheld, taxAnnual: s.tax_annual, taxDifference: s.tax_difference, net: s.net,
+      },
+    };
+  }
+  if (docType === "PPH23_BUPOT") {
+    // F237: cetak Bukti Potong PPh 23 dari pph23_withholdings (BPPU).
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      throw new LedgerError("id must be a valid UUID", 400);
+    }
+    const w = await getPph23Withholding(db, companyId, id);
+    const npwpRow = await db.query<{ npwp: string }>(
+      `SELECT COALESCE(c.npwp, '') AS npwp FROM pph23_withholdings w
+         LEFT JOIN contacts c ON c.id = w.contact_id
+        WHERE w.id = $1 AND w.company_id = $2`,
+      [id, companyId],
+    );
+    const npwp = npwpRow.rows[0]?.npwp ?? "";
+    const label = w.type === "RECEIVED" ? "Pemotong" : "Penerima Penghasilan";
+    const lines: Array<Record<string, unknown>> = [
+      { description: w.taxObject + (w.taxObjectCode ? ` (${w.taxObjectCode})` : ""), qty: "1", unit_price: w.baseAmount, amount: w.baseAmount },
+    ];
+    return {
+      number: w.number, date: w.date ?? "", partner: w.counterpartName, partnerLabel: label,
+      status: w.status, memo: `Bukti Potong PPh 23 — ${w.taxObject}`,
+      lines, subtotal: w.baseAmount, tax: w.amount, total: w.amount,
+      partner_npwp: npwp || undefined,
+      bupot23: {
+        type: w.type, taxObject: w.taxObject, taxObjectCode: w.taxObjectCode || "",
+        baseAmount: w.baseAmount, rate: w.rate, amount: w.amount, npwp,
       },
     };
   }
@@ -930,6 +965,14 @@ export async function renderDocument(
     tax_annual: doc.bupot ? amount(doc.bupot.taxAnnual, decimalFormat) : "",
     tax_difference: doc.bupot ? amount(doc.bupot.taxDifference, decimalFormat) : "",
     net: doc.bupot ? amount(doc.bupot.net, decimalFormat) : "",
+    // F237: variabel Bukti Potong PPh 23.
+    pph23_bupot_type: doc.bupot23?.type ?? "",
+    pph23_tax_object: doc.bupot23?.taxObject ?? "",
+    pph23_tax_object_code: doc.bupot23?.taxObjectCode ?? "",
+    pph23_base: doc.bupot23 ? amount(doc.bupot23.baseAmount, decimalFormat) : "",
+    pph23_rate: doc.bupot23 ? amount(doc.bupot23.rate, decimalFormat) : "",
+    pph23_tax: doc.bupot23 ? amount(doc.bupot23.amount, decimalFormat) : "",
+    counterpart_npwp: doc.bupot23?.npwp ?? "",
     ...attrVarsOf(doc),
   };
   const renderPlacement = (placement: PrintLayoutPlacement) =>
@@ -964,6 +1007,13 @@ export async function renderDocument(
     if (doc.bupot.position) metaRows.push(["Jabatan", doc.bupot.position]);
     if (doc.bupot.ptkpStatus) metaRows.push(["Status PTKP", doc.bupot.ptkpStatus]);
     metaRows.push(["Masa", `${doc.bupot.months} bulan`]);
+  }
+  // F237: meta Bukti Potong PPh 23.
+  if (doc.bupot23) {
+    metaRows.push(["Jenis Potongan", doc.bupot23.type === "RECEIVED" ? "Diterima (dipotong pelanggan)" : "Disetor (dipotong ke rekanan)"]);
+    metaRows.push(["Objek Pajak", doc.bupot23.taxObject]);
+    if (doc.bupot23.taxObjectCode) metaRows.push(["Kode Objek Pajak", doc.bupot23.taxObjectCode]);
+    metaRows.push(["Tarif", `${Number(doc.bupot23.rate)}%`]);
   }
   // F228: referensi faktur pajak & PO pada cetakan faktur penjualan mengikuti preferensi profil pajak.
   if (docType === "SALES_INVOICE" && settings.includeTaxInvoiceNumber && doc.tax_invoice_no) {
@@ -1002,7 +1052,7 @@ export async function renderDocument(
     ? `<table class="sign"><tr>
         <td>Dibuat oleh<br /><div class="space"></div>(_______________)</td>
         <td>Disetujui oleh<br /><div class="space"></div>(_______________)</td>
-        <td>${esc(doc.partnerLabel === "Dari" ? "Pemasok" : docType === "PPH21_BUPOT" ? "Pegawai" : "Pelanggan")}<br /><div class="space"></div>${esc(doc.partner)}</td>
+        <td>${esc(doc.partnerLabel === "Dari" ? "Pemasok" : docType === "PPH21_BUPOT" ? "Pegawai" : docType === "PPH23_BUPOT" ? (doc.bupot23?.type === "RECEIVED" ? "Pemotong" : "Penerima Penghasilan") : "Pelanggan")}<br /><div class="space"></div>${esc(doc.partner)}</td>
       </tr></table>`
     : "";
 

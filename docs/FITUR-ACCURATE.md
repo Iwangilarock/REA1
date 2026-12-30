@@ -1645,3 +1645,12 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - Route cetak generik `GET /api/v1/print/PPH21_BUPOT/:id` dengan `id = <employeeId>` atau `<employeeId>:<year>`, izin modul `payroll` (`src/ledger/print.controller.ts`); 404 bila tak ada payroll tahun tsb, 400 id tidak valid.
 - UI (`public/index.html`): opsi jenis dokumen "Bukti Potong PPh 21 (1721-A1)" pada Desain Cetakan + label, dan tombol "Cetak" per baris pada laporan 1721-A1.
 - Test `test/f236-pph21-bupot-print.test.ts` (1 lulus): template `PPH21_BUPOT`, render variabel & ringkasan, validasi 404/400, isolasi perusahaan.
+
+## F237 — Cetak Bukti Potong PPh 23 (BPPU) via Desain Cetakan
+- Jenis dokumen cetak baru `PPH23_BUPOT` (judul "BUKTI POTONG PPh 23"); migrasi `db/migrations/0138_f237_pph23_bupot_print.sql` melonggarkan CHECK `print_templates_doc_type_check`.
+- `loadDoc` (`src/ledger/print-template.service.ts`): mengambil `pph23_withholdings` via `getPph23Withholding` (+ NPWP lawan dari `contacts`), 1 baris ringkasan objek pajak dengan DPP = `baseAmount`, subtotal = DPP, pajak/total = `amount`; label pihak `Penerima Penghasilan` (WITHHELD) atau `Pemotong` (RECEIVED); meta Jenis Potongan / Objek Pajak / Kode Objek Pajak / Tarif.
+- Variabel layout baru: `pph23_bupot_type`, `pph23_tax_object`, `pph23_tax_object_code`, `pph23_base`, `pph23_rate`, `pph23_tax`, `counterpart_npwp`; NPWP lawan ikut di meta "NPWP".
+- Route cetak generik `GET /api/v1/print/PPH23_BUPOT/:id` dengan izin modul `tax` (`src/ledger/print.controller.ts`); id bukan UUID → 400, tidak ada / beda perusahaan → 404.
+- `pph23Bupot` (`src/ledger/pph23.service.ts`) kini menyertakan `id` per baris; UI `public/index.html` menambah opsi "Bukti Potong PPh 23" pada Desain Cetakan + label, dan tombol "Cetak" per baris laporan e-Bupot PPh 23.
+- Test `test/f237-pph23-bupot-print.test.ts` (1 lulus).
+- Docs: `docs/source/riset-pajak.md` §2.8.
