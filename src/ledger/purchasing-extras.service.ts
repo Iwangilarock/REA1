@@ -756,11 +756,13 @@ export async function voidThirdPartyPayment(
 interface ImportVatRow {
   id: string; number: string; date: string; purchase_invoice_id: string; currency_code: string;
   foreign_amount: string; exchange_rate: string; vat_rate: string; dpp: string; vat_amount: string;
+  pph22_rate: string; pph22_amount: string; has_api: boolean;
   journal_id: string | null; memo: string; status: string; created_at: string;
 }
 
 const IV_SELECT = `SELECT id, number, date, purchase_invoice_id, currency_code, foreign_amount,
-                           exchange_rate, vat_rate, dpp, vat_amount, journal_id, memo, status, created_at
+                           exchange_rate, vat_rate, dpp, vat_amount, pph22_rate, pph22_amount, has_api,
+                           journal_id, memo, status, created_at
                       FROM purchase_invoice_import_vats`;
 
 function mapImportVat(r: ImportVatRow) {
@@ -775,6 +777,9 @@ function mapImportVat(r: ImportVatRow) {
     vatRate: r.vat_rate,
     dpp: r.dpp,
     vatAmount: r.vat_amount,
+    pph22Rate: r.pph22_rate,
+    pph22Amount: r.pph22_amount,
+    hasApi: r.has_api,
     journalId: r.journal_id ?? null,
     memo: r.memo,
     status: r.status,
@@ -801,6 +806,9 @@ export async function createImportVat(
     exchangeRate?: string | number;
     vatRate?: string | number;
     bankAccountId?: string;
+    pph22?: boolean | string;
+    hasApi?: boolean | string;
+    pph22Rate?: string | number;
     memo?: string;
   },
 ) {
@@ -820,10 +828,34 @@ export async function createImportVat(
   const vatAmount = percentOf(dpp, vatRate);
   if (vatAmount <= 0n) throw new LedgerError("vatAmount must be positive", 400);
 
+  // F216: PPh 22 impor. Default nonaktif; aktif bila pph22=true atau pph22Rate > 0.
+  // Tarif default: 2,5% (punya API) / 3,5% (tanpa API); pph22Rate eksplisit menimpa.
+  const truthy = (v: unknown) => v === true || String(v ?? "").toLowerCase() === "true" || v === 1 || v === "1";
+  const hasApi = truthy(body?.hasApi);
+  const explicitRate =
+    body?.pph22Rate === undefined || body?.pph22Rate === null || body?.pph22Rate === "" ? null : dec(body.pph22Rate as string | number);
+  const pph22Enabled = truthy(body?.pph22) || (explicitRate !== null && explicitRate > 0n);
+  let pph22Rate = 0n;
+  if (pph22Enabled) {
+    pph22Rate = explicitRate !== null ? explicitRate : hasApi ? dec(2.5) : dec(3.5);
+    if (pph22Rate <= 0n || pph22Rate > dec(100)) throw new LedgerError("pph22Rate must be between 0 and 100", 400);
+  }
+  const pph22Amount = pph22Rate > 0n ? percentOf(dpp, pph22Rate) : 0n;
+
   const vatInAccount = await accountIdByCode(db, ctx.companyId, "1150");
   const creditAccount = body?.bankAccountId
     ? (await bankAccountInfo(db, ctx.companyId, body.bankAccountId)).account_id
     : await accountIdByCode(db, ctx.companyId, "2100");
+  const lines: { accountId: string; debit?: string; credit?: string }[] = [
+    { accountId: vatInAccount, debit: fmt(vatAmount) },
+    { accountId: creditAccount, credit: fmt(vatAmount) },
+  ];
+  if (pph22Amount > 0n) {
+    const inventoryAccount = await accountIdByCode(db, ctx.companyId, "1300");
+    const pph22Payable = await accountIdByCode(db, ctx.companyId, "2200");
+    lines.push({ accountId: inventoryAccount, debit: fmt(pph22Amount) });
+    lines.push({ accountId: pph22Payable, credit: fmt(pph22Amount) });
+  }
   const id = randomUUID();
   const number = await nextNumber(db, ctx.companyId, "PIV", "purchase_invoice_import_vats", undefined, ctx.userId);
   const memo = String(body?.memo ?? `PPN impor valas ${currencyCode} ${inv.number}`);
@@ -833,19 +865,18 @@ export async function createImportVat(
     memo,
     source: "JV",
     userId: ctx.userId,
-    lines: [
-      { accountId: vatInAccount, debit: fmt(vatAmount) },
-      { accountId: creditAccount, credit: fmt(vatAmount) },
-    ],
+    lines,
   });
   await db.query(
     `INSERT INTO purchase_invoice_import_vats
        (id, company_id, number, date, purchase_invoice_id, currency_code, foreign_amount,
-        exchange_rate, vat_rate, dpp, vat_amount, journal_id, memo, status)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'POSTED')`,
+        exchange_rate, vat_rate, dpp, vat_amount, pph22_rate, pph22_amount, has_api,
+        journal_id, memo, status)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'POSTED')`,
     [
       id, ctx.companyId, number, date, inv.id, currencyCode, fmt(foreignAmount),
-      fmt(exchangeRate), fmt(vatRate), fmt(dpp), fmt(vatAmount), journal.id, memo,
+      fmt(exchangeRate), fmt(vatRate), fmt(dpp), fmt(vatAmount), fmt(pph22Rate), fmt(pph22Amount),
+      hasApi, journal.id, memo,
     ],
   );
   await audit(db, {
@@ -854,7 +885,7 @@ export async function createImportVat(
     action: "purchase_import_vat.create",
     entity: "purchase_import_vat",
     entityId: id,
-    detail: { number, currencyCode, dpp: fmt(dpp), vatAmount: fmt(vatAmount) },
+    detail: { number, currencyCode, dpp: fmt(dpp), vatAmount: fmt(vatAmount), pph22Amount: fmt(pph22Amount) },
   });
   const r = await db.query<ImportVatRow>(`${IV_SELECT} WHERE id = $1 AND company_id = $2`, [id, ctx.companyId]);
   return mapImportVat(r.rows[0]);
@@ -928,4 +959,62 @@ export async function generatePurchaseOrdersFromMinimum(
     purchaseOrders.push(po);
   }
   return { purchaseOrders, totalItems: report.rows.length };
+}
+
+// F216: Laporan PPh 22 Impor dari dokumen PPN Impor Valas (POSTED, pph22 > 0).
+export async function pph22ImportReport(
+  db: Queryable,
+  companyId: string,
+  opts: { from?: string; to?: string } = {},
+) {
+  const from = opts.from ? requiredDate(opts.from, "from") : null;
+  const to = opts.to ? requiredDate(opts.to, "to") : null;
+  if (from && to && from > to) throw new LedgerError("from must be <= to", 400);
+  const cond: string[] = ["company_id = $1", "status = 'POSTED'", "pph22_amount > 0"];
+  const params: unknown[] = [companyId];
+  if (from) { params.push(from); cond.push(`date >= $${params.length}`); }
+  if (to) { params.push(to); cond.push(`date <= $${params.length}`); }
+  const r = await db.query<ImportVatRow>(
+    `${IV_SELECT} WHERE ${cond.join(" AND ")} ORDER BY date, number`,
+    params,
+  );
+  let totalDpp = 0n;
+  let totalPph22 = 0n;
+  const rows = r.rows.map((x) => {
+    totalDpp += dec(x.dpp);
+    totalPph22 += dec(x.pph22_amount);
+    return {
+      number: x.number,
+      date: String(x.date).slice(0, 10),
+      purchaseInvoiceId: x.purchase_invoice_id,
+      currencyCode: x.currency_code,
+      foreignAmount: x.foreign_amount,
+      exchangeRate: x.exchange_rate,
+      dpp: x.dpp,
+      vatAmount: x.vat_amount,
+      hasApi: x.has_api,
+      pph22Rate: x.pph22_rate,
+      pph22Amount: x.pph22_amount,
+      memo: x.memo,
+    };
+  });
+  return {
+    filters: { from, to },
+    count: rows.length,
+    summary: { count: rows.length, dpp: fmt(totalDpp), pph22Amount: fmt(totalPph22) },
+    rows,
+  };
+}
+
+export async function pph22ImportCsv(db: Queryable, companyId: string, opts: { from?: string; to?: string } = {}) {
+  const rep = await pph22ImportReport(db, companyId, opts);
+  const period = rep.filters.from || rep.filters.to ? `-${rep.filters.from ?? "awal"}_${rep.filters.to ?? "akhir"}` : "";
+  return {
+    filename: `pph22-import${period}.csv`,
+    header: ["No Dokumen", "Tanggal", "Tagihan", "Valuta", "Nilai Valas", "Kurs", "DPP", "PPN", "Punya API", "Tarif PPh 22 (%)", "PPh 22 Impor", "Keterangan"],
+    rows: rep.rows.map((r) => [
+      r.number, r.date, r.purchaseInvoiceId, r.currencyCode, r.foreignAmount, r.exchangeRate,
+      r.dpp, r.vatAmount, r.hasApi ? "Ya" : "Tidak", r.pph22Rate, r.pph22Amount, r.memo,
+    ]),
+  };
 }

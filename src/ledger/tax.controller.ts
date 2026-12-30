@@ -16,6 +16,7 @@ import {
 } from "./efaktur-authority.service.js";
 import { getSptPpn1111, sptPpn1111CoretaxCsv, sptPpn1111IndukCsv, sptPpn1111LampiranCsv } from "./spt-ppn.service.js";
 import { vatInvoiceList as vatInvoiceListSvc, vatInvoiceListCsv as vatInvoiceListCsvSvc } from "./vat-list.service.js";
+import { pph22ImportReport as pph22ImportSvc, pph22ImportCsv as pph22ImportCsvSvc } from "./purchasing-extras.service.js";
 import {
   withholdingRecap as withholdingRecapSvc,
   withholdingRecapCsv as withholdingRecapCsvSvc,
@@ -522,6 +523,33 @@ export class TaxController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
     const table = await withholdingRecapCsvSvc(db, ctx.companyId, { year, month, kind, type });
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  // F216: Laporan PPh 22 Impor (dari dokumen PPN Impor Valas) + CSV.
+  @Get("reports/pph22-import")
+  async pph22Import(
+    @Req() req: Request,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return pph22ImportSvc(db, ctx.companyId, { from, to });
+  }
+
+  @Get("reports/pph22-import.csv")
+  async pph22ImportCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await pph22ImportCsvSvc(db, ctx.companyId, { from, to });
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));

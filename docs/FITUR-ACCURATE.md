@@ -1486,3 +1486,11 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - UI: `public/index.html` — input "Kode Objek" dengan datalist dari `/pph23-object-codes` di form Bukti Potong PPh 23, kode tampil di kolom Objek tabel.
 - Test: `test/f215-pph23-object-code.test.ts` (1 test) — daftar kode, simpan/baca `taxObjectCode`, kode invalid → 400, bukti potong & ePPh 2326 memuat kode.
 - Docs: `docs/source/riset-pajak.md` §2.19 — keterbatasan "kode objek pajak PPh 23 kosong" ditutup F215.
+
+### F216 — PPh 22 Impor pada PPN Impor Valas + Laporan PPh 22 Impor
+- Migrasi: `db/migrations/0125_f216_pph22_import.sql` — `purchase_invoice_import_vats.pph22_rate` (default 0), `pph22_amount` (default 0), `has_api` (default false) + index `(company_id, date) WHERE pph22_amount > 0`.
+- Service: `src/ledger/purchasing-extras.service.ts` — `createImportVat` menerima `pph22`, `hasApi`, `pph22Rate`; tarif otomatis 2,5% (API) / 3,5% (non-API), tarif eksplisit menimpa, validasi 0–100 → 400; PPh 22 = tarif × DPP; jurnal tambahan `Persediaan (1300) D` vs `Utang PPh 22 (2200) K` (tidak mengubah jurnal PPN impor yang ada). Baru: `pph22ImportReport` (hanya `POSTED`, `pph22_amount > 0`, filter `from`/`to`, `from > to` → 400, ringkasan `dpp`/`pph22Amount`) dan `pph22ImportCsv`.
+- Route: `src/ledger/tax.controller.ts` — `GET /api/v1/reports/pph22-import`, `GET /api/v1/reports/pph22-import.csv` (modul `tax`).
+- UI: `public/index.html` — form PPN Impor Valas: select "PPh 22 Impor", "Punya API", input "Tarif PPh 22 %"; tabel menampilkan kolom PPh 22.
+- Test: `test/f216-pph22-import.test.ts` (2 test) — default 0, non-API 3,5% (56.000), API 2,5% (40.000), tarif eksplisit 7,5% (120.000), tarif 150 → 400, saldo 1300/2200; laporan hanya POSTED, filter tanggal, void dikecualikan, range terbalik → 400, header/nama file CSV.
+- Docs: `docs/source/riset-pajak.md` §2.6 — PPh 22 impor + laporan ditutup F216; sisa kurs pajak KMK, PPN Masukan kredit/tidak, PPh 23 item-level.
