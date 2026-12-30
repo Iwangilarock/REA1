@@ -723,6 +723,123 @@ export async function pph211721a1Csv(db: Queryable, companyId: string, year?: st
   };
 }
 
+// F233: Rincian Formulir 1721-A1 per pegawai (bukti potong pegawai tetap tahunan) + CSV.
+const UUID_RE_233 = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function pph211721a1Detail(db: Queryable, companyId: string, year: string | undefined, employeeId: string) {
+  const y = year && year !== "" ? year : currentYear();
+  if (!/^\d{4}$/.test(y)) throw new LedgerError("year must be YYYY", 400);
+  if (!employeeId || !UUID_RE_233.test(employeeId)) throw new LedgerError("employeeId must be a valid UUID", 400);
+  const emp = await db.query<{
+    id: string; name: string; npwp: string; position: string; ptkp_status: string;
+    address: string; id_number: string;
+  }>(
+    `SELECT id, name, npwp, position, ptkp_status,
+            COALESCE(address, '') AS address, COALESCE(id_number, '') AS id_number
+       FROM employees WHERE id = $1 AND company_id = $2`,
+    [employeeId, companyId],
+  );
+  if (!emp.rows.length) throw new LedgerError("Employee not found", 404);
+  const company = await db.query<{ npwp: string; name: string; address: string }>(
+    `SELECT COALESCE(cs.npwp, '') AS npwp, COALESCE(c.name, '') AS name, COALESCE(cs.address, '') AS address
+       FROM companies c LEFT JOIN company_settings cs ON cs.company_id = c.id
+      WHERE c.id = $1`,
+    [companyId],
+  );
+  const r = await db.query<{
+    id: string; number: string; date: string | Date; period: string;
+    gross: string; pph21: string; pension_contribution: string; bpjs_health: string; net: string;
+  }>(
+    `SELECT id, number, date, period, gross, pph21, pension_contribution, bpjs_health, net
+       FROM payrolls
+      WHERE company_id = $1 AND employee_id = $2 AND period LIKE $3
+        AND COALESCE(status, 'POSTED') <> 'VOID'
+      ORDER BY period, date, number`,
+    [companyId, employeeId, `${y}-%`],
+  );
+  if (!r.rows.length) throw new LedgerError("No payroll for employee in year", 404);
+  let gross = 0n, withheld = 0n, pension = 0n, bpjs = 0n, net = 0n;
+  const months = r.rows.map((row) => {
+    const g = dec(row.gross), p = dec(row.pph21), pn = dec(row.pension_contribution);
+    const bp = dec(row.bpjs_health), n = dec(row.net);
+    gross += g; withheld += p; pension += pn; bpjs += bp; net += n;
+    return {
+      month: Number(row.period.slice(5, 7)),
+      period: row.period,
+      number: row.number,
+      date: dateOnly(row.date) ?? "",
+      gross: fmt(g),
+      pph21: fmt(p),
+      pension_contribution: fmt(pn),
+      bpjs_health: fmt(bp),
+      net: fmt(n),
+    };
+  });
+  const annual = pph21Annual(fmt(gross), emp.rows[0].ptkp_status, fmt(pension));
+  const tax = BigInt(annual.tax) * 10000n;
+  const biayaJabatan = BigInt(annual.biayaJabatan) * 10000n;
+  const ptkpValue = BigInt(annual.ptkp) * 10000n;
+  const pkpValue = BigInt(annual.pkp) * 10000n;
+  return {
+    form: "1721-A1",
+    year: y,
+    company: {
+      name: company.rows[0]?.name ?? "",
+      npwp: company.rows[0]?.npwp ?? "",
+      address: company.rows[0]?.address ?? "",
+    },
+    employee: {
+      id: emp.rows[0].id,
+      name: emp.rows[0].name,
+      npwp: emp.rows[0].npwp,
+      id_number: emp.rows[0].id_number,
+      position: emp.rows[0].position,
+      address: emp.rows[0].address,
+      ptkp_status: emp.rows[0].ptkp_status,
+    },
+    months,
+    summary: {
+      months: months.length,
+      gross: fmt(gross),
+      biaya_jabatan: fmt(biayaJabatan),
+      pension_contribution: fmt(pension),
+      bpjs_health: fmt(bpjs),
+      net_income: fmt(gross - biayaJabatan - pension),
+      ptkp: fmt(ptkpValue),
+      pkp: fmt(pkpValue),
+      tax_withheld: fmt(withheld),
+      tax_annual: fmt(tax),
+      tax_difference: fmt(tax - withheld),
+      net: fmt(net),
+    },
+  };
+}
+
+export async function pph211721a1DetailCsv(db: Queryable, companyId: string, year: string | undefined, employeeId: string) {
+  const rep = await pph211721a1Detail(db, companyId, year, employeeId);
+  const s = rep.summary;
+  const header = [
+    "Formulir", "Tahun Pajak", "NPWP Pemberi Kerja", "Nama Pemberi Kerja", "Nama Pegawai",
+    "NPWP Pegawai", "NIK Pegawai", "Jabatan", "Alamat", "Status PTKP", "Masa Kerja (Bulan)",
+    "Penghasilan Bruto", "Biaya Jabatan", "Iuran Pensiun", "BPJS Kesehatan", "Penghasilan Neto",
+    "PTKP", "PKP", "PPh 21 Dipotong", "PPh 21 Terutang", "Selisih", "Neto",
+  ];
+  const rows: (string | number)[][] = [
+    [
+      rep.form, rep.year, rep.company.npwp, rep.company.name, rep.employee.name,
+      rep.employee.npwp, rep.employee.id_number, rep.employee.position, rep.employee.address,
+      rep.employee.ptkp_status, s.months, s.gross, s.biaya_jabatan, s.pension_contribution,
+      s.bpjs_health, s.net_income, s.ptkp, s.pkp, s.tax_withheld, s.tax_annual, s.tax_difference, s.net,
+    ],
+    [],
+    ["Masa", "Nomor", "Tanggal", "Bruto", "PPh 21", "Iuran Pensiun", "BPJS Kesehatan", "Neto"],
+    ...rep.months.map((m) => [
+      m.period, m.number, m.date, m.gross, m.pph21, m.pension_contribution, m.bpjs_health, m.net,
+    ]),
+  ];
+  return { filename: `1721-A1-${rep.year}-${rep.employee.npwp || rep.employee.id.slice(0, 8)}.csv`, header, rows };
+}
+
 // F46: Form 1721 Tahunan (SPT Tahunan PPh 21) — rekap bulanan + lampiran 1721-I.
 export async function pph21Form1721(db: Queryable, companyId: string, year?: string) {
   const y = year && year !== "" ? year : currentYear();

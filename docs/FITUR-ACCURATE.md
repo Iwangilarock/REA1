@@ -1617,3 +1617,10 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - Controller `src/ledger/tax.controller.ts` — query `branchId` pada `reports/spt-ppn-1111`, `reports/spt-ppn-1111/induk.csv`, `reports/spt-ppn-1111/:section.csv`, `reports/spt-ppn-1111/:section/coretax.csv`; UUID invalid → 400 (`parseBranchFilter`).
 - Test `test/f232-spt-ppn-branch-filter.test.ts` (1 lulus) — faktur pajak cabang A/B/tanpa cabang: induk + lampiran A1 + CSV induk/lampiran/coretax terfilter benar, `branchId` invalid 400 di 4 endpoint.
 - Docs: `docs/source/riset-pajak.md` §2.17 + §2.21.
+
+## F233 — Rincian Formulir 1721-A1 per Pegawai
+- Service `src/ledger/pph23.service.ts` — `pph211721a1Detail(db, companyId, year, employeeId)` merakit bukti potong pegawai tetap tahunan: identitas pemberi kerja + pegawai (nama, NPWP, NIK, jabatan, alamat, PTKP), rincian 12 masa (nomor, tanggal, bruto, PPh 21, iuran pensiun, BPJS kesehatan, neto), ringkasan tahunan (bruto, biaya jabatan, iuran pensiun, BPJS, penghasilan neto, PTKP, PKP, PPh dipotong, PPh terutang, selisih, neto); payroll VOID dan tahun lain dikecualikan. `pph211721a1DetailCsv` mengeluarkan CSV (baris ringkasan + tabel bulanan).
+- Controller `src/ledger/tax.controller.ts` — `GET reports/pph21-1721-a1/:employeeId` dan `GET reports/pph21-1721-a1/:employeeId/csv` (perm modul `payroll`, query `year`); `employeeId` bukan UUID / `year` bukan YYYY → 400, pegawai tidak ada atau tanpa payroll pada tahun itu → 404.
+- UI `public/index.html` — kolom tombol "Rincian" pada tabel 1721-A1; klik memuat ringkasan tahunan + tabel bulanan ke `#p21A1DetailSummary` / `#p21A1DetailBody`.
+- Test `test/f233-pph21-1721-a1-detail.test.ts` (1 lulus) — rincian 3 masa (VOID & tahun lain dikecualikan), total bruto/PPh cocok, biaya jabatan > 0, CSV memuat header + masa terfilter, 400/404, isolasi antar perusahaan.
+- Docs: `docs/source/riset-pajak.md` §2.21.

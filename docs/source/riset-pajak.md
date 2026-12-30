@@ -556,6 +556,14 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   KOP 21 lainnya & PPh 26 → 1721-II. Ringkasan per formulir (`byForm`) + total; VOID dikecualikan;
   `year` bukan YYYY → 400; UI tab Pajak bagian "Rekap Tahunan Bukti Potong PPh 21".
 
+- **F233 — Rincian 1721-A1 per pegawai**: `GET reports/pph21-1721-a1/:employeeId?year=YYYY` mengembalikan
+  identitas pemberi kerja & pegawai (NPWP, NIK, jabatan, alamat, PTKP), rincian tiap masa (nomor, tanggal,
+  bruto, PPh 21, iuran pensiun, BPJS kesehatan, neto), dan ringkasan tahunan (bruto, biaya jabatan, iuran
+  pensiun, BPJS, penghasilan neto, PTKP, PKP, PPh dipotong, PPh terutang, selisih, neto); payroll `VOID`
+  dan tahun lain dikecualikan. `GET reports/pph21-1721-a1/:employeeId/csv` → CSV (baris ringkasan + tabel
+  bulanan). `employeeId` bukan UUID / `year` bukan YYYY → 400; pegawai tidak ada atau tanpa payroll tahun
+  itu → 404. UI: tombol "Rincian" pada tabel 1721-A1.
+
 ### 2.19 SPT PPh 23 & ekspor ePPh 2326 / ePPh 1771
 
 - **Tujuan**: melaporkan PPh 23 yang dipotong/dipungut dalam satu masa dan mencetak bukti potong PPh 23

@@ -71,6 +71,8 @@ import {
   listPph23Withholdings,
   pph211721a1,
   pph211721a1Csv,
+  pph211721a1Detail,
+  pph211721a1DetailCsv,
   pph21Form1721,
   pph21Form1721Csv,
   pph21Spt,
@@ -1344,6 +1346,33 @@ export class TaxController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "payroll");
     const table = await pph211721a1Csv(db, ctx.companyId, year);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  // F233: Rincian Formulir 1721-A1 per pegawai (bukti potong pegawai tetap tahunan) + CSV.
+  @Get("reports/pph21-1721-a1/:employeeId")
+  async pph211721a1DetailReport(
+    @Req() req: Request,
+    @Param("employeeId") employeeId: string,
+    @Query("year") year?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
+    return pph211721a1Detail(db, ctx.companyId, year, employeeId);
+  }
+
+  @Get("reports/pph21-1721-a1/:employeeId/csv")
+  async pph211721a1DetailReportCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Param("employeeId") employeeId: string,
+    @Query("year") year?: string,
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "payroll");
+    const table = await pph211721a1DetailCsv(db, ctx.companyId, year, employeeId);
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));

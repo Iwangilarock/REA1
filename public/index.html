@@ -2550,7 +2550,9 @@
             <button id="p21A1Csv" class="ghost">CSV 1721-A1</button>
           </div>
           <p id="p21A1Summary"></p>
-          <table><thead><tr><th>Karyawan</th><th>NPWP</th><th>PTKP</th><th class="num">Bulan</th><th class="num">Bruto</th><th class="num">Biaya Jabatan</th><th class="num">Iuran Pensiun</th><th class="num">PKP</th><th class="num">PPh Disetor</th><th class="num">PPh Terutang</th><th class="num">Selisih</th></tr></thead><tbody id="p21A1Body"></tbody></table>
+          <table><thead><tr><th>Karyawan</th><th>NPWP</th><th>PTKP</th><th class="num">Bulan</th><th class="num">Bruto</th><th class="num">Biaya Jabatan</th><th class="num">Iuran Pensiun</th><th class="num">PKP</th><th class="num">PPh Disetor</th><th class="num">PPh Terutang</th><th class="num">Selisih</th><th></th></tr></thead><tbody id="p21A1Body"></tbody></table>
+          <p id="p21A1DetailSummary"></p>
+          <table><thead><tr><th>Masa</th><th>Nomor</th><th>Tanggal</th><th class="num">Bruto</th><th class="num">PPh 21</th><th class="num">Iuran Pensiun</th><th class="num">BPJS</th><th class="num">Neto</th></tr></thead><tbody id="p21A1DetailBody"></tbody></table>
 
           <h4 style="font-size:13px;color:var(--mut);margin-top:14px">Form 1721 Tahunan (SPT PPh 21)</h4>
           <div class="row" style="margin-bottom:8px">
@@ -9634,8 +9636,21 @@
         try {
           const r = await api(`/reports/pph21-1721-a1?year=${encodeURIComponent($("p21Year").value)}`);
           $("p21A1Summary").innerHTML = `1721-A1 ${r.year} · ${r.company.name || ""} ${r.company.npwp ? `(${r.company.npwp})` : ""} · Bruto <b>${money(r.total.gross)}</b> · Disetor <b>${money(r.total.tax_withheld)}</b> · Terutang <b>${money(r.total.tax_annual)}</b> · Selisih <b>${money(r.total.tax_difference)}</b>`;
-          $("p21A1Body").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.employee_name}</td><td>${x.npwp || ""}</td><td>${x.ptkp_status || ""}</td><td class="num">${x.months}</td><td class="num">${money(x.gross)}</td><td class="num">${money(x.biaya_jabatan)}</td><td class="num">${money(x.pension_contribution)}</td><td class="num">${money(x.pkp)}</td><td class="num">${money(x.tax_withheld)}</td><td class="num">${money(x.tax_annual)}</td><td class="num">${money(x.tax_difference)}</td></tr>`).join("");
+          $("p21A1Body").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.employee_name}</td><td>${x.npwp || ""}</td><td>${x.ptkp_status || ""}</td><td class="num">${x.months}</td><td class="num">${money(x.gross)}</td><td class="num">${money(x.biaya_jabatan)}</td><td class="num">${money(x.pension_contribution)}</td><td class="num">${money(x.pkp)}</td><td class="num">${money(x.tax_withheld)}</td><td class="num">${money(x.tax_annual)}</td><td class="num">${money(x.tax_difference)}</td><td><button class="ghost p21A1Det" data-emp="${x.employee_id}">Rincian</button></td></tr>`).join("");
+          $("p21A1DetailSummary").innerHTML = ""; $("p21A1DetailBody").innerHTML = "";
+          $("p21A1Body").querySelectorAll(".p21A1Det").forEach((b) => {
+            b.onclick = () => loadP21A1Detail(b.dataset.emp);
+          });
           setMsg("p23RepMsg", `1721-A1 ${r.year}: ${(r.rows || []).length} karyawan`, "ok");
+        } catch (e) { setMsg("p23RepMsg", e.message, "err"); }
+      };
+      const loadP21A1Detail = async (empId) => {
+        try {
+          const r = await api(`/reports/pph21-1721-a1/${empId}?year=${encodeURIComponent($("p21Year").value)}`);
+          const s = r.summary;
+          $("p21A1DetailSummary").innerHTML = `1721-A1 ${r.year} · ${r.employee.name} (${r.employee.npwp || "-"}) · ${r.employee.position || ""} · PTKP ${r.employee.ptkp_status} · Bruto <b>${money(s.gross)}</b> · Biaya Jabatan <b>${money(s.biaya_jabatan)}</b> · Iuran Pensiun <b>${money(s.pension_contribution)}</b> · Neto <b>${money(s.net_income)}</b> · PKP <b>${money(s.pkp)}</b> · PPh Dipotong <b>${money(s.tax_withheld)}</b> · Terutang <b>${money(s.tax_annual)}</b> · Selisih <b>${money(s.tax_difference)}</b>`;
+          $("p21A1DetailBody").innerHTML = (r.months || []).map((x) => `<tr><td>${x.period}</td><td>${x.number}</td><td>${x.date}</td><td class="num">${money(x.gross)}</td><td class="num">${money(x.pph21)}</td><td class="num">${money(x.pension_contribution)}</td><td class="num">${money(x.bpjs_health)}</td><td class="num">${money(x.net)}</td></tr>`).join("");
+          setMsg("p23RepMsg", `Rincian 1721-A1 ${r.employee.name} dimuat`, "ok");
         } catch (e) { setMsg("p23RepMsg", e.message, "err"); }
       };
       $("p21A1Csv").onclick = () => downloadAuthed(`/reports/pph21-1721-a1.csv?year=${encodeURIComponent($("p21Year").value)}`, "p23RepMsg");
