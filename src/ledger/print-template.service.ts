@@ -20,11 +20,19 @@ const PAPER_SIZES = ["A4", "A5", "LETTER", "F4"];
 // CSS @page has no named "F4"; emit explicit dimensions.
 const PAPER_CSS: Record<string, string> = { A4: "A4", A5: "A5", LETTER: "LETTER", F4: "215mm 330mm" };
 
-export const PRINT_LAYOUT_TYPES = ["TEXT", "IMAGE", "TABLE", "QR", "BARCODE"] as const;
+export const PRINT_LAYOUT_TYPES = ["TEXT", "IMAGE", "TABLE", "QR", "BARCODE", "SECTION"] as const;
 export type PrintLayoutType = (typeof PRINT_LAYOUT_TYPES)[number];
 export const PRINT_LAYOUT_PLACEMENTS = ["HEADER", "BODY", "FOOTER"] as const;
 export type PrintLayoutPlacement = (typeof PRINT_LAYOUT_PLACEMENTS)[number];
-export const PRINT_TABLE_COLUMNS = ["no", "description", "qty", "unitPrice", "amount"] as const;
+export const PRINT_TABLE_COLUMNS = [
+  "no", "description", "qty", "unitPrice", "amount",
+  "taxCodeRef", "unit", "attributes", "taxRate", "discount",
+] as const;
+export const PRINT_SECTION_PARTS = [
+  "title", "lines", "otherCosts", "subtotal", "tax", "withholding", "total",
+] as const;
+export type PrintSectionPart = (typeof PRINT_SECTION_PARTS)[number];
+export const PRINT_PREVIEW_DOC_TYPES = ["SALES_INVOICE", "PURCHASE_INVOICE"] as const;
 
 export interface PrintLayoutElement {
   type: PrintLayoutType;
@@ -37,6 +45,9 @@ export interface PrintLayoutElement {
   width: number;
   height: number;
   columns: string[];
+  // F225: elemen SECTION (bagian dokumen bernomor) — urutan bagian = rakitan
+  // blok cetakan oleh renderDocument; bagian yang tak dipilih tak digambar.
+  parts?: PrintSectionPart[];
 }
 
 const DOC_TITLES: Record<PrintDocType, string> = {
@@ -199,10 +210,25 @@ function checkLayout(value: unknown): PrintLayoutElement[] {
       throw new LedgerError(`Invalid layout: element ${n} type`, 400);
     }
     const text = String(e.text ?? "").trim();
-    if (type !== "TABLE" && !text) throw new LedgerError(`Invalid layout: element ${n} text required`, 400);
+    if (type !== "TABLE" && type !== "SECTION" && !text) throw new LedgerError(`Invalid layout: element ${n} text required`, 400);
     if (text.length > 2000) throw new LedgerError(`Invalid layout: element ${n} text too long`, 400);
     if (type === "IMAGE" && !/^(https?:\/\/|data:image\/)/i.test(text)) {
       throw new LedgerError(`Invalid layout: element ${n} image url must be http(s) or data:image`, 400);
+    }
+    let parts: PrintSectionPart[] | undefined;
+    if (type === "SECTION") {
+      const rawParts = e.parts === undefined ? [...PRINT_SECTION_PARTS] : e.parts;
+      if (!Array.isArray(rawParts) || rawParts.length === 0) {
+        throw new LedgerError(`Invalid layout: element ${n} parts required`, 400);
+      }
+      for (const p of rawParts) {
+        if (!(PRINT_SECTION_PARTS as readonly string[]).includes(String(p))) {
+          throw new LedgerError(`Invalid layout: element ${n} part ${String(p)}`, 400);
+        }
+      }
+      parts = [...new Set(rawParts.map((p) => String(p) as PrintSectionPart))];
+    } else if (e.parts !== undefined) {
+      throw new LedgerError(`Invalid layout: element ${n} parts only for SECTION`, 400);
     }
     const placement = String(e.placement ?? "BODY").trim().toUpperCase();
     if (!(PRINT_LAYOUT_PLACEMENTS as readonly string[]).includes(placement)) {
@@ -248,6 +274,7 @@ function checkLayout(value: unknown): PrintLayoutElement[] {
       width,
       height,
       columns,
+      ...(parts ? { parts } : {}),
     };
   });
 }
@@ -409,6 +436,47 @@ export async function deletePrintTemplate(
   return { deleted: true, id };
 }
 
+// F225: pratinjau layout dengan data dokumen contoh (dokumen terbaru) agar
+// editor bisa melihat hasil tanpa harus membuka dokumen asli; tidak disimpan.
+export async function previewPrintTemplate(
+  db: Queryable,
+  companyId: string,
+  docTypeRaw: string,
+  layoutRaw: unknown,
+  viewer?: { userId: string; role: string },
+): Promise<RenderResult> {
+  const docType = checkDocType(docTypeRaw);
+  if (!(PRINT_PREVIEW_DOC_TYPES as readonly string[]).includes(docType)) {
+    throw new LedgerError("Preview only supported for SALES_INVOICE and PURCHASE_INVOICE", 400);
+  }
+  const layout = checkLayout(layoutRaw);
+  const table = docType === "SALES_INVOICE" ? "sales_invoices" : "purchase_invoices";
+  const picked = await db.query<{ id: string }>(
+    `SELECT id FROM ${table} WHERE company_id = $1 ORDER BY date DESC, created_at DESC LIMIT 1`,
+    [companyId],
+  );
+  const docId = picked.rows[0]?.id;
+  if (!docId) throw new LedgerError("No document available for preview", 404);
+  const tpl: PrintTemplateRow = {
+    id: "preview",
+    company_id: companyId,
+    doc_type: docType,
+    name: "Pratinjau",
+    header_text: "",
+    footer_text: "",
+    paper_size: "A4",
+    copy_count: 1,
+    show_tax: true,
+    show_signature: true,
+    is_default: false,
+    layout,
+    allowed_user_ids: null,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+  return renderDocument(db, companyId, docType, docId, undefined, viewer, tpl);
+}
+
 async function resolveTemplate(
   db: Queryable,
   companyId: string,
@@ -497,6 +565,9 @@ interface PrintDoc {
   dpp?: string;
   ppn?: string;
   ppnbm?: string;
+  // F225: biaya lainnya (faktur penjualan) & potongan untuk bagian cetakan.
+  otherCosts?: Array<{ description: string; amount: string }>;
+  withholding?: string | null;
 }
 
 async function loadDoc(db: Queryable, companyId: string, docType: PrintDocType, id: string): Promise<PrintDoc> {
@@ -506,9 +577,19 @@ async function loadDoc(db: Queryable, companyId: string, docType: PrintDocType, 
     const tax = inv.tax_amount;
     return {
       number: inv.number, date: inv.date, partner: inv.customer_name, partnerLabel: "Kepada",
-      status: inv.status, memo: inv.memo, lines: inv.lines,
+      status: inv.status, memo: inv.memo,
       subtotal, tax, total: fmtSum(subtotal, tax),
       fob: inv.fob, fobTermName: inv.fob_term_name, deliveryTermName: inv.delivery_term_name,
+      // F225: tarif PPN efektif baris (persen) untuk kolom tabel "taxRate".
+      lines: inv.lines.map((l: Record<string, unknown>) => ({
+        ...l,
+        taxRate: tax && Number(inv.total) > 0 ? String((Number(tax) / Number(inv.total)) * 100) : "",
+      })),
+      otherCosts: (inv.otherCosts ?? []).map((oc: Record<string, unknown>) => ({
+        description: String(oc.description ?? ""),
+        amount: String(oc.amount ?? "0"),
+      })),
+      withholding: inv.withholding_amount ?? null,
     };
   }
   if (docType === "SALES_ORDER") {
@@ -612,15 +693,25 @@ function lineAttrsHtml(l: Record<string, unknown>): string {
 function renderTableElement(e: PrintLayoutElement, doc: PrintDoc, decimalFormat: "ID" | "EN"): string {
   const labels: Record<string, string> = {
     no: "No", description: "Deskripsi", qty: "Qty", unitPrice: "Harga Satuan", amount: "Jumlah",
+    taxCodeRef: "Kode Pajak", unit: "Satuan", attributes: "Atribut",
+    taxRate: "Tarif Pajak (%)", discount: "Diskon",
   };
-  const cells = (l: Record<string, unknown>, i: number) =>
-    e.columns.map((c) => {
+  const cells = (l: Record<string, unknown>, i: number) => {
+    const attrs = Array.isArray(l.attributes) ? (l.attributes as Array<Record<string, unknown>>) : [];
+    return e.columns.map((c) => {
       if (c === "no") return `<td class="c">${i + 1}</td>`;
       if (c === "description") return `<td>${esc(l.description)}${lineAttrsHtml(l)}</td>`;
       if (c === "qty") return `<td class="num">${qtyFmt(l.qty, decimalFormat)}</td>`;
       if (c === "unitPrice") return `<td class="num">${amount(l.unit_price, decimalFormat)}</td>`;
-      return `<td class="num">${amount(l.amount, decimalFormat)}</td>`;
+      if (c === "amount") return `<td class="num">${amount(l.amount, decimalFormat)}</td>`;
+      if (c === "taxCodeRef") return `<td class="c">${esc(l.tax_code_ref ?? l.taxCodeRef ?? "")}</td>`;
+      if (c === "unit") return `<td class="c">${esc(l.unit_name ?? l.unit ?? "")}</td>`;
+      if (c === "attributes") return `<td>${attrs.map((a) => `${esc(a.name)}: ${esc(a.value)}`).join(" · ")}</td>`;
+      if (c === "taxRate") return `<td class="num">${esc(l.taxRate ?? "")}</td>`;
+      if (c === "discount") return `<td class="num">${amount(l.discount, decimalFormat)}</td>`;
+      return `<td></td>`;
     }).join("");
+  };
   const rows = (doc.lines ?? []).map((l, i) => `<tr>${cells(l, i)}</tr>`).join("");
   return `<table class="lines" style="font-size:${e.fontSize}px;${e.border ? "" : "border-collapse:collapse;border:none;"}">
     <thead><tr>${e.columns.map((c) => `<th class="${c === "no" ? "c" : c === "description" ? "" : "num"}">${labels[c]}</th>`).join("")}</tr></thead>
@@ -640,7 +731,37 @@ function renderBarcodeSvg(kind: "QR" | "BARCODE", text: string): string {
   }
 }
 
+// F225: elemen SECTION — blok bagian dokumen berjudul, berisi tabel baris
+// dan/atau blok total; blok tidak berupa tabel membiarkan tabel bawaan
+// digambar di posisi elemen (blok bertanda data-section-el).
+function renderSectionElement(e: PrintLayoutElement, doc: PrintDoc, vars: Record<string, string>, decimalFormat: "ID" | "EN"): string {
+  const parts = new Set(e.parts ?? [...PRINT_SECTION_PARTS]);
+  const title = layoutText(e.text || "", vars);
+  const head = `<div class="sec-title" style="font-size:${e.fontSize}px;font-weight:${e.bold ? 700 : 400};text-align:${e.align.toLowerCase()};${e.border ? "border-bottom:1px solid #333;padding:2px 0" : ""}">${esc(title)}</div>`;
+  const blocks: string[] = [];
+  if (parts.has("lines")) {
+    blocks.push(`<!--SECTION_LINES-->`);
+  }
+  if (parts.has("otherCosts") && (doc.otherCosts?.length ?? 0) > 0) {
+    const rows = doc.otherCosts!.map((oc) =>
+      `<tr><td>${esc(oc.description)}</td><td class="num">${amount(oc.amount, decimalFormat)}</td></tr>`).join("");
+    blocks.push(`<table class="lines sec-other"><thead><tr><th>Biaya Lainnya</th><th class="num">Jumlah</th></tr></thead><tbody>${rows}</tbody></table>`);
+  }
+  if (parts.has("subtotal") || parts.has("tax") || parts.has("withholding") || parts.has("total")) {
+    const t: string[] = [];
+    if (parts.has("subtotal")) t.push(`<tr><td>Subtotal</td><td class="num">${amount(doc.subtotal, decimalFormat)}</td></tr>`);
+    if (parts.has("tax") && doc.tax !== null) t.push(`<tr><td>Pajak</td><td class="num">${amount(doc.tax, decimalFormat)}</td></tr>`);
+    if (parts.has("withholding") && doc.withholding && Number(doc.withholding) !== 0) {
+      t.push(`<tr><td>Potongan PPh</td><td class="num">${amount(doc.withholding, decimalFormat)}</td></tr>`);
+    }
+    if (parts.has("total")) t.push(`<tr><td><b>Total</b></td><td class="num"><b>${amount(doc.total, decimalFormat)}</b></td></tr>`);
+    blocks.push(`<table class="totals">${t.join("")}</table>`);
+  }
+  return `<div class="section" data-el="SECTION">${head}${blocks.join("")}</div>`;
+}
+
 function renderLayoutElement(e: PrintLayoutElement, doc: PrintDoc, vars: Record<string, string>, decimalFormat: "ID" | "EN"): string {
+  if (e.type === "SECTION") return renderSectionElement(e, doc, vars, decimalFormat);
   const style = [
     `width:${e.width}%`,
     `font-size:${e.fontSize}px`,
@@ -673,9 +794,10 @@ export async function renderDocument(
   docId: string,
   templateId?: string,
   viewer?: { userId: string; role: string },
+  tplOverride?: PrintTemplateRow,
 ): Promise<RenderResult> {
   const docType = checkDocType(docTypeRaw);
-  const tpl = await resolveTemplate(db, companyId, docType, templateId, viewer);
+  const tpl = tplOverride ?? await resolveTemplate(db, companyId, docType, templateId, viewer);
   const settings = await getSettings(db, companyId);
   const doc = await loadDoc(db, companyId, docType, docId);
   const title = DOC_TITLES[docType];
@@ -731,6 +853,12 @@ export async function renderDocument(
   };
   const renderPlacement = (placement: PrintLayoutPlacement) =>
     layout.filter((e) => e.placement === placement).map((e) => renderLayoutElement(e, doc, vars, decimalFormat)).join("");
+  // F225: SECTION boleh memesan tabel baris dan blok total; bila dicegat,
+  // tabel bawaan tidak digambar agar tidak dobel.
+  const sectionParts = (placement: PrintLayoutPlacement, part: PrintSectionPart) =>
+    layout.some((e) => e.placement === placement && e.type === "SECTION" && (e.parts ?? [...PRINT_SECTION_PARTS]).includes(part));
+  const linesBooked = sectionParts("BODY", "lines");
+  const totalsBooked = (["subtotal", "tax", "withholding", "total"] as PrintSectionPart[]).some((p) => sectionParts("BODY", p));
 
   const companyLines = [settings.companyName, settings.address, settings.phone, settings.email, settings.npwp ? `NPWP: ${settings.npwp}` : ""]
     .map((s) => String(s ?? "").trim())
@@ -781,6 +909,12 @@ export async function renderDocument(
       </tr></table>`
     : "";
 
+  const linesTable = `<table class="lines">
+    <thead><tr><th class="c">No</th><th>Deskripsi</th><th class="num">Qty</th><th class="num">Harga Satuan</th><th class="num">Jumlah</th></tr></thead>
+    <tbody>${lineRows}</tbody>
+  </table>`;
+  const totalsTable = `<table class="totals">${totals.join("")}</table>`;
+  const bodyHtml = renderPlacement("BODY").replaceAll("<!--SECTION_LINES-->", linesTable);
   const sheet = `
 <div class="sheet">
   ${copyCount > 1 ? `<div class="copy">Lembar 1 / ${copyCount}</div>` : ""}
@@ -797,12 +931,9 @@ export async function renderDocument(
   <table class="meta">
     ${metaRows.map(([k, v]) => `<tr><td class="k">${esc(k)}</td><td>: ${esc(v)}</td></tr>`).join("")}
   </table>
-  ${renderPlacement("BODY")}
-  <table class="lines">
-    <thead><tr><th class="c">No</th><th>Deskripsi</th><th class="num">Qty</th><th class="num">Harga Satuan</th><th class="num">Jumlah</th></tr></thead>
-    <tbody>${lineRows}</tbody>
-  </table>
-  <table class="totals">${totals.join("")}</table>
+  ${bodyHtml}
+  ${linesBooked ? "" : linesTable}
+  ${totalsBooked ? "" : totalsTable}
   ${signature}
   ${renderPlacement("FOOTER")}
   ${footerText ? `<div class="footer">${esc(footerText)}</div>` : ""}

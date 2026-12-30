@@ -15,6 +15,7 @@ import {
   createPrintTemplate,
   deletePrintTemplate,
   listPrintTemplates,
+  previewPrintTemplate as previewPrintTemplateSvc,
   renderDocument,
   setDefaultPrintTemplate,
   updatePrintTemplate,
@@ -94,6 +95,22 @@ export class PrintController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "settings");
     return listPrintTemplates(db, ctx.companyId, docType, { userId: ctx.userId, role: ctx.role });
+  }
+
+  @Post("print-templates/preview")
+  async previewPrintTemplate(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Body() body: { docType?: string; layout?: unknown },
+  ) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "settings");
+    const result = await previewPrintTemplateSvc(db, ctx.companyId, String(body?.docType ?? ""), body?.layout, {
+      userId: ctx.userId,
+      role: ctx.role,
+    });
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.send(result.html);
   }
 
   @Post("print-templates")

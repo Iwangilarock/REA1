@@ -2048,6 +2048,7 @@
                 <option value="TABLE">Tabel Baris</option>
                 <option value="QR">QR Code</option>
                 <option value="BARCODE">Barcode</option>
+                <option value="SECTION">Bagian Dokumen</option>
               </select></label>
               <label style="flex:1 1 260px">Isi / URL / Variabel<input id="ptElText" placeholder="{{company_name}} / {{doc_number}} / {{total}} / {{attr_warna}}" /></label>
               <label>Posisi<select id="ptElPlacement">
@@ -2062,7 +2063,13 @@
               <label>Kolom (Tabel)<input id="ptElColumns" placeholder="no,description,qty,unitPrice,amount" /></label>
               <label>Bold<input id="ptElBold" type="checkbox" /></label>
               <label>Border<input id="ptElBorder" type="checkbox" /></label>
+              <label>Bagian (SECTION, pisah koma; kosong = semua)<input id="ptElParts" placeholder="title,lines,otherCosts,subtotal,tax,withholding,total" /></label>
               <button id="ptElAdd" class="ghost">Tambah Elemen</button>
+              <button id="ptPreview" class="ghost">Pratinjau</button>
+              <button id="ptPreviewClose" class="ghost" hidden>Tutup Pratinjau</button>
+            </div>
+            <div id="ptPreviewBox" hidden style="border:1px solid var(--bd);margin-top:8px;background:#fff">
+              <iframe id="ptPreviewFrame" style="width:100%;height:520px;border:0"></iframe>
             </div>
             <div id="ptLayoutPreview" style="border:1px dashed var(--bd);padding:6px;min-height:40px;background:#fff"></div>
             <p id="ptElMsg" class="msg"></p>
@@ -7661,7 +7668,9 @@
         box.innerHTML = settingsState.ptLayout.map((e, i) => {
           const content = e.type === "TABLE"
             ? `<b>Tabel</b> kolom: ${escHtml((e.columns || []).join(", "))}`
-            : e.type === "IMAGE"
+            : e.type === "SECTION"
+              ? `<b>Bagian</b> ${escHtml(e.text || "(tanpa judul)")} — ${escHtml((e.parts || ["title","lines","otherCosts","subtotal","tax","withholding","total"]).join(", "))}`
+              : e.type === "IMAGE"
               ? `<b>Gambar</b> <img src="${escHtml(e.text)}" alt="" style="height:${e.height}px;max-width:100%;vertical-align:middle" />`
               : `<b>${escHtml(e.type)}</b> ${escHtml(e.text)}`;
           return `<div style="display:flex;align-items:flex-start;gap:6px;margin:4px 0">
@@ -7686,10 +7695,40 @@
           renderPtLayout();
         });
       }
+      $("ptPreview").onclick = async () => {
+        try {
+          const headers = { "Content-Type": "application/json" };
+          if (state.token) headers.Authorization = "Bearer " + state.token;
+          if (state.companyId) headers["X-Company-Id"] = state.companyId;
+          const res = await fetch("/api/v1/print-templates/preview", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ docType: $("ptDocType").value, layout: settingsState.ptLayout }),
+          });
+          if (!res.ok) {
+            const d = await res.json().catch(() => ({}));
+            throw new Error(d.message || d.error || res.statusText);
+          }
+          const html = await res.text();
+          $("ptPreviewFrame").srcdoc = html;
+          $("ptPreviewBox").hidden = false;
+          $("ptPreviewClose").hidden = false;
+          setMsg("ptElMsg", "", "");
+        } catch (e) { setMsg("ptElMsg", e.message, "err"); }
+      };
+      $("ptPreviewClose").onclick = () => {
+        $("ptPreviewBox").hidden = true;
+        $("ptPreviewClose").hidden = true;
+        $("ptPreviewFrame").srcdoc = "";
+      };
+
       $("ptElAdd").onclick = () => {
         const type = $("ptElType").value;
         const text = $("ptElText").value.trim();
-        if (type !== "TABLE" && !text) { setMsg("ptElMsg", "Isi elemen wajib diisi", "err"); return; }
+        if (type !== "TABLE" && type !== "SECTION" && !text) { setMsg("ptElMsg", "Isi elemen wajib diisi", "err"); return; }
+        const parts = type === "SECTION"
+          ? $("ptElParts").value.split(",").map((s) => s.trim()).filter(Boolean)
+          : undefined;
         const el = {
           type,
           text,
@@ -7703,11 +7742,13 @@
           columns: type === "TABLE"
             ? ($("ptElColumns").value.trim() || "no,description,qty,unitPrice,amount").split(",").map((s) => s.trim()).filter(Boolean)
             : [],
+          ...(parts && parts.length ? { parts } : {}),
         };
         if (settingsState.ptLayout.length >= 30) { setMsg("ptElMsg", "Maksimal 30 elemen", "err"); return; }
         settingsState.ptLayout.push(el);
         $("ptElText").value = "";
         $("ptElColumns").value = "";
+        $("ptElParts").value = "";
         setMsg("ptElMsg", "", "");
         renderPtLayout();
       };
