@@ -559,6 +559,7 @@ interface PrintDoc {
   // F211: data tambahan khusus Faktur Pajak.
   tax_invoice_no?: string;
   partner_npwp?: string;
+  partner_address?: string;
   transaction_code?: string;
   creditable?: boolean;
   direction?: string;
@@ -639,7 +640,7 @@ async function loadDoc(db: Queryable, companyId: string, docType: PrintDocType, 
       number: t.tax_invoice_no, date: t.date, partner: t.partner_name, partnerLabel: t.direction === "IN" ? "Dari" : "Kepada",
       status: t.status, memo: t.description, lines,
       subtotal: dpp, tax: t.ppn, total: fmtSum(fmtSum(dpp, t.ppn), ppnbm),
-      tax_invoice_no: t.tax_invoice_no, partner_npwp: t.partner_npwp, transaction_code: t.transaction_code,
+      tax_invoice_no: t.tax_invoice_no, partner_npwp: t.partner_npwp, partner_address: t.partner_address ?? "", transaction_code: t.transaction_code,
       creditable: t.creditable, direction: t.direction, dpp, ppn: t.ppn, ppnbm,
     };
   }
@@ -843,6 +844,7 @@ export async function renderDocument(
     delivery_term: doc.deliveryTermName ?? "",
     tax_invoice_no: doc.tax_invoice_no ?? "",
     partner_npwp: doc.partner_npwp ?? "",
+    partner_address: doc.partner_address ?? "",
     transaction_code: doc.transaction_code ?? "",
     creditable: doc.creditable === undefined ? "" : doc.creditable ? "Ya" : "Tidak",
     direction: doc.direction ?? "",
@@ -874,6 +876,7 @@ export async function renderDocument(
   if (doc.fobTermName) metaRows.push(["FOB", doc.fobTermName]);
   else if (doc.fob) metaRows.push(["FOB", doc.fob]);
   if (doc.partner_npwp) metaRows.push(["NPWP", doc.partner_npwp]);
+  if (doc.partner_address) metaRows.push(["Alamat Pajak", doc.partner_address]);
   if (doc.transaction_code) metaRows.push(["Kode Transaksi", doc.transaction_code]);
   if (doc.memo) metaRows.push(["Memo", doc.memo]);
 

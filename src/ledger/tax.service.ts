@@ -545,6 +545,7 @@ export async function createTaxInvoice(
     salesInvoiceId?: string;
     prefix?: string;
     partnerNpwp?: string;
+    partnerAddress?: string;
     transactionCode?: string;
     creditable?: boolean;
     format?: string;
@@ -687,6 +688,23 @@ export async function createTaxInvoice(
   if (dpp < 0n || ppn < 0n || ppnbm < 0n) throw new LedgerError("DPP, PPN and PPNBM must be non-negative", 400);
   if (dpp === 0n && ppn === 0n) throw new LedgerError("DPP and PPN cannot both be zero", 400);
 
+  // F227: alamat lawan faktur pajak — eksplisit, atau dari master kontak bila preferensi CUSTOMER.
+  let partnerAddress = String(body.partnerAddress ?? "").trim();
+  if (!partnerAddress) {
+    const ps = await db.query<{ tax_address_source: string }>(
+      `SELECT tax_address_source FROM company_settings WHERE company_id = $1`,
+      [ctx.companyId],
+    );
+    if (ps.rows[0]?.tax_address_source === "CUSTOMER") {
+      const ct = await db.query<{ address: string }>(
+        `SELECT address FROM contacts
+          WHERE company_id = $1 AND lower(trim(name)) = lower(trim($2)) AND address <> '' LIMIT 1`,
+        [ctx.companyId, String(body.partnerName)],
+      );
+      partnerAddress = ct.rows[0]?.address ?? "";
+    }
+  }
+
   let taxInvoiceNo: string;
   if (body.taxInvoiceNo !== undefined && body.taxInvoiceNo !== null && String(body.taxInvoiceNo).trim() !== "") {
     // F207: NSFP dari lawan (faktur pajak masukan) — tidak memakai blok nomor serial sendiri.
@@ -715,10 +733,10 @@ export async function createTaxInvoice(
   const id = randomUUID();
   await db.query(
     `INSERT INTO tax_invoices
-       (id, company_id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, ppnbm, description, sales_invoice_id, partner_npwp, transaction_code, creditable, purchase_invoice_id, branch_id,
+       (id, company_id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, ppnbm, description, sales_invoice_id, partner_npwp, partner_address, transaction_code, creditable, purchase_invoice_id, branch_id,
         is_down_payment, down_payment_id, down_payment_tax_invoice_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
-    [id, ctx.companyId, number, date, taxInvoiceNo, body.direction, body.partnerName, fmt(dpp), fmt(ppn), fmt(ppnbm), body.description ?? "", salesInvoiceId, partnerNpwp, transactionCode, creditable, purchaseInvoiceId, branchId,
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+    [id, ctx.companyId, number, date, taxInvoiceNo, body.direction, body.partnerName, fmt(dpp), fmt(ppn), fmt(ppnbm), body.description ?? "", salesInvoiceId, partnerNpwp, partnerAddress, transactionCode, creditable, purchaseInvoiceId, branchId,
       isDownPayment, downPaymentId, downPaymentTaxInvoiceId],
   );
   await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "POST", entity: "tax_invoice", entityId: id, detail: { number, taxInvoiceNo, purchaseInvoiceId, downPaymentId, downPaymentTaxInvoiceId } });
@@ -739,6 +757,7 @@ export async function createTaxInvoice(
     down_payment_id: downPaymentId,
     down_payment_tax_invoice_id: downPaymentTaxInvoiceId,
     partner_npwp: partnerNpwp,
+    partner_address: partnerAddress,
     transaction_code: transactionCode,
     creditable,
     branch_id: branchId,
@@ -758,6 +777,7 @@ export async function replaceTaxInvoice(
     date?: string;
     partnerName?: string;
     partnerNpwp?: string;
+    partnerAddress?: string;
     dpp?: string | number;
     ppn?: string | number;
     ppnbm?: string | number;
@@ -770,12 +790,12 @@ export async function replaceTaxInvoice(
   const cur = await db.query<{
     id: string; number: string; date: string; tax_invoice_no: string; direction: string; partner_name: string;
     dpp: string; ppn: string; ppnbm: string; description: string; sales_invoice_id: string | null;
-    partner_npwp: string; transaction_code: string; creditable: boolean; status: string; replacement_seq: number;
+    partner_npwp: string; partner_address: string; transaction_code: string; creditable: boolean; status: string; replacement_seq: number;
     purchase_invoice_id: string | null;
     is_down_payment: boolean; down_payment_id: string | null; down_payment_tax_invoice_id: string | null;
   }>(
     `SELECT id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, ppnbm, description,
-            sales_invoice_id, partner_npwp, transaction_code, creditable, status, replacement_seq, purchase_invoice_id,
+            sales_invoice_id, partner_npwp, partner_address, transaction_code, creditable, status, replacement_seq, purchase_invoice_id,
             is_down_payment, down_payment_id, down_payment_tax_invoice_id
        FROM tax_invoices WHERE id = $1 AND company_id = $2`,
     [id, ctx.companyId],
@@ -790,6 +810,7 @@ export async function replaceTaxInvoice(
   const partnerName = body.partnerName ? String(body.partnerName) : orig.partner_name;
   if (!partnerName) throw new LedgerError("partnerName required", 400);
   const partnerNpwp = body.partnerNpwp === undefined ? orig.partner_npwp : String(body.partnerNpwp);
+  const partnerAddress = body.partnerAddress === undefined ? (orig.partner_address ?? "") : String(body.partnerAddress).trim();
   const transactionCode = body.transactionCode ? String(body.transactionCode) : orig.transaction_code || "04";
   if (!/^\d{2}$/.test(transactionCode)) throw new LedgerError("transactionCode must be 2 digits", 400);
   if (body.creditable !== undefined && typeof body.creditable !== "boolean") {
@@ -814,11 +835,11 @@ export async function replaceTaxInvoice(
   await db.query(
     `INSERT INTO tax_invoices
        (id, company_id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, ppnbm, description,
-        sales_invoice_id, partner_npwp, transaction_code, creditable, replaces_id, replacement_seq, purchase_invoice_id,
+        sales_invoice_id, partner_npwp, partner_address, transaction_code, creditable, replaces_id, replacement_seq, purchase_invoice_id,
         is_down_payment, down_payment_id, down_payment_tax_invoice_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
     [newId, ctx.companyId, number, date, orig.tax_invoice_no, orig.direction, partnerName, fmt(dpp), fmt(ppn), fmt(ppnbm),
-      description, orig.sales_invoice_id, partnerNpwp, transactionCode, creditable, orig.id, seq, orig.purchase_invoice_id,
+      description, orig.sales_invoice_id, partnerNpwp, partnerAddress, transactionCode, creditable, orig.id, seq, orig.purchase_invoice_id,
       orig.is_down_payment, orig.down_payment_id, orig.down_payment_tax_invoice_id],
   );
   await audit(db, {
@@ -838,6 +859,7 @@ export async function replaceTaxInvoice(
     description,
     sales_invoice_id: orig.sales_invoice_id,
     partner_npwp: partnerNpwp,
+    partner_address: partnerAddress,
     transaction_code: transactionCode,
     creditable,
     status: "POSTED",
@@ -858,7 +880,7 @@ export async function listTaxInvoices(db: Queryable, companyId: string, directio
   const r = await db.query<{
     id: string; number: string; date: string; tax_invoice_no: string; direction: string; partner_name: string;
     dpp: string; ppn: string; ppnbm: string; description: string; sales_invoice_id: string | null;
-    partner_npwp: string; transaction_code: string; creditable: boolean; status: string; created_at: string;
+    partner_npwp: string; partner_address: string; transaction_code: string; creditable: boolean; status: string; created_at: string;
     emailed_at: string | null; emailed_to: string | null;
     replaces_id: string | null; replacement_seq: number; replaces_number: string | null;
     purchase_invoice_id: string | null;
@@ -866,7 +888,7 @@ export async function listTaxInvoices(db: Queryable, companyId: string, directio
     coretax_status: string | null; coretax_reference: string | null; coretax_message: string | null; coretax_submitted_at: string | null;
   }>(
     `SELECT t.id, t.number, t.date, t.tax_invoice_no, t.direction, t.partner_name, t.dpp, t.ppn, t.ppnbm, t.description,
-            t.sales_invoice_id, t.partner_npwp, t.transaction_code, t.creditable, t.status, t.created_at, t.emailed_at, t.emailed_to,
+            t.sales_invoice_id, t.partner_npwp, t.partner_address, t.transaction_code, t.creditable, t.status, t.created_at, t.emailed_at, t.emailed_to,
             t.replaces_id, t.replacement_seq, o.number AS replaces_number, t.purchase_invoice_id,
             t.is_down_payment, t.down_payment_id, t.down_payment_tax_invoice_id,
             t.coretax_status, t.coretax_reference, t.coretax_message, t.coretax_submitted_at
@@ -896,12 +918,12 @@ export async function getTaxInvoice(db: Queryable, companyId: string, id: string
   const r = await db.query<{
     id: string; number: string; date: string; tax_invoice_no: string; direction: string; partner_name: string;
     dpp: string; ppn: string; ppnbm: string; description: string; sales_invoice_id: string | null;
-    partner_npwp: string; transaction_code: string; creditable: boolean; status: string;
+    partner_npwp: string; partner_address: string; transaction_code: string; creditable: boolean; status: string;
     replaces_id: string | null; replacement_seq: number; purchase_invoice_id: string | null;
     is_down_payment: boolean; down_payment_id: string | null; down_payment_tax_invoice_id: string | null;
   }>(
     `SELECT id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, ppnbm, description,
-            sales_invoice_id, partner_npwp, transaction_code, creditable, status, replaces_id, replacement_seq, purchase_invoice_id,
+            sales_invoice_id, partner_npwp, partner_address, transaction_code, creditable, status, replaces_id, replacement_seq, purchase_invoice_id,
             is_down_payment, down_payment_id, down_payment_tax_invoice_id
        FROM tax_invoices WHERE id = $1 AND company_id = $2`,
     [id, companyId],

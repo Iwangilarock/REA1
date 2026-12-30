@@ -93,10 +93,13 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
 - **Aturan penting**: aplikasi tidak memaksa tarif selain 12% di 2025; kepatuhan tarif menjadi tanggung
   jawab pengguna, tetapi disarankan menyelesaikan transaksi 2024 sebelum mengubah tarif. DPP 11/12 hanya
   untuk transaksi dengan tarif PPN 12%; jangan dipakai untuk tarif 11%.
-- **Status di accurate-replica**: **SEBAGIAN**. `company_settings` menyimpan `npwp`, `tax_enabled`,
-  `tax_rate` (%, default 0) dan UI Pengaturan punya "Pajak Aktif" + "Tarif Pajak (%)". Belum ada data
-  pengukuhan PKP/KLU/NITKU, belum ada pilihan sumber alamat, referensi e-Faktur, maupun opsi DPP 11/12 atau
-  kalkulasi otomatis dari harga termasuk PPN.
+- **Status di accurate-replica**: **ADA (sebagian besar)**. `company_settings` menyimpan `npwp`, `is_pkp`,
+  `pkp_registration_date`, `pkp_number`, `klu_code`, `nitku`, `tax_address`, `tax_address_source`,
+  `include_tax_invoice_number`, `include_purchase_order_number`, `dpp_factor`; UI Pengaturan memuat semua
+  kontrolnya (F227 menambah pilihan sumber alamat faktur pajak + centang No. Faktur/PO). Saat
+  `tax_address_source = CUSTOMER`, faktur pajak mengisi `partner_address` dari master kontak (kecuali alamat
+  eksplisit diberikan) dan mencetak variabel `partner_address`/baris "Alamat Pajak" (F227). Penerapan
+  referensi ke seluruh output e-Faktur masih bertahap.
 
 ### 2.3 Akun pajak & akun perkiraan
 

@@ -1930,6 +1930,9 @@
             <label>KLU<input id="setKluCode" /></label>
             <label>NITKU<input id="setNitku" /></label>
             <label style="flex:1 1 40%">Alamat Pajak<input id="setTaxAddress" /></label>
+            <label>Sumber Alamat Faktur Pajak<select id="setTaxAddressSource"><option value="INVOICE">Alamat Faktur</option><option value="CUSTOMER">Alamat Master Kontak</option></select></label>
+            <label><input id="setIncludeTaxInvoiceNumber" type="checkbox" /> Sertakan No. Faktur Pajak</label>
+            <label><input id="setIncludePurchaseOrderNumber" type="checkbox" /> Sertakan No. PO</label>
             <label>Faktor DPP PPN<select id="setDppFactor"><option value="1">DPP = Nilai Penuh</option><option value="11/12">DPP = 11/12 Nilai</option></select></label>
             <label style="flex:1 1 40%">Subjek Email Faktur Pajak<input id="setTaxEmailSubject" placeholder="Faktur Pajak {{taxInvoiceNo}} — {{companyName}}" /></label>
             <label style="flex:1 1 40%">Isi Email Faktur Pajak (placeholder: {{taxInvoiceNo}}, {{number}}, {{companyName}}, {{partnerName}}, {{partnerNpwp}}, {{date}}, {{dpp}}, {{ppn}}, {{ppnbm}}, {{description}})<textarea id="setTaxEmailBody" rows="4" placeholder="Kosongkan untuk memakai template bawaan"></textarea></label>
@@ -8079,6 +8082,9 @@
           $("setKluCode").value = s.kluCode || "";
           $("setNitku").value = s.nitku || "";
           $("setTaxAddress").value = s.taxAddress || "";
+          $("setTaxAddressSource").value = s.taxAddressSource || "INVOICE";
+          $("setIncludeTaxInvoiceNumber").checked = !!s.includeTaxInvoiceNumber;
+          $("setIncludePurchaseOrderNumber").checked = !!s.includePurchaseOrderNumber;
           $("setDppFactor").value = s.dppFactor || "1";
           $("setTaxEmailSubject").value = s.taxEmailSubject || "";
           $("setTaxEmailBody").value = s.taxEmailBody || "";
@@ -8170,6 +8176,9 @@
             pkpRegistrationDate: $("setPkpDate").value || null,
             pkpNumber: $("setPkpNumber").value, kluCode: $("setKluCode").value,
             nitku: $("setNitku").value, taxAddress: $("setTaxAddress").value,
+            taxAddressSource: $("setTaxAddressSource").value,
+            includeTaxInvoiceNumber: $("setIncludeTaxInvoiceNumber").checked,
+            includePurchaseOrderNumber: $("setIncludePurchaseOrderNumber").checked,
             dppFactor: $("setDppFactor").value,
             taxEmailSubject: $("setTaxEmailSubject").value,
             taxEmailBody: $("setTaxEmailBody").value,

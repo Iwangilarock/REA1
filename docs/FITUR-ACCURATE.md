@@ -1572,3 +1572,12 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - Backend: tidak berubah — urutan array `layout` yang disimpan lewat `POST/PATCH print-templates` sudah menentukan urutan render; ditutup dengan test.
 - Test `test/f226-print-layout-reorder.test.ts` (2 lulus) — layout A-B mencetak A sebelum B, PATCH urutan terbalik mengubah urutan cetak; markup UI memuat `draggable="true"`, `data-pt-el-row`, `data-pt-el-edit`, `ondragstart`, `ondrop`, `Simpan Elemen`, `ptEditingEl`.
 - Docs: `docs/source/riset-pengaturan.md` §6 — editor layout kini drag-and-drop + edit elemen di tempat.
+
+### F227 — Kelengkapan Data Pajak Perusahaan & Alamat Lawan Faktur Pajak
+
+- Migrasi `db/migrations/0133_f227_tax_invoice_partner_address.sql` — `tax_invoices.partner_address TEXT NOT NULL DEFAULT ''`.
+- Service `src/ledger/tax.service.ts` — `createTaxInvoice` menerima `partnerAddress` eksplisit; bila kosong dan `company_settings.tax_address_source = 'CUSTOMER'`, alamat diambil dari `contacts.address` dengan nama yang sama (trim + case-insensitive). `replaceTaxInvoice` mempertahankan/menerima `partnerAddress`. `getTaxInvoice` dan `listTaxInvoices` mengembalikan `partner_address`.
+- Service `src/ledger/print-template.service.ts` — `loadDoc` TAX_INVOICE meneruskan `partner_address`; var cetak `{{partner_address}}` dan baris meta "Alamat Pajak".
+- UI `public/index.html` — Pengaturan menambah "Sumber Alamat Faktur Pajak" (`INVOICE`/`CUSTOMER`), centang "Sertakan No. Faktur Pajak" dan "Sertakan No. PO"; dimuat & disimpan lewat `PUT /settings` (field sudah diterima backend sejak F94).
+- Test `test/f227-tax-profile-address-prefs.test.ts` (2 lulus) — preferensi tersimpan & validasi nilai salah 400; alamat faktur dari kontak saat CUSTOMER; alamat eksplisit menang; sumber INVOICE tidak menarik alamat; markup UI memuat kontrol baru.
+- Docs: `docs/source/riset-pengaturan.md` §1.5 + prioritas tersisa; `docs/source/riset-pajak.md` §2.2 status.
