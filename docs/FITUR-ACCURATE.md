@@ -1494,3 +1494,11 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - UI: `public/index.html` — form PPN Impor Valas: select "PPh 22 Impor", "Punya API", input "Tarif PPh 22 %"; tabel menampilkan kolom PPh 22.
 - Test: `test/f216-pph22-import.test.ts` (2 test) — default 0, non-API 3,5% (56.000), API 2,5% (40.000), tarif eksplisit 7,5% (120.000), tarif 150 → 400, saldo 1300/2200; laporan hanya POSTED, filter tanggal, void dikecualikan, range terbalik → 400, header/nama file CSV.
 - Docs: `docs/source/riset-pajak.md` §2.6 — PPh 22 impor + laporan ditutup F216; sisa kurs pajak KMK, PPN Masukan kredit/tidak, PPh 23 item-level.
+
+### F217 — Kurs Pajak (KMK) Terpisah pada PPN Impor Valas
+- Migrasi: `db/migrations/0126_f217_tax_exchange_rate.sql` — `purchase_invoice_import_vats.tax_exchange_rate` (NOT NULL; baris lama diisi `exchange_rate`).
+- Service: `src/ledger/purchasing-extras.service.ts` — `createImportVat` menerima `taxExchangeRate` opsional (positif, selain itu 400; kosong/null = `exchangeRate` transaksi); DPP PPN impor & PPh 22 (F216) dihitung dari `foreignAmount × taxExchangeRate` (kurs pajak KMK), sedangkan `exchangeRate` transaksi tetap tercatat terpisah; jurnal tidak berubah bentuk (PPN Masukan 1150 vs kredit, PPh 22 Persediaan 1300 vs Utang 2200 bila aktif). `mapImportVat` + baris laporan `pph22ImportReport` kini mengembalikan `taxExchangeRate`; CSV laporan tidak berubah format.
+- Route: `POST /api/v1/purchase-import-vats` (`purchasing-extras.controller.ts`, field `taxExchangeRate`); `GET /reports/pph22-import` ikut memuatnya.
+- UI: `public/index.html` — input "Kurs Pajak (KMK)" pada form PPN Impor Valas + kolom "Kurs Pajak" pada tabel daftar PPN impor.
+- Test: `test/f217-tax-exchange-rate.test.ts` (1 test) — default taxExchangeRate = kurs (DPP 1.600.000, PPN 176.000, PPh 22 56.000), KMK 16.500 (DPP 1.650.000, PPN 181.500, PPh 22 41.250, saldo 1150/2100/1300/2200 sesuai), daftar & laporan memuat KMK, 0/-5 ditolak 400.
+- Docs: `docs/source/riset-pajak.md` §2.6 — sisa "kurs pajak KMK" ditutup F217; sisa: PPN Masukan kredit/tidak, PPh 23 item-level.

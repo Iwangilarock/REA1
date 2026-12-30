@@ -755,13 +755,13 @@ export async function voidThirdPartyPayment(
 
 interface ImportVatRow {
   id: string; number: string; date: string; purchase_invoice_id: string; currency_code: string;
-  foreign_amount: string; exchange_rate: string; vat_rate: string; dpp: string; vat_amount: string;
+  foreign_amount: string; exchange_rate: string; tax_exchange_rate: string; vat_rate: string; dpp: string; vat_amount: string;
   pph22_rate: string; pph22_amount: string; has_api: boolean;
   journal_id: string | null; memo: string; status: string; created_at: string;
 }
 
 const IV_SELECT = `SELECT id, number, date, purchase_invoice_id, currency_code, foreign_amount,
-                           exchange_rate, vat_rate, dpp, vat_amount, pph22_rate, pph22_amount, has_api,
+                           exchange_rate, tax_exchange_rate, vat_rate, dpp, vat_amount, pph22_rate, pph22_amount, has_api,
                            journal_id, memo, status, created_at
                       FROM purchase_invoice_import_vats`;
 
@@ -774,6 +774,7 @@ function mapImportVat(r: ImportVatRow) {
     currencyCode: r.currency_code,
     foreignAmount: r.foreign_amount,
     exchangeRate: r.exchange_rate,
+    taxExchangeRate: r.tax_exchange_rate,
     vatRate: r.vat_rate,
     dpp: r.dpp,
     vatAmount: r.vat_amount,
@@ -804,6 +805,7 @@ export async function createImportVat(
     currencyCode?: string;
     foreignAmount?: string | number;
     exchangeRate?: string | number;
+    taxExchangeRate?: string | number;
     vatRate?: string | number;
     bankAccountId?: string;
     pph22?: boolean | string;
@@ -818,12 +820,17 @@ export async function createImportVat(
   const currencyCode = String(body?.currencyCode ?? "USD").trim().toUpperCase();
   const foreignAmount = positiveAmount(body?.foreignAmount, "foreignAmount");
   const exchangeRate = positiveAmount(body?.exchangeRate, "exchangeRate");
+  // F217: kurs pajak (KMK) terpisah untuk DPP PPN/PPh 22 impor; default = kurs transaksi.
+  const taxExchangeRate =
+    body?.taxExchangeRate === undefined || body?.taxExchangeRate === null || body?.taxExchangeRate === ""
+      ? exchangeRate
+      : positiveAmount(body.taxExchangeRate, "taxExchangeRate");
   const vatRate =
     body?.vatRate === undefined || body?.vatRate === null || body?.vatRate === ""
       ? dec(10)
       : dec(body.vatRate as string | number);
   if (vatRate <= 0n) throw new LedgerError("vatRate must be positive", 400);
-  const dpp = mulAmount(foreignAmount, exchangeRate);
+  const dpp = mulAmount(foreignAmount, taxExchangeRate);
   if (dpp <= 0n) throw new LedgerError("dpp must be positive", 400);
   const vatAmount = percentOf(dpp, vatRate);
   if (vatAmount <= 0n) throw new LedgerError("vatAmount must be positive", 400);
@@ -870,12 +877,13 @@ export async function createImportVat(
   await db.query(
     `INSERT INTO purchase_invoice_import_vats
        (id, company_id, number, date, purchase_invoice_id, currency_code, foreign_amount,
-        exchange_rate, vat_rate, dpp, vat_amount, pph22_rate, pph22_amount, has_api,
+        exchange_rate, tax_exchange_rate, vat_rate, dpp, vat_amount, pph22_rate, pph22_amount, has_api,
         journal_id, memo, status)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'POSTED')`,
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,'POSTED')`,
     [
       id, ctx.companyId, number, date, inv.id, currencyCode, fmt(foreignAmount),
-      fmt(exchangeRate), fmt(vatRate), fmt(dpp), fmt(vatAmount), fmt(pph22Rate), fmt(pph22Amount),
+      fmt(exchangeRate), fmt(taxExchangeRate), fmt(vatRate), fmt(dpp), fmt(vatAmount),
+      fmt(pph22Rate), fmt(pph22Amount),
       hasApi, journal.id, memo,
     ],
   );
@@ -990,6 +998,7 @@ export async function pph22ImportReport(
       currencyCode: x.currency_code,
       foreignAmount: x.foreign_amount,
       exchangeRate: x.exchange_rate,
+      taxExchangeRate: x.tax_exchange_rate,
       dpp: x.dpp,
       vatAmount: x.vat_amount,
       hasApi: x.has_api,

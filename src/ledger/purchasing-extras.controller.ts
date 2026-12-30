@@ -195,6 +195,7 @@ export class PurchasingExtrasController {
       currencyCode?: string;
       foreignAmount?: string | number;
       exchangeRate?: string | number;
+      taxExchangeRate?: string | number;
       vatRate?: string | number;
       bankAccountId?: string;
       memo?: string;

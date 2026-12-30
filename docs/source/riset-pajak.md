@@ -192,8 +192,11 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   di `purchase_invoices`. **F216** menambahkan PPh 22 impor pada dokumen PPN Impor Valas
   (`POST /api/v1/purchase-import-vats` field `pph22`, `hasApi`, `pph22Rate`; default 2,5% API / 3,5% non-API;
   jurnal `Persediaan (1300) D` vs `Utang PPh 22 (2200) K`) dan laporan `GET /api/v1/reports/pph22-import`
-  (+ `.csv`, filter `from`/`to`). Sisa: pemisahan PPN Masukan yang bisa/tidak bisa dikreditkan, impor
-  dengan kurs pajak (KMK) terpisah dari kurs transaksi, PPh 23 item-level.
+  (+ `.csv`, filter `from`/`to`). **F217**: kurs pajak (KMK) terpisah dari kurs transaksi pada dokumen
+  PPN Impor Valas (`purchase_invoice_import_vats.tax_exchange_rate`, field `taxExchangeRate` pada
+  `POST /api/v1/purchase-import-vats`; DPP PPN & PPh 22 = nilai valas × kurs KMK; kosong = kurs
+  transaksi; kurs pajak ≤ 0 ditolak 400), ikut di daftar dan laporan `reports/pph22-import`, UI input
+  "Kurs Pajak (KMK)". Sisa: pemisahan PPN Masukan yang bisa/tidak bisa dikreditkan, PPh 23 item-level.
 
 ### 2.7 Pajak pada Uang Muka (DP) penjualan & pembelian
 
