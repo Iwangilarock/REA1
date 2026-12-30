@@ -16,7 +16,13 @@ import { itemCategoryAccounts, resolveContact } from "./master-data.service.js";
 import { assertModuleEnabled, getModulePreferenceValues } from "./module-preferences.service.js";
 import { defaultItemTaxId, getTaxRate, resolveTaxAccount, taxFromRateConfigured } from "./tax.service.js";
 import { resolveFobTerm } from "./shipping.service.js";
-import { normalizeObjectCode, recordAutoPph23Withholding } from "./pph23.service.js";
+import {
+  normalizeObjectCode,
+  pph23ObjectLabel,
+  pph23RateFromAmount,
+  recordAutoPph23Withholding,
+  voidAutoPph23WithholdingBySource,
+} from "./pph23.service.js";
 import {
   calcWithholdingAmount,
   masterWithholdingRate,
@@ -1022,6 +1028,33 @@ export async function createPurchaseInvoice(
       ]);
     }
   }
+  // F230: potongan PPh 23 pada faktur pembelian otomatis menghasilkan bukti potong (type WITHHELD).
+  let pph23WithholdingId: string | null = null;
+  if (itemWithholding > 0n) {
+    const whBase = lines.reduce((acc, l) => acc + l.pph23Base, 0n);
+    const label = pph23ObjectLabel(lines.filter((l) => l.pph23ObjectCode).map((l) => l.pph23ObjectCode as string));
+    pph23WithholdingId = await recordAutoPph23Withholding(db, ctx, {
+      date: body.date,
+      type: "WITHHELD",
+      counterpartName: supplierName,
+      contactId,
+      taxObject: label.taxObject,
+      taxObjectCode: label.taxObjectCode,
+      baseAmount: whBase,
+      rate: pph23RateFromAmount(whBase, itemWithholding),
+      amount: itemWithholding,
+      bankAccountId: null,
+      journalId: journal.id,
+      note: `Faktur pembelian ${number}`,
+      certificateNumber: withholdingNumber,
+      sourceType: "PURCHASE_INVOICE",
+      sourceId: id,
+    });
+    await db.query(
+      `UPDATE purchase_invoices SET pph23_withholding_id = $1 WHERE id = $2 AND company_id = $3`,
+      [pph23WithholdingId, id, ctx.companyId],
+    );
+  }
   await audit(db, {
     companyId: ctx.companyId,
     userId: ctx.userId,
@@ -1059,6 +1092,7 @@ export async function createPurchaseInvoice(
     vatCreditable,
     withholdingAmount: fmt(itemWithholding),
     withholdingNumber,
+    pph23WithholdingId,
     totalPayable: fmt(total + tax - itemWithholding),
     priceDifference: fmt(priceDifference),
     journalId: journal.id,
@@ -1148,6 +1182,7 @@ export async function voidPurchaseInvoice(
     `UPDATE purchase_invoices SET status = 'VOID' WHERE id = $1 AND company_id = $2`,
     [id, ctx.companyId],
   );
+  await voidAutoPph23WithholdingBySource(db, ctx.companyId, "PURCHASE_INVOICE", id);
   await audit(db, {
     companyId: ctx.companyId,
     userId: ctx.userId,

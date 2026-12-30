@@ -665,7 +665,7 @@ ditulis "BELUM" secara seragam; dokumen ini tidak mengubah file itu (hanya `docs
    tambah jenis `PPH22`, `PPH26`, `PPH15`, `PPH42`, `PPH_FINAL_UMKM` dan akun perkiraan penjualan vs pembelian.
 2. Tambah `dpp_rate`/opsi DPP 11/12 di settings dan format NSFP (16/17 digit) pada `tax_invoice_serials`.
 3. PPh 23 item-level pada barang/jasa + potongan otomatis pada penerimaan/pembayaran + tabel bukti potong.
-   (F221 faktur penjualan, F229 faktur pembelian — sudah; sisanya: bukti potong otomatis dari potongan faktur)
+   (F221 faktur penjualan, F229 faktur pembelian, F230 bukti potong otomatis dari potongan faktur — sudah)
 4. Ekspor CSV/XML SPT Masa PPN (skema kolom e-Faktur/Coretax) dan Daftar PPN Masukan/Keluaran; rekap
    1721/23/15/4(2); masuk ke ekspor CSV laporan.
 5. PPh 21: TER bulanan, perhitungan tahunan Desember, PTKP/biaya jabatan, 1721-A1/1721-VI, e-PPh 2126.

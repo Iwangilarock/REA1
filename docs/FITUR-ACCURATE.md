@@ -1595,3 +1595,11 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - UI `public/index.html` — kolom Kode Objek PPh 23 + Tarif PPh 23 pada baris faktur pembelian.
 - Test `test/f229-pph23-purchase-item-lines.test.ts` (3 lulus) — hitung per baris, jurnal balance + kredit 2200, laporan arah PURCHASE, arah SALES default kosong, kode/tarif invalid 400, pembayaran dibatasi sisa setelah withholding.
 - Docs: `docs/source/riset-pajak.md` §2.6, §2.19, §4.
+
+## F230 — Bukti Potong PPh 23 Otomatis dari Potongan Faktur
+- Migrasi `db/migrations/0135_f230_invoice_pph23_withholding.sql` — `pph23_withholdings.bank_account_id` nullable; kolom `pph23_withholding_id` di `sales_invoices` dan `purchase_invoices`.
+- Service `src/ledger/pph23.service.ts` — `pph23ObjectLabel(codes)` (nama objek dari `PPH23_OBJECT_CODES`, `""` bila multi-kode → "Berbagai objek PPh 23"), `pph23RateFromAmount(base, amount)` (persen 4 desimal), `voidAutoPph23WithholdingBySource(companyId, sourceType, sourceId)` (status VOID untuk bukti potong auto_generated POSTED).
+- Service `src/ledger/sales.service.ts` — `createSalesInvoice` dengan withholding > 0 membuat bukti potong `RECEIVED` (`sourceType=SALES_INVOICE`, `sourceId`=id faktur, `bankAccountId=null`, `journalId`=jurnal faktur, `certificateNumber`=withholdingNumber, `taxObjectCode` bila satu kode baris); respons menambah `pph23WithholdingId`; `voidSalesInvoice` mem-void bukti potong.
+- Service `src/ledger/purchasing.service.ts` — `createPurchaseInvoice` dengan PPh 23 item-level membuat bukti potong `WITHHELD` (`sourceType=PURCHASE_INVOICE`), base = total DPP baris PPh 23, tarif = amount/base; respons menambah `pph23WithholdingId`; `voidPurchaseInvoice` mem-void bukti potong.
+- Test `test/f230-invoice-pph23-withholding.test.ts` (3 lulus) — bukti potong pembelian WITHHELD + field lengkap + void; bukti potong penjualan RECEIVED multi-kode + void; faktur tanpa PPh 23 tidak membuat bukti potong.
+- Docs: `docs/source/riset-pajak.md` §4.

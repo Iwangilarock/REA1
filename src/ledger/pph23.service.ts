@@ -33,6 +33,22 @@ export function normalizeObjectCode(v: unknown): string {
   return code;
 }
 
+// F230: label objek pajak dari kumpulan kode baris (untuk bukti potong otomatis).
+export function pph23ObjectLabel(codes: string[]): { taxObject: string; taxObjectCode: string } {
+  const uniq = [...new Set(codes.filter(Boolean))];
+  if (uniq.length === 0) return { taxObject: "PPh 23", taxObjectCode: "" };
+  if (uniq.length > 1) return { taxObject: "Berbagai objek PPh 23", taxObjectCode: "" };
+  const code = uniq[0];
+  const found = PPH23_OBJECT_CODES.find((o) => o.code === code);
+  return { taxObject: found ? found.name : "PPh 23", taxObjectCode: code };
+}
+
+// F230: tarif (persen, 4 desimal) dari base & amount berskala 1e4.
+export function pph23RateFromAmount(base: bigint, amount: bigint): bigint {
+  if (base <= 0n) return 0n;
+  return (amount * 1_000_000n) / base;
+}
+
 async function accountByCode(db: Queryable, companyId: string, code: string): Promise<{ id: string; type: string }> {
   const r = await db.query<{ id: string; type: string }>(
     `SELECT id, type FROM accounts WHERE company_id = $1 AND code = $2`,
@@ -940,6 +956,21 @@ export async function pph23BupotCsv(db: Queryable, companyId: string, month?: st
   };
 }
 
+// F230: batalkan bukti potong otomatis saat dokumen sumber (faktur) di-void.
+export async function voidAutoPph23WithholdingBySource(
+  db: Queryable,
+  companyId: string,
+  sourceType: string,
+  sourceId: string,
+): Promise<void> {
+  await db.query(
+    `UPDATE pph23_withholdings SET status = 'VOID'
+      WHERE company_id = $1 AND source_type = $2 AND source_id = $3
+        AND auto_generated = true AND status = 'POSTED'`,
+    [companyId, sourceType, sourceId],
+  );
+}
+
 // F185: catat bukti potong otomatis dari dokumen sumber (pembayaran pembelian / penerimaan penjualan).
 export async function recordAutoPph23Withholding(
   db: Queryable,
@@ -954,7 +985,8 @@ export async function recordAutoPph23Withholding(
     baseAmount: bigint;
     rate?: bigint | null;
     amount: bigint;
-    bankAccountId: string;
+    // F230: bukti potong dari faktur tidak terkait akun bank (nullable sejak migrasi 0135).
+    bankAccountId: string | null;
     journalId: string;
     note?: string;
     certificateNumber: string;

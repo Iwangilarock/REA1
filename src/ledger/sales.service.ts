@@ -23,7 +23,13 @@ import { applyPriceAdjustments } from "./price-adjustment.service.js";
 import { attachLineAttributes, mergeItemAttributes, saveLineAttributes } from "./custom-attribute.service.js";
 import { isValidEmail, MailerError, sendMail } from "../mailer.js";
 import { renderEmailTemplate } from "./doc-email.service.js";
-import { normalizeObjectCode, recordAutoPph23Withholding } from "./pph23.service.js";
+import {
+  normalizeObjectCode,
+  pph23ObjectLabel,
+  pph23RateFromAmount,
+  recordAutoPph23Withholding,
+  voidAutoPph23WithholdingBySource,
+} from "./pph23.service.js";
 import { calcWithholdingAmount, masterWithholdingRate, PPH_FINAL_KINDS, recordAutoPphFinalWithholding } from "./pph-final.service.js";
 
 const SCALE = 10000n;
@@ -1170,6 +1176,34 @@ export async function createSalesInvoice(
     );
     await saveLineAttributes(db, ctx, "SALES_INVOICE", id, lineId, l.attributes);
   }
+  // F230: potongan PPh 23 pada faktur otomatis menghasilkan bukti potong (type RECEIVED).
+  let pph23WithholdingId: string | null = null;
+  if (baseWithholding > 0n) {
+    const itemBase = lines.reduce((acc, l) => acc + (l.pph23ObjectCode ? l.pph23Base : 0n), 0n);
+    const whBase = itemWithholding > 0n && itemBase > 0n ? itemBase : baseTotal;
+    const label = pph23ObjectLabel(lines.filter((l) => l.pph23ObjectCode).map((l) => l.pph23ObjectCode as string));
+    pph23WithholdingId = await recordAutoPph23Withholding(db, ctx, {
+      date: body.date,
+      type: "RECEIVED",
+      counterpartName: customerName,
+      contactId,
+      taxObject: label.taxObject,
+      taxObjectCode: label.taxObjectCode,
+      baseAmount: whBase,
+      rate: pph23RateFromAmount(whBase, baseWithholding),
+      amount: baseWithholding,
+      bankAccountId: null,
+      journalId: journal.id,
+      note: `Faktur penjualan ${number}`,
+      certificateNumber: withholdingNumber,
+      sourceType: "SALES_INVOICE",
+      sourceId: id,
+    });
+    await db.query(
+      `UPDATE sales_invoices SET pph23_withholding_id = $1 WHERE id = $2 AND company_id = $3`,
+      [pph23WithholdingId, id, ctx.companyId],
+    );
+  }
   await audit(db, {
     companyId: ctx.companyId,
     userId: ctx.userId,
@@ -1217,6 +1251,7 @@ export async function createSalesInvoice(
     total: fmt(baseTotal),
     withholdingAmount: fmt(baseWithholding),
     withholdingNumber,
+    pph23WithholdingId,
     currencyCode,
     exchangeRate: fmt(rate),
     foreignTotal: fmt(total),
@@ -1475,6 +1510,7 @@ export async function voidSalesInvoice(
     `UPDATE sales_invoices SET status = 'VOID' WHERE id = $1 AND company_id = $2`,
     [id, ctx.companyId],
   );
+  await voidAutoPph23WithholdingBySource(db, ctx.companyId, "SALES_INVOICE", id);
   await audit(db, {
     companyId: ctx.companyId,
     userId: ctx.userId,
