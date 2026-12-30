@@ -3,6 +3,7 @@
 import type { Queryable } from "../db.js";
 import { dec, fmt, LedgerError } from "../ledger.js";
 import { classifyTin, dateOn, KOP_NAMES } from "./epph2126.service.js";
+import { parseBranchFilter } from "./tax-branch.js";
 
 export type Pph21RecapForm = "1721-A1" | "1721-A2" | "1721-II" | "1721-III";
 const FORMS: Pph21RecapForm[] = ["1721-A1", "1721-A2", "1721-II", "1721-III"];
@@ -33,9 +34,14 @@ function classifyWithholding(taxKind: string, code: string): Pph21RecapForm {
   return "1721-II";
 }
 
-export async function pph21Recap1721(db: Queryable, companyId: string, year?: string) {
+export async function pph21Recap1721(db: Queryable, companyId: string, year?: string, branchId?: string) {
   const y = year && year !== "" ? year : new Date().toISOString().slice(0, 4);
   if (!/^\d{4}$/.test(y)) throw new LedgerError("year must be YYYY", 400);
+  // F231: filter cabang hanya berlaku untuk bukti potong (payrolls tidak punya cabang).
+  const br = parseBranchFilter(branchId);
+  const whParams: unknown[] = [companyId, y];
+  let whBranch = "";
+  if (br) { whParams.push(br); whBranch = ` AND w.branch_id = $${whParams.length}`; }
 
   const rows: Pph21RecapRow[] = [];
 
@@ -81,9 +87,9 @@ export async function pph21Recap1721(db: Queryable, companyId: string, year?: st
             w.gross_amount, w.rate, w.amount
        FROM pph21_withholdings w
       WHERE w.company_id = $1 AND w.type = 'WITHHELD' AND w.status = 'POSTED'
-        AND to_char(w.date, 'YYYY') = $2
+        AND to_char(w.date, 'YYYY') = $2${whBranch}
       ORDER BY w.date, w.number`,
-    [companyId, y],
+    whParams,
   );
   for (const w of wh.rows) {
     const t = classifyTin(w.counterpart_tin);
@@ -123,6 +129,7 @@ export async function pph21Recap1721(db: Queryable, companyId: string, year?: st
 
   return {
     year: y,
+    branchId: br ?? null,
     count: rows.length,
     rows,
     byForm,
@@ -130,8 +137,8 @@ export async function pph21Recap1721(db: Queryable, companyId: string, year?: st
   };
 }
 
-export async function pph21Recap1721Csv(db: Queryable, companyId: string, year?: string) {
-  const rep = await pph21Recap1721(db, companyId, year);
+export async function pph21Recap1721Csv(db: Queryable, companyId: string, year?: string, branchId?: string) {
+  const rep = await pph21Recap1721(db, companyId, year, branchId);
   const csvRows: string[][] = rep.rows.map((r) => [
     String(r.no),
     r.form,

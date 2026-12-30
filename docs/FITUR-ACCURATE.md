@@ -1603,3 +1603,11 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - Service `src/ledger/purchasing.service.ts` — `createPurchaseInvoice` dengan PPh 23 item-level membuat bukti potong `WITHHELD` (`sourceType=PURCHASE_INVOICE`), base = total DPP baris PPh 23, tarif = amount/base; respons menambah `pph23WithholdingId`; `voidPurchaseInvoice` mem-void bukti potong.
 - Test `test/f230-invoice-pph23-withholding.test.ts` (3 lulus) — bukti potong pembelian WITHHELD + field lengkap + void; bukti potong penjualan RECEIVED multi-kode + void; faktur tanpa PPh 23 tidak membuat bukti potong.
 - Docs: `docs/source/riset-pajak.md` §4.
+
+## F231 — Filter Cabang pada Laporan PPh 21 / 23 / 15 / Final
+- Service `src/ledger/pph21-recap.service.ts` — `pph21Recap1721(db, companyId, year?, branchId?)` + CSV: filter cabang pada bukti potong `pph21_withholdings` (payrolls tidak punya cabang); respons menambah `branchId`.
+- Service `src/ledger/pph23.service.ts` — `pph23Return`, `pph23ReturnCsv`, `pph23Bupot`, `pph23BupotCsv` menerima `branchId` (`pph23_withholdings.branch_id`), respons memuat `branchId`.
+- Service `src/ledger/pph-final.service.ts` — `pphFinalReturn(+Csv)`, `pphFinalBupot`, `pph15Return(+Csv)`, `pph15Bupot` menerima `branchId` (`pph_final_withholdings.branch_id`), respons memuat `branchId`.
+- Controller `src/ledger/tax.controller.ts` — query `branchId` di endpoint `reports/pph21-1721-recap`, `reports/pph23-return`, `reports/pph23-bupot`, `reports/pph-final-return`, `reports/pph-final-bupot`, `reports/pph15-return`, `reports/pph15-bupot` beserta `.csv`-nya; branchId bukan UUID → 400 (`parseBranchFilter`).
+- Test `test/f231-tax-report-branch-filter.test.ts` (1 lulus) — dua cabang A/B: rekap 1721, SPT/bupot PPh 23, PPh Final (PPH_FINAL), PPh 15 terfilter benar + CSV, `branchId` invalid 400 di ketujuh laporan.
+- Docs: `docs/source/riset-pajak.md` §2.21.

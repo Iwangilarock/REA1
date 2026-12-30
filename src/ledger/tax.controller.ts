@@ -573,17 +573,22 @@ export class TaxController {
 
   // F219: Rekap tahunan bukti potong PPh 21 (Formulir 1721-A1/A2/II/III) + CSV.
   @Get("reports/pph21-1721-recap")
-  async pph21Recap1721(@Req() req: Request, @Query("year") year?: string) {
+  async pph21Recap1721(@Req() req: Request, @Query("year") year?: string, @Query("branchId") branchId?: string) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    return pph21Recap1721Svc(db, ctx.companyId, year);
+    return pph21Recap1721Svc(db, ctx.companyId, year, branchId);
   }
 
   @Get("reports/pph21-1721-recap.csv")
-  async pph21Recap1721Csv(@Req() req: Request, @Res() res: Response, @Query("year") year?: string) {
+  async pph21Recap1721Csv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("year") year?: string,
+    @Query("branchId") branchId?: string,
+  ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    const table = await pph21Recap1721CsvSvc(db, ctx.companyId, year);
+    const table = await pph21Recap1721CsvSvc(db, ctx.companyId, year, branchId);
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));
@@ -797,17 +802,26 @@ export class TaxController {
   }
 
   @Get("reports/pph23-bupot")
-  async pph23BupotReport(@Req() req: Request, @Query("month") month?: string) {
+  async pph23BupotReport(
+    @Req() req: Request,
+    @Query("month") month?: string,
+    @Query("branchId") branchId?: string,
+  ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    return pph23Bupot(db, ctx.companyId, month);
+    return pph23Bupot(db, ctx.companyId, month, branchId);
   }
 
   @Get("reports/pph23-bupot.csv")
-  async pph23BupotReportCsv(@Req() req: Request, @Res() res: Response, @Query("month") month?: string) {
+  async pph23BupotReportCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("month") month?: string,
+    @Query("branchId") branchId?: string,
+  ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    const table = await pph23BupotCsv(db, ctx.companyId, month);
+    const table = await pph23BupotCsv(db, ctx.companyId, month, branchId);
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));
@@ -1254,10 +1268,10 @@ export class TaxController {
   }
 
   @Get("reports/pph23-return")
-  async pph23Report(@Req() req: Request, @Query("month") month?: string) {
+  async pph23Report(@Req() req: Request, @Query("month") month?: string, @Query("branchId") branchId?: string) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    return pph23Return(db, ctx.companyId, month);
+    return pph23Return(db, ctx.companyId, month, branchId);
   }
 
   @Get("reports/pph23-item-lines")
@@ -1283,10 +1297,15 @@ export class TaxController {
   }
 
   @Get("reports/pph23-return.csv")
-  async pph23ReportCsv(@Req() req: Request, @Res() res: Response, @Query("month") month?: string) {
+  async pph23ReportCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("month") month?: string,
+    @Query("branchId") branchId?: string,
+  ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    const table = await pph23ReturnCsv(db, ctx.companyId, month);
+    const table = await pph23ReturnCsv(db, ctx.companyId, month, branchId);
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));
@@ -1450,10 +1469,10 @@ export class TaxController {
   }
 
   @Get("reports/pph-final-return")
-  async pphFinalReport(@Req() req: Request, @Query("month") month?: string) {
+  async pphFinalReport(@Req() req: Request, @Query("month") month?: string, @Query("branchId") branchId?: string) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    return pphFinalReturn(db, ctx.companyId, month);
+    return pphFinalReturn(db, ctx.companyId, month, branchId);
   }
 
   @Get("reports/pph-final-return.csv")
@@ -1461,27 +1480,32 @@ export class TaxController {
     @Req() req: Request,
     @Res() res: Response,
     @Query("month") month?: string,
+    @Query("branchId") branchId?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    const table = await pphFinalReturnCsv(db, ctx.companyId, month);
+    const table = await pphFinalReturnCsv(db, ctx.companyId, month, branchId);
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));
   }
 
   @Get("reports/pph-final-bupot")
-  async pphFinalBupotReport(@Req() req: Request, @Query("month") month?: string) {
+  async pphFinalBupotReport(
+    @Req() req: Request,
+    @Query("month") month?: string,
+    @Query("branchId") branchId?: string,
+  ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    return pphFinalBupot(db, ctx.companyId, month);
+    return pphFinalBupot(db, ctx.companyId, month, branchId);
   }
 
   @Get("reports/pph15-return")
-  async pph15ReturnReport(@Req() req: Request, @Query("month") month?: string) {
+  async pph15ReturnReport(@Req() req: Request, @Query("month") month?: string, @Query("branchId") branchId?: string) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    return pph15Return(db, ctx.companyId, month);
+    return pph15Return(db, ctx.companyId, month, branchId);
   }
 
   @Get("reports/pph15-return.csv")
@@ -1489,20 +1513,21 @@ export class TaxController {
     @Req() req: Request,
     @Res() res: Response,
     @Query("month") month?: string,
+    @Query("branchId") branchId?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    const table = await pph15ReturnCsv(db, ctx.companyId, month);
+    const table = await pph15ReturnCsv(db, ctx.companyId, month, branchId);
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));
   }
 
   @Get("reports/pph15-bupot")
-  async pph15BupotReport(@Req() req: Request, @Query("month") month?: string) {
+  async pph15BupotReport(@Req() req: Request, @Query("month") month?: string, @Query("branchId") branchId?: string) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    return pph15Bupot(db, ctx.companyId, month);
+    return pph15Bupot(db, ctx.companyId, month, branchId);
   }
 
   @Get("reports/pph-body-return")

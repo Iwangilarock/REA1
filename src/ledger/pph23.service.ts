@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal, reverseJournal } from "../ledger.js";
-import { resolveTaxBranchId } from "./tax-branch.js";
+import { parseBranchFilter, resolveTaxBranchId } from "./tax-branch.js";
 import { isValidDateStr } from "./terms.js";
 import { pph21Annual } from "./pph21.js";
 import { getModulePreferenceValues } from "./module-preferences.service.js";
@@ -358,8 +358,13 @@ function validMonth(month: string | undefined): string {
   return m;
 }
 
-export async function pph23Return(db: Queryable, companyId: string, month?: string) {
+export async function pph23Return(db: Queryable, companyId: string, month?: string, branchId?: string) {
   const m = validMonth(month);
+  // F231: filter cabang (branch_id pada pph23_withholdings).
+  const br = parseBranchFilter(branchId);
+  const params: unknown[] = [companyId, m];
+  let branchCond = "";
+  if (br) { params.push(br); branchCond = ` AND branch_id = $${params.length}`; }
   const r = await db.query<{
     type: string; counterpart_name: string; tax_object: string;
     count: number; base_amount: string; amount: string;
@@ -368,10 +373,10 @@ export async function pph23Return(db: Queryable, companyId: string, month?: stri
             COALESCE(SUM(base_amount),0) AS base_amount,
             COALESCE(SUM(amount),0) AS amount
        FROM pph23_withholdings
-      WHERE company_id = $1 AND status = 'POSTED' AND to_char(date,'YYYY-MM') = $2
+      WHERE company_id = $1 AND status = 'POSTED' AND to_char(date,'YYYY-MM') = $2${branchCond}
       GROUP BY type, counterpart_name, tax_object
       ORDER BY type, counterpart_name, tax_object`,
-    [companyId, m],
+    params,
   );
   let withheldBase = 0n;
   let withheldAmount = 0n;
@@ -398,6 +403,7 @@ export async function pph23Return(db: Queryable, companyId: string, month?: stri
   });
   return {
     month: m,
+    branchId: br ?? null,
     rows,
     totals: {
       withheld: { baseAmount: fmt(withheldBase), amount: fmt(withheldAmount) },
@@ -416,8 +422,8 @@ function effectiveRate(base: string, amount: string): string {
   return String(Number(pct.toFixed(4)));
 }
 
-export async function pph23ReturnCsv(db: Queryable, companyId: string, month?: string) {
-  const rep = await pph23Return(db, companyId, month);
+export async function pph23ReturnCsv(db: Queryable, companyId: string, month?: string, branchId?: string) {
+  const rep = await pph23Return(db, companyId, month, branchId);
   return {
     filename: `pph23-return-${rep.month}.csv`,
     header: ["Bulan", "Jenis", "Nama Pemotong/Dipotong", "Objek Pajak", "Jumlah", "Dasar", "Tarif", "PPh 23"],
@@ -898,9 +904,13 @@ export async function pph21SptCsv(db: Queryable, companyId: string, month?: stri
 }
 
 // F27: bukti potong PPh 23 yang kita terbitkan (e-Bupot).
-export async function pph23Bupot(db: Queryable, companyId: string, month?: string) {
+export async function pph23Bupot(db: Queryable, companyId: string, month?: string, branchId?: string) {
   const m = month && month !== "" ? month : new Date().toISOString().slice(0, 7);
   if (!/^\d{4}-\d{2}$/.test(m)) throw new LedgerError("month must be YYYY-MM", 400);
+  const br = parseBranchFilter(branchId);
+  const params: unknown[] = [companyId, m];
+  let branchCond = "";
+  if (br) { params.push(br); branchCond = ` AND w.branch_id = $${params.length}`; }
   const r = await db.query<{
     number: string; date: string; counterpart_name: string; npwp: string;
     tax_object: string; tax_object_code: string; base_amount: string; rate: string; amount: string;
@@ -910,9 +920,9 @@ export async function pph23Bupot(db: Queryable, companyId: string, month?: strin
        FROM pph23_withholdings w
        LEFT JOIN contacts c ON c.id = w.contact_id
       WHERE w.company_id = $1 AND w.type = 'WITHHELD' AND w.status = 'POSTED'
-        AND to_char(w.date, 'YYYY-MM') = $2
+        AND to_char(w.date, 'YYYY-MM') = $2${branchCond}
       ORDER BY w.date, w.number`,
-    [companyId, m],
+    params,
   );
   let totalBase = 0n;
   let totalAmount = 0n;
@@ -933,11 +943,11 @@ export async function pph23Bupot(db: Queryable, companyId: string, month?: strin
       amount: fmt(amount),
     };
   });
-  return { month: m, rows, total: { baseAmount: fmt(totalBase), amount: fmt(totalAmount) } };
+  return { month: m, branchId: br ?? null, rows, total: { baseAmount: fmt(totalBase), amount: fmt(totalAmount) } };
 }
 
-export async function pph23BupotCsv(db: Queryable, companyId: string, month?: string) {
-  const rep = await pph23Bupot(db, companyId, month);
+export async function pph23BupotCsv(db: Queryable, companyId: string, month?: string, branchId?: string) {
+  const rep = await pph23Bupot(db, companyId, month, branchId);
   const [yyyy, mm] = rep.month.split("-");
   return {
     filename: `e-bupot-pph23-${rep.month}.csv`,

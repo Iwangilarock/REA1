@@ -626,6 +626,10 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   **F220**: filter cabang (`branchId`) — kolom `branch_id` pada `tax_invoices`, `pph21_withholdings`,
   `pph23_withholdings`, `pph_final_withholdings` (migrasi 0128); diterima di body create faktur/bukti potong dan
   query `vat-return`, `vat-invoice-list`, `withholding-recap` (+`.csv`); UI select Cabang di tiga bagian tab Pajak.
+  **F231**: filter cabang diperluas ke laporan PPh 21/23/15/Final — query `branchId` diterima di
+  `reports/pph21-1721-recap` (bukti potong; payrolls tidak bercabang), `reports/pph23-return`,
+  `reports/pph23-bupot`, `reports/pph-final-return`, `reports/pph-final-bupot`, `reports/pph15-return`,
+  `reports/pph15-bupot` (+ semua `.csv`); respons memuat `branchId`; nilai bukan UUID → 400.
   **F221**: PPh 23 item-level pada faktur penjualan (`sales_invoice_lines.pph23_object_code/pph23_rate/pph23_base/pph23_amount`, migrasi 0129),
   withholding faktur otomatis dari jumlah PPh 23 baris (`BP23-<nomor>`), laporan `GET /reports/pph23-item-lines` (+`.csv`), UI kolom objek/tarif pada baris faktur. **F223**: PPN atas uang muka (DP) memakai `getTaxRate` + pref `tax.dppFactor` (11/12), faktur pajak uang muka & faktur pelunasan merujuk faktur uang muka (`is_down_payment`, `down_payment_id`, `down_payment_tax_invoice_id`, migrasi 0131), e-Faktur `FG_UANG_MUKA` + referensi.
 
