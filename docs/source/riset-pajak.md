@@ -212,7 +212,12 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   pembelian (`purchase_invoices.vat_creditable`, field `vatCreditable` pada `POST /api/v1/purchase-invoices`;
   default `true` → PPN Masukan ke `1150`; `false` → PPN dikapitalisasi ke akun beban pertama atau `Persediaan (1300)`,
   retur pembelian ikut mengkredit `1300`; laporan `GET /api/v1/reports/vat-noncreditable` + `.csv`,
-  filter `from`/`to`), UI select "PPN Masukan Dapat Dikreditkan". Sisa: PPh 23 item-level.
+  filter `from`/`to`), UI select "PPN Masukan Dapat Dikreditkan". **F229**: PPh 23 item-level juga pada
+  faktur pembelian (`purchase_invoice_lines.pph23_object_code/pph23_rate/pph23_base/pph23_amount`, migrasi 0134) —
+  tiap baris ber-kode objek dipotong DPP (nilai baris) × tarif (eksplisit/master PPh 23), total ditaruh di
+  `purchase_invoices.withholding_amount`/`withholding_number` (`BP23-<nomor>`), jurnal mengkredit Utang PPh 23
+  dan mengurangi Utang usaha (`totalPayable`/`remaining`/batas pembayaran ikut bersih); laporan
+  `GET /reports/pph23-item-lines?direction=PURCHASE` (+`.csv`), UI kolom Kode Objek/Tarif PPh 23 pada baris faktur pembelian.
 
 ### 2.7 Pajak pada Uang Muka (DP) penjualan & pembelian
 
@@ -572,7 +577,9 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   format `XX-XXX-XX`, daftar `GET /api/v1/pph23-object-codes`, tampil di bukti potong & ePPh 2326
   serta XML Coretax BPPU; dikirim dari form bukti potong/pembayaran pembelian/penerimaan penjualan).
   **F221**: PPh 23 item-level per baris faktur penjualan (kode objek + tarif per baris, DPP = amount baris,
-  tarif master dipakai bila kosong; laporan `GET /reports/pph23-item-lines`).
+  tarif master dipakai bila kosong; laporan `GET /reports/pph23-item-lines`). **F229**: PPh 23 item-level pada
+  faktur pembelian (potong langsung di faktur: kredit Utang PPh 23, Utang usaha bersih; laporan
+  `GET /reports/pph23-item-lines?direction=PURCHASE`).
   Keterbatasan: NTPN kosong, lampiran selain PPh 23 belum diisi; header mengikuti format
   impor DJP yang terdokumentasi publik, belum diverifikasi terhadap template resmi terbaru.
 
@@ -658,6 +665,7 @@ ditulis "BELUM" secara seragam; dokumen ini tidak mengubah file itu (hanya `docs
    tambah jenis `PPH22`, `PPH26`, `PPH15`, `PPH42`, `PPH_FINAL_UMKM` dan akun perkiraan penjualan vs pembelian.
 2. Tambah `dpp_rate`/opsi DPP 11/12 di settings dan format NSFP (16/17 digit) pada `tax_invoice_serials`.
 3. PPh 23 item-level pada barang/jasa + potongan otomatis pada penerimaan/pembayaran + tabel bukti potong.
+   (F221 faktur penjualan, F229 faktur pembelian — sudah; sisanya: bukti potong otomatis dari potongan faktur)
 4. Ekspor CSV/XML SPT Masa PPN (skema kolom e-Faktur/Coretax) dan Daftar PPN Masukan/Keluaran; rekap
    1721/23/15/4(2); masuk ke ekspor CSV laporan.
 5. PPh 21: TER bulanan, perhitungan tahunan Desember, PTKP/biaya jabatan, 1721-A1/1721-VI, e-PPh 2126.

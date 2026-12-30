@@ -1261,17 +1261,22 @@ export class TaxController {
   }
 
   @Get("reports/pph23-item-lines")
-  async pph23ItemLinesReport(@Req() req: Request, @Query("month") month?: string) {
+  async pph23ItemLinesReport(@Req() req: Request, @Query("month") month?: string, @Query("direction") direction?: string) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    return pph23ItemLines(db, ctx.companyId, month);
+    return pph23ItemLines(db, ctx.companyId, month, direction);
   }
 
   @Get("reports/pph23-item-lines.csv")
-  async pph23ItemLinesReportCsv(@Req() req: Request, @Res() res: Response, @Query("month") month?: string) {
+  async pph23ItemLinesReportCsv(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query("month") month?: string,
+    @Query("direction") direction?: string,
+  ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    const table = await pph23ItemLinesCsv(db, ctx.companyId, month);
+    const table = await pph23ItemLinesCsv(db, ctx.companyId, month, direction);
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));

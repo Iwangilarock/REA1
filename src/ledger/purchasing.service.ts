@@ -16,7 +16,7 @@ import { itemCategoryAccounts, resolveContact } from "./master-data.service.js";
 import { assertModuleEnabled, getModulePreferenceValues } from "./module-preferences.service.js";
 import { defaultItemTaxId, getTaxRate, resolveTaxAccount, taxFromRateConfigured } from "./tax.service.js";
 import { resolveFobTerm } from "./shipping.service.js";
-import { recordAutoPph23Withholding } from "./pph23.service.js";
+import { normalizeObjectCode, recordAutoPph23Withholding } from "./pph23.service.js";
 import {
   calcWithholdingAmount,
   masterWithholdingRate,
@@ -156,12 +156,15 @@ export interface PurchaseLineInput {
   accountId?: string;
   isAsset?: boolean;
   attributes?: Record<string, string | number | null>;
+  pph23ObjectCode?: string;
+  pph23Rate?: string | number;
 }
 
 function normalizeLines(lines: PurchaseLineInput[] | undefined): {
   description: string; qty: bigint; unitPrice: bigint; amount: bigint; itemId: string | null; accountId: string | null;
   isAsset: boolean;
   attributes: Record<string, string | number | null>;
+  pph23ObjectCode: string; pph23Rate: bigint | null; pph23Base: bigint; pph23Amount: bigint;
 }[] {
   if (!Array.isArray(lines) || lines.length === 0) throw new LedgerError("lines required", 400);
   return lines.map((l, i) => {
@@ -173,7 +176,20 @@ function normalizeLines(lines: PurchaseLineInput[] | undefined): {
     const accountId = typeof l.accountId === "string" && l.accountId ? l.accountId : null;
     const isAsset = Boolean(l.isAsset);
     const attributes = l.attributes && typeof l.attributes === "object" && !Array.isArray(l.attributes) ? l.attributes : {};
-    return { description: String(l.description ?? ""), qty, unitPrice, amount, itemId, accountId, isAsset, attributes };
+    // F229: PPh 23 item-level (objek pajak + tarif) -> basis = nilai baris
+    const pph23ObjectCode = normalizeObjectCode(l.pph23ObjectCode);
+    let pph23Rate: bigint | null = null;
+    if (l.pph23Rate !== undefined && l.pph23Rate !== null && (l.pph23Rate as unknown) !== "") {
+      pph23Rate = dec(l.pph23Rate);
+      if (!pph23ObjectCode) throw new LedgerError(`line ${i + 1}: pph23ObjectCode required when pph23Rate set`, 400);
+      if (pph23Rate <= 0n || pph23Rate > dec("100")) {
+        throw new LedgerError(`line ${i + 1}: pph23Rate must be greater than 0 and at most 100`, 400);
+      }
+    }
+    return {
+      description: String(l.description ?? ""), qty, unitPrice, amount, itemId, accountId, isAsset, attributes,
+      pph23ObjectCode, pph23Rate, pph23Base: 0n, pph23Amount: 0n,
+    };
   });
 }
 
@@ -677,9 +693,11 @@ async function getInvoiceRow(db: Queryable, companyId: string, id: string) {
     status: string; tax_amount: string; total: string; journal_id: string; memo: string; created_at: string;
     due_date: string | null; payment_term_id: string | null; kind: string; vat_creditable: boolean;
     fob: string; fob_term_id: string | null; fob_term_name: string | null;
+    withholding_amount: string; withholding_number: string;
   }>(
     `SELECT pi.id, pi.number, pi.date, pi.supplier_name, pi.contact_id, pi.po_id, pi.status, pi.tax_amount, pi.total,
             pi.journal_id, pi.memo, pi.created_at, pi.due_date, pi.payment_term_id, pi.kind, pi.vat_creditable,
+            pi.withholding_amount, pi.withholding_number,
             pi.fob, pi.fob_term_id, ft.name AS fob_term_name
        FROM purchase_invoices pi
        LEFT JOIN fob_terms ft ON ft.id = pi.fob_term_id
@@ -734,6 +752,18 @@ export async function createPurchaseInvoice(
   const fob = fobTerm ? fobTerm.code : String(body.fob ?? "").trim();
   const lines = normalizeLines(body.lines);
   for (const l of lines) l.itemId = await resolveItemId(db, ctx.companyId, l.itemId);
+  // F229: PPh 23 item-level — baris ber-kode objek dihitung DPP (amount baris) x tarif (eksplisit / master PPh 23).
+  if (lines.some((l) => l.pph23ObjectCode)) {
+    const defaultPph23Rate = await masterWithholdingRate(db, ctx.companyId, "PPH23");
+    for (const l of lines) {
+      if (!l.pph23ObjectCode) continue;
+      const r = l.pph23Rate ?? defaultPph23Rate;
+      if (r <= 0n || r > dec("100")) throw new LedgerError("pph23Rate must be greater than 0 and at most 100", 400);
+      l.pph23Rate = r;
+      l.pph23Base = l.amount;
+      l.pph23Amount = calcWithholdingAmount(l.amount, r);
+    }
+  }
   for (const l of lines) {
     if (l.isAsset && !l.accountId) throw new LedgerError("asset line requires accountId", 400);
   }
@@ -916,9 +946,19 @@ export async function createPurchaseInvoice(
   const mainApCredit = splitDifference
     ? (priceDifference < 0n ? receivedValue + priceDifference : receivedValue) + extraTotal + rounding + tax
     : total + tax;
-  journalLines.push({ accountId: apAccount, credit: fmt(mainApCredit) });
+  const itemWithholding = lines.reduce((acc, l) => acc + l.pph23Amount, 0n);
+  if (itemWithholding > 0n) {
+    if (itemWithholding >= mainApCredit) {
+      throw new LedgerError("PPh 23 withholding must be less than invoice amount", 400);
+    }
+    const taxPrefs = await getModulePreferenceValues(db, ctx.companyId, "tax");
+    const pphPayable = await accountIdByCode(db, ctx.companyId, String(taxPrefs.pphPayableAccount || "2200"));
+    journalLines.push({ accountId: pphPayable, credit: fmt(itemWithholding) });
+  }
+  journalLines.push({ accountId: apAccount, credit: fmt(mainApCredit - itemWithholding) });
 
   const number = await nextNumber(db, ctx.companyId, "PI", "purchase_invoices", undefined, ctx.userId);
+  const withholdingNumber = itemWithholding > 0n ? `BP23-${number}` : "";
   const memo = body.memo === undefined ? purchasePref.purchaseMemo : body.memo;
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
@@ -953,23 +993,27 @@ export async function createPurchaseInvoice(
   await db.query(
     `INSERT INTO purchase_invoices
        (id, company_id, number, date, supplier_name, contact_id, po_id, status, tax_amount, total, journal_id, memo,
-        due_date, payment_term_id, extra_costs, extra_cost_total, rounding_amount, kind, fob_term_id, fob, vat_creditable)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,'POSTED',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+        due_date, payment_term_id, extra_costs, extra_cost_total, rounding_amount, kind, fob_term_id, fob, vat_creditable,
+        withholding_amount, withholding_number)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,'POSTED',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
     [
       id, ctx.companyId, number, body.date, supplierName, contactId,
       body.poId ?? null, fmt(tax), fmt(total), journal.id, memo,
       due.dueDate, due.paymentTermId,
       JSON.stringify(extraCosts.map((c) => ({ name: c.name, amount: fmt(c.amount) }))),
       fmt(extraTotal), fmt(rounding), kind, fobTerm?.id ?? null, fob, vatCreditable,
+      fmt(itemWithholding), withholdingNumber,
     ],
   );
   for (const l of lines) {
     const lineId = randomUUID();
     await db.query(
       `INSERT INTO purchase_invoice_lines
-         (id, company_id, invoice_id, description, qty, unit_price, amount, item_id, account_id, is_asset)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-      [lineId, ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount), l.itemId, l.accountId, l.isAsset],
+         (id, company_id, invoice_id, description, qty, unit_price, amount, item_id, account_id, is_asset,
+          pph23_object_code, pph23_rate, pph23_base, pph23_amount)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+      [lineId, ctx.companyId, id, l.description, fmt(l.qty), fmt(l.unitPrice), fmt(l.amount), l.itemId, l.accountId, l.isAsset,
+       l.pph23ObjectCode, l.pph23Rate === null ? null : fmt(l.pph23Rate), fmt(l.pph23Base), fmt(l.pph23Amount)],
     );
     await saveLineAttributes(db, ctx, "PURCHASE_INVOICE", id, lineId, l.attributes);
     if (updateReceivedValue && l.itemId) {
@@ -1013,7 +1057,9 @@ export async function createPurchaseInvoice(
     taxAmount: fmt(tax),
     total: fmt(total),
     vatCreditable,
-    totalPayable: fmt(total + tax),
+    withholdingAmount: fmt(itemWithholding),
+    withholdingNumber,
+    totalPayable: fmt(total + tax - itemWithholding),
     priceDifference: fmt(priceDifference),
     journalId: journal.id,
     journalNumber: journal.number,
@@ -1027,9 +1073,10 @@ export async function listPurchaseInvoices(db: Queryable, companyId: string) {
     id: string; number: string; date: string; supplier_name: string; contact_id: string | null; po_id: string | null;
     status: string; tax_amount: string; total: string; journal_id: string; memo: string; created_at: string;
     fob: string; fob_term_id: string | null; fob_term_name: string | null; vat_creditable: boolean;
+    withholding_amount: string; withholding_number: string;
   }>(
     `SELECT pi.id, pi.number, pi.date, pi.supplier_name, pi.contact_id, pi.po_id, pi.status, pi.tax_amount, pi.total,
-            pi.journal_id, pi.memo, pi.created_at, pi.vat_creditable,
+            pi.journal_id, pi.memo, pi.created_at, pi.vat_creditable, pi.withholding_amount, pi.withholding_number,
             pi.due_date, pi.payment_term_id, pi.extra_costs, pi.extra_cost_total, pi.rounding_amount, pi.kind,
             pi.fob, pi.fob_term_id, ft.name AS fob_term_name
        FROM purchase_invoices pi
@@ -1042,7 +1089,7 @@ export async function listPurchaseInvoices(db: Queryable, companyId: string) {
   for (const inv of r.rows) {
     const total = dec(inv.total);
     const tax = dec(inv.tax_amount);
-    const payable = total + tax;
+    const payable = total + tax - dec(inv.withholding_amount);
     const paid = await paidAmountForInvoice(db, companyId, inv.id);
     const deducted = await returnsAndAppliedForInvoice(db, companyId, inv.id);
     data.push({
@@ -1059,6 +1106,7 @@ export async function getPurchaseInvoice(db: Queryable, companyId: string, id: s
   const inv = await getInvoiceRow(db, companyId, id);
   const lines = await db.query(
     `SELECT l.id, l.description, l.qty, l.unit_price, l.amount, l.account_id, l.is_asset,
+            l.pph23_object_code, l.pph23_rate, l.pph23_base, l.pph23_amount,
             a.code AS account_code, a.name AS account_name
        FROM purchase_invoice_lines l
        LEFT JOIN accounts a ON a.id = l.account_id
@@ -1072,7 +1120,7 @@ export async function getPurchaseInvoice(db: Queryable, companyId: string, id: s
   );
   const total = dec(inv.total);
   const tax = dec(inv.tax_amount);
-  const payable = total + tax;
+  const payable = total + tax - dec(inv.withholding_amount);
   const paid = await paidAmountForInvoice(db, companyId, id);
   const deducted = await returnsAndAppliedForInvoice(db, companyId, id);
   return {
@@ -1133,7 +1181,7 @@ export async function createPurchasePayment(
   const inv = await getInvoiceRow(db, ctx.companyId, body.invoiceId);
   if (inv.status === "VOID") throw new LedgerError("Purchase invoice is VOID", 400);
 
-  const payable = dec(inv.total) + dec(inv.tax_amount);
+  const payable = dec(inv.total) + dec(inv.tax_amount) - dec(inv.withholding_amount);
   const paid = await paidAmountForInvoice(db, ctx.companyId, body.invoiceId);
   const remaining = payable - paid;
   const amount = positive(body.amount, "amount");

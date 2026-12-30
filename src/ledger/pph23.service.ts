@@ -418,21 +418,38 @@ export async function pph23ReturnCsv(db: Queryable, companyId: string, month?: s
   };
 }
 
-export async function pph23ItemLines(db: Queryable, companyId: string, month?: string) {
+export async function pph23ItemLines(db: Queryable, companyId: string, month?: string, direction?: string) {
   const m = validMonth(month);
-  const r = await db.query<{
-    invoice_number: string; date: string | Date; customer_name: string; description: string;
-    amount: string; pph23_object_code: string; pph23_rate: string | null; pph23_base: string; pph23_amount: string;
-  }>(
-    `SELECT si.number AS invoice_number, si.date, si.customer_name, sil.description,
-            sil.amount, sil.pph23_object_code, sil.pph23_rate, sil.pph23_base, sil.pph23_amount
-       FROM sales_invoice_lines sil
-       JOIN sales_invoices si ON si.id = sil.invoice_id AND si.company_id = sil.company_id
-      WHERE sil.company_id = $1 AND si.status = 'POSTED' AND sil.pph23_amount > 0
-        AND to_char(si.date,'YYYY-MM') = $2
-      ORDER BY si.date, si.number, sil.id`,
-    [companyId, m],
-  );
+  // F229: direction PURCHASE = PPh 23 dipotong atas faktur pembelian (lawan = pemasok); default SALES.
+  const dir = direction === undefined || direction === "" ? "SALES" : String(direction).toUpperCase();
+  if (dir !== "SALES" && dir !== "PURCHASE") throw new LedgerError("direction must be SALES or PURCHASE", 400);
+  const r = dir === "PURCHASE"
+    ? await db.query<{
+        invoice_number: string; date: string | Date; counterpart_name: string; description: string;
+        amount: string; pph23_object_code: string; pph23_rate: string | null; pph23_base: string; pph23_amount: string;
+      }>(
+        `SELECT pi.number AS invoice_number, pi.date, pi.supplier_name AS counterpart_name, pil.description,
+                pil.amount, pil.pph23_object_code, pil.pph23_rate, pil.pph23_base, pil.pph23_amount
+           FROM purchase_invoice_lines pil
+           JOIN purchase_invoices pi ON pi.id = pil.invoice_id AND pi.company_id = pil.company_id
+          WHERE pil.company_id = $1 AND pi.status = 'POSTED' AND pil.pph23_amount > 0
+            AND to_char(pi.date,'YYYY-MM') = $2
+          ORDER BY pi.date, pi.number, pil.id`,
+        [companyId, m],
+      )
+    : await db.query<{
+        invoice_number: string; date: string | Date; counterpart_name: string; description: string;
+        amount: string; pph23_object_code: string; pph23_rate: string | null; pph23_base: string; pph23_amount: string;
+      }>(
+        `SELECT si.number AS invoice_number, si.date, si.customer_name AS counterpart_name, sil.description,
+                sil.amount, sil.pph23_object_code, sil.pph23_rate, sil.pph23_base, sil.pph23_amount
+           FROM sales_invoice_lines sil
+           JOIN sales_invoices si ON si.id = sil.invoice_id AND si.company_id = sil.company_id
+          WHERE sil.company_id = $1 AND si.status = 'POSTED' AND sil.pph23_amount > 0
+            AND to_char(si.date,'YYYY-MM') = $2
+          ORDER BY si.date, si.number, sil.id`,
+        [companyId, m],
+      );
   let totalBase = 0n;
   let totalAmount = 0n;
   const byCodeMap = new Map<string, { objectCode: string; count: number; baseAmount: bigint; amount: bigint }>();
@@ -449,7 +466,8 @@ export async function pph23ItemLines(db: Queryable, companyId: string, month?: s
     return {
       invoiceNumber: row.invoice_number,
       date: dateOnly(row.date),
-      customerName: row.customer_name,
+      customerName: row.counterpart_name,
+      counterpartName: row.counterpart_name,
       description: row.description,
       lineAmount: fmt(dec(row.amount)),
       objectCode: row.pph23_object_code,
@@ -468,6 +486,7 @@ export async function pph23ItemLines(db: Queryable, companyId: string, month?: s
     }));
   return {
     month: m,
+    direction: dir,
     count: rows.length,
     rows,
     byCode,
@@ -475,11 +494,11 @@ export async function pph23ItemLines(db: Queryable, companyId: string, month?: s
   };
 }
 
-export async function pph23ItemLinesCsv(db: Queryable, companyId: string, month?: string) {
-  const rep = await pph23ItemLines(db, companyId, month);
+export async function pph23ItemLinesCsv(db: Queryable, companyId: string, month?: string, direction?: string) {
+  const rep = await pph23ItemLines(db, companyId, month, direction);
   return {
-    filename: `pph23-item-lines-${rep.month}.csv`,
-    header: ["Bulan", "Nomor Faktur", "Tanggal", "Pelanggan", "Deskripsi", "Nilai Baris", "Kode Objek", "Tarif", "DPP PPh 23", "PPh 23"],
+    filename: `pph23-item-lines-${rep.direction.toLowerCase()}-${rep.month}.csv`,
+    header: ["Bulan", "Nomor Faktur", "Tanggal", rep.direction === "PURCHASE" ? "Pemasok" : "Pelanggan", "Deskripsi", "Nilai Baris", "Kode Objek", "Tarif", "DPP PPh 23", "PPh 23"],
     rows: rep.rows.map((row) => [
       rep.month,
       row.invoiceNumber,

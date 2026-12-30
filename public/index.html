@@ -331,7 +331,7 @@
             <label>Memo<input id="piMemo" placeholder="Memo" /></label>
           </div>
           <table class="lines">
-            <thead><tr><th>Deskripsi</th><th class="num">Qty</th><th class="num">Harga</th><th>Akun Beban (opsional)</th><th></th></tr></thead>
+            <thead><tr><th>Deskripsi</th><th class="num">Qty</th><th class="num">Harga</th><th>Akun Beban (opsional)</th><th>Kode Objek PPh 23</th><th class="num">Tarif PPh 23 %</th><th></th></tr></thead>
             <tbody id="piLines"></tbody>
           </table>
           <div class="row" style="margin-top:8px">
@@ -3993,7 +3993,7 @@
         $(tbodyId).appendChild(tr);
       }
       $("poLineAdd").onclick = () => purchaseLineRow("poLines");
-      $("piLineAdd").onclick = () => purchaseLineRow("piLines", false, true);
+      $("piLineAdd").onclick = () => purchaseLineRow("piLines", false, true, true);
 
       function readLines(tbodyId) {
         return [...$(tbodyId).querySelectorAll("tr")].map((tr) => {
@@ -4053,7 +4053,7 @@
         } catch (e) { setMsg("poMsg", e.message, "err"); }
         if ($("prqLines").children.length === 0) purchaseLineRow("prqLines");
         if ($("poLines").children.length === 0) purchaseLineRow("poLines");
-        if ($("piLines").children.length === 0) purchaseLineRow("piLines", false, true);
+        if ($("piLines").children.length === 0) purchaseLineRow("piLines", false, true, true);
         if (!$("prqDate").value) $("prqDate").value = todayStr();
         if (!$("poDate").value) $("poDate").value = todayStr();
         if (!$("grDate").value) $("grDate").value = todayStr();
@@ -4232,7 +4232,7 @@
           };
           const res = await api("/purchase-invoices", { method: "POST", body: JSON.stringify(body) });
           setMsg("piMsg", `Tagihan ${res.number} diposting`, "ok");
-          $("piLines").innerHTML = ""; purchaseLineRow("piLines", false, true);
+          $("piLines").innerHTML = ""; purchaseLineRow("piLines", false, true, true);
           $("piSupplier").value = ""; $("piContact").value = ""; $("piTax").value = "0"; $("piMemo").value = "";
           $("piVatCreditable").value = "1";
           $("piExtraName").value = ""; $("piExtraAmount").value = "0"; $("piRounding").value = "0";

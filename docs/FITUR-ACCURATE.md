@@ -1587,3 +1587,11 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - Baris meta "No. Faktur Pajak" muncul bila preferensi `include_tax_invoice_number` aktif dan NSFP ada; "No. PO" bila `include_purchase_order_number` aktif dan SO ada. Var cetak baru `{{so_number}}` (var `{{tax_invoice_no}}` sudah ada).
 - Test `test/f228-print-sales-nsfp.test.ts` (1 lulus) — default tanpa NSFP/PO, setelah preferensi aktif keduanya tampil (template + meta), faktur pajak VOID tidak dipakai.
 - Docs: `docs/source/riset-pajak.md` §2.5.
+
+## F229 — PPh 23 Item-Level pada Faktur Pembelian
+- Migrasi `db/migrations/0134_f229_pph23_purchase_item_lines.sql` — `purchase_invoice_lines.pph23_object_code/pph23_rate/pph23_base/pph23_amount`, `purchase_invoices.withholding_amount/withholding_number`.
+- Service `src/ledger/purchasing.service.ts` — `createPurchaseInvoice` menghitung PPh 23 per baris ber-kode objek (DPP = nilai baris, tarif eksplisit atau master PPh 23), total ke `withholding_amount` + `withholding_number` (`BP23-<nomor>`); jurnal mengkredit Utang PPh 23 (`pphPayableAccount`) dan mengurangi kredit Utang usaha; `totalPayable`/`remaining`/batas pembelian/pembayaran ikut memperhitungkan withholding. `src/ledger/down-payments.service.ts` `purchaseInvoiceRemaining` ikut mengurangi withholding.
+- Service `src/ledger/pph23.service.ts` + `src/ledger/tax.controller.ts` — `pph23ItemLines(db, companyId, month, direction)` dengan `direction=PURCHASE` (faktur pembelian, lawan = pemasok) / default SALES; CSV ikut parameter `direction`.
+- UI `public/index.html` — kolom Kode Objek PPh 23 + Tarif PPh 23 pada baris faktur pembelian.
+- Test `test/f229-pph23-purchase-item-lines.test.ts` (3 lulus) — hitung per baris, jurnal balance + kredit 2200, laporan arah PURCHASE, arah SALES default kosong, kode/tarif invalid 400, pembayaran dibatasi sisa setelah withholding.
+- Docs: `docs/source/riset-pajak.md` §2.6, §2.19, §4.

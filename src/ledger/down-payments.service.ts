@@ -189,8 +189,8 @@ export async function salesInvoiceRemaining(db: Queryable, companyId: string, in
 }
 
 export async function purchaseInvoiceRemaining(db: Queryable, companyId: string, invoiceId: string): Promise<bigint> {
-  const inv = await db.query<{ total: string; tax_amount: string }>(
-    `SELECT total, tax_amount FROM purchase_invoices WHERE id = $1 AND company_id = $2`,
+  const inv = await db.query<{ total: string; tax_amount: string; withholding_amount: string }>(
+    `SELECT total, tax_amount, withholding_amount FROM purchase_invoices WHERE id = $1 AND company_id = $2`,
     [invoiceId, companyId],
   );
   const row = inv.rows[0];
@@ -203,7 +203,7 @@ export async function purchaseInvoiceRemaining(db: Queryable, companyId: string,
   const returns = await purchaseReturnSum(db, companyId, invoiceId);
   const applied = await dpAppliedSum(db, companyId, "PURCHASE", invoiceId);
   const retApplied = await returnApplicationSum(db, companyId, "PURCHASE", invoiceId);
-  return dec(row.total) + dec(row.tax_amount) - dec(paid.rows[0]?.amount ?? "0") - returns - applied - retApplied;
+  return dec(row.total) + dec(row.tax_amount) - dec(row.withholding_amount) - dec(paid.rows[0]?.amount ?? "0") - returns - applied - retApplied;
 }
 
 // ---------------------------------------------------------- down payments
