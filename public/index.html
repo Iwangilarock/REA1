@@ -532,8 +532,14 @@
             <thead><tr><th>Deskripsi</th><th class="num">Qty</th><th class="num">Harga</th><th class="num">Diskon</th><th>Objek PPh 23</th><th class="num">Tarif %</th><th></th></tr></thead>
             <tbody id="siLines"></tbody>
           </table>
+          <h4 style="font-size:13px;color:var(--mut);margin:10px 0 4px">Biaya Lainnya</h4>
+          <table class="lines">
+            <thead><tr><th>Akun</th><th>Keterangan</th><th class="num">Nilai</th><th>Alokasi ke PPN</th><th></th></tr></thead>
+            <tbody id="siOtherCosts"></tbody>
+          </table>
           <div class="row" style="margin-top:8px">
             <button id="siLineAdd" class="ghost">+ Baris</button>
+            <button id="siOtherCostAdd" class="ghost">+ Biaya Lainnya</button>
             <button id="siCreate">Posting Faktur</button>
           </div>
           <p id="siMsg" class="msg"></p>
@@ -4463,6 +4469,17 @@
 
       $("soLineAdd").onclick = () => purchaseLineRow("soLines", true);
       $("siLineAdd").onclick = () => purchaseLineRow("siLines", true, false, true);
+      function siOtherCostRow() {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td><select class="siOcAcc">${accountOptions("")}</select></td>
+          <td><input class="siOcDesc" placeholder="Keterangan" /></td>
+          <td><input class="siOcAmt" type="number" step="0.01" value="0" /></td>
+          <td><label><input class="siOcAlloc" type="checkbox" /> Alokasi ke PPN</label></td>
+          <td><button class="ghost siOcDel">×</button></td>`;
+        tr.querySelector(".siOcDel").onclick = () => tr.remove();
+        return tr;
+      }
+      $("siOtherCostAdd").onclick = () => $("siOtherCosts").appendChild(siOtherCostRow());
 
       async function fillSalespersonSelect(id) {
         try {
@@ -4756,11 +4773,18 @@
               ? $("siGiftVoucher").value.split(",").map((x) => x.trim()).filter(Boolean)
               : undefined,
             memo: $("siMemo").value,
+            otherCosts: [...$("siOtherCosts").children].map((tr) => ({
+              accountId: tr.querySelector(".siOcAcc").value,
+              description: tr.querySelector(".siOcDesc").value,
+              amount: tr.querySelector(".siOcAmt").value || "0",
+              allocateToTax: tr.querySelector(".siOcAlloc").checked,
+            })).filter((x) => x.accountId && Number(x.amount) > 0),
             lines: readLines("siLines").filter((l) => l.description || Number(l.qty)),
           };
           const res = await api("/sales-invoices", { method: "POST", body: JSON.stringify(body) });
           setMsg("siMsg", `Faktur ${res.number} diposting`, "ok");
           $("siLines").innerHTML = ""; purchaseLineRow("siLines", true, false, true);
+          $("siOtherCosts").innerHTML = "";
           $("siCustomer").value = ""; $("siContact").value = ""; $("siTax").value = "0"; $("siMemo").value = "";
           $("siDeliveryTerm").value = ""; $("siFob").value = ""; $("siDiscount").value = "0"; $("siSalesperson").value = "";
           $("siCategory").value = ""; $("siGiftVoucher").value = "";

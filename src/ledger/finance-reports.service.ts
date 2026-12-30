@@ -76,7 +76,7 @@ export async function arLedger(
   const partyWhere = customer ? "AND customer_name = $2" : "";
 
   const invoices = await db.query<{ date: string; number: string; party: string; amount: string }>(
-    `SELECT date::text AS date, number, customer_name AS party, total + tax_amount - withholding_amount AS amount
+    `SELECT date::text AS date, number, customer_name AS party, total + tax_amount + other_cost_amount - withholding_amount AS amount
        FROM sales_invoices
       WHERE company_id = $1 AND status IN ('POSTED','PAID') ${partyWhere}`,
     customer ? [companyId, customer] : [companyId],
@@ -1902,6 +1902,7 @@ type UnpaidRow = {
   paid: string;
   returned: string;
   applied: string;
+  other_cost_amount?: string;
 };
 
 export interface UnpaidInvoice {
@@ -1931,6 +1932,7 @@ export async function unpaidInvoices(
       ? await db.query<UnpaidRow>(
           `SELECT si.id, si.number, si.customer_name AS party, si.date::text AS date,
                   si.due_date::text AS due_date, si.total, si.tax_amount, si.withholding_amount,
+                  si.other_cost_amount,
                   COALESCE((SELECT SUM(CASE WHEN sr.currency_code = 'IDR' AND sr.base_amount = 0 AND sr.base_withholding = 0
                                                THEN sr.amount ELSE sr.base_amount + sr.base_withholding END)
                               FROM sales_receipts sr
@@ -1953,6 +1955,7 @@ export async function unpaidInvoices(
           `SELECT pi.id, pi.number, pi.supplier_name AS party, pi.date::text AS date,
                   pi.due_date::text AS due_date, pi.total, pi.tax_amount,
                   0::numeric AS withholding_amount,
+                  0::numeric AS other_cost_amount,
                   COALESCE((SELECT SUM(pp.amount)
                               FROM purchase_payments pp
                              WHERE pp.company_id = pi.company_id AND pp.invoice_id = pi.id
@@ -1979,7 +1982,7 @@ export async function unpaidInvoices(
     const date = String(inv.date).slice(0, 10);
     const dueDate = inv.due_date ? String(inv.due_date).slice(0, 10) : date;
     const amount =
-      dec(inv.total) + dec(inv.tax_amount) - (kind === "RECEIVABLE" ? dec(inv.withholding_amount) : 0n);
+      dec(inv.total) + dec(inv.tax_amount) + dec(inv.other_cost_amount ?? "0") - (kind === "RECEIVABLE" ? dec(inv.withholding_amount) : 0n);
     const paid = dec(inv.paid);
     const returned = dec(inv.returned);
     const applied = dec(inv.applied);

@@ -168,8 +168,11 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   bigint 4 desimal) dan akun PPN mengikuti `sales_account_id`/`account_id` master pajak. Kombinasi item
   berpajak berbeda atau item berpajak + baris tanpa item → 400 `Items have different sales tax; specify taxId`.
   Jurnal `Piutang (1200) D total+PPN; Pendapatan (4100) K total; PPN Keluaran (2110) K PPN`; sisa piutang
-  mempertimbangkan `tax_amount`. Kolom `tax_amount` ada di `sales_invoices`. UI punya input "PPN". Belum ada
-  tab Biaya Lainnya/alokasi PPN dan integrasi NSFP di cetakan.
+  mempertimbangkan `tax_amount`. Kolom `tax_amount` ada di `sales_invoices`. UI punya input "PPN".
+  **F224**: Biaya Lainnya (`sales_invoice_other_costs`, `other_cost_amount`, `other_cost_tax_allocated`,
+  migrasi 0132) — baris non-alokasi menambah piutang dan dikreditkan ke akun baris; baris "Alokasi ke PPN"
+  (total ≤ PPN) mengurangi PPN Keluaran yang dijurnal dan dikreditkan ke akun baris (mis. 2110). Integrasi
+  NSFP di cetakan (yang TIDAK boleh ditutup F224) masih belum.
 
 ### 2.6 Pajak pada Faktur Pembelian (PPN Masukan, impor, PPh 23/PPh 22)
 
