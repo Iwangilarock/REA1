@@ -551,6 +551,8 @@ export async function createTaxInvoice(
     purchaseInvoiceId?: string;
     taxInvoiceNo?: string;
     branchId?: string | null;
+    downPaymentId?: string;
+    downPaymentTaxInvoiceId?: string;
   },
 ) {
   await assertModuleEnabled(db, ctx.companyId, "tax");
@@ -581,6 +583,9 @@ export async function createTaxInvoice(
     : dec(body.ppnbm);
   let salesInvoiceId: string | null = null;
   let purchaseInvoiceId: string | null = null;
+  let isDownPayment = false;
+  let downPaymentId: string | null = null;
+  let downPaymentTaxInvoiceId: string | null = null;
 
   // F207: faktur pajak masukan dapat ditautkan ke faktur pembelian (DPP/PPN otomatis dari PI).
   if (body.purchaseInvoiceId) {
@@ -636,6 +641,49 @@ export async function createTaxInvoice(
     }
   }
 
+  // F223: faktur pajak atas uang muka (DP) — DPP/PPN otomatis dari DP (amount = DPP, tax_amount = PPN).
+  if (body.downPaymentId) {
+    if (body.downPaymentTaxInvoiceId) throw new LedgerError("downPaymentId and downPaymentTaxInvoiceId are mutually exclusive", 400);
+    const dpTable = body.direction === "OUT" ? "sales_down_payments" : "purchase_down_payments";
+    const dp = await db.query<{ id: string; amount: string; tax_amount: string; status: string }>(
+      `SELECT id, amount, tax_amount, status FROM ${dpTable} WHERE id = $1 AND company_id = $2`,
+      [body.downPaymentId, ctx.companyId],
+    );
+    const drow = dp.rows[0];
+    if (!drow) throw new LedgerError("Down payment not found", 404);
+    if (drow.status !== "POSTED") throw new LedgerError("Down payment is not POSTED", 400);
+    const dup = await db.query(
+      `SELECT 1 FROM tax_invoices WHERE company_id = $1 AND down_payment_id = $2 AND is_down_payment = true AND status = 'POSTED' LIMIT 1`,
+      [ctx.companyId, drow.id],
+    );
+    if (dup.rows[0]) throw new LedgerError("Down payment already linked to a tax invoice", 409);
+    isDownPayment = true;
+    downPaymentId = drow.id;
+    const autoDpp = body.dpp === undefined || body.dpp === null || body.dpp === "";
+    const autoPpn = body.ppn === undefined || body.ppn === null || body.ppn === "";
+    if (autoDpp) dpp = dec(drow.amount);
+    if (autoPpn) ppn = dec(drow.tax_amount);
+  }
+
+  // F223: faktur pelunasan yang merujuk faktur pajak uang muka.
+  if (body.downPaymentTaxInvoiceId) {
+    const ref = await db.query<{ id: string; direction: string; status: string; is_down_payment: boolean }>(
+      `SELECT id, direction, status, is_down_payment FROM tax_invoices WHERE id = $1 AND company_id = $2`,
+      [body.downPaymentTaxInvoiceId, ctx.companyId],
+    );
+    const rrow = ref.rows[0];
+    if (!rrow) throw new LedgerError("Down payment tax invoice not found", 404);
+    if (!rrow.is_down_payment) throw new LedgerError("Referenced tax invoice is not a down payment tax invoice", 400);
+    if (rrow.direction !== body.direction) throw new LedgerError("Down payment tax invoice direction mismatch", 400);
+    if (rrow.status !== "POSTED") throw new LedgerError("Down payment tax invoice is not POSTED", 400);
+    const dupRef = await db.query(
+      `SELECT 1 FROM tax_invoices WHERE company_id = $1 AND down_payment_tax_invoice_id = $2 AND status = 'POSTED' LIMIT 1`,
+      [ctx.companyId, rrow.id],
+    );
+    if (dupRef.rows[0]) throw new LedgerError("Down payment tax invoice already settled", 409);
+    downPaymentTaxInvoiceId = rrow.id;
+  }
+
   if (dpp < 0n || ppn < 0n || ppnbm < 0n) throw new LedgerError("DPP, PPN and PPNBM must be non-negative", 400);
   if (dpp === 0n && ppn === 0n) throw new LedgerError("DPP and PPN cannot both be zero", 400);
 
@@ -667,11 +715,13 @@ export async function createTaxInvoice(
   const id = randomUUID();
   await db.query(
     `INSERT INTO tax_invoices
-       (id, company_id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, ppnbm, description, sales_invoice_id, partner_npwp, transaction_code, creditable, purchase_invoice_id, branch_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
-    [id, ctx.companyId, number, date, taxInvoiceNo, body.direction, body.partnerName, fmt(dpp), fmt(ppn), fmt(ppnbm), body.description ?? "", salesInvoiceId, partnerNpwp, transactionCode, creditable, purchaseInvoiceId, branchId],
+       (id, company_id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, ppnbm, description, sales_invoice_id, partner_npwp, transaction_code, creditable, purchase_invoice_id, branch_id,
+        is_down_payment, down_payment_id, down_payment_tax_invoice_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+    [id, ctx.companyId, number, date, taxInvoiceNo, body.direction, body.partnerName, fmt(dpp), fmt(ppn), fmt(ppnbm), body.description ?? "", salesInvoiceId, partnerNpwp, transactionCode, creditable, purchaseInvoiceId, branchId,
+      isDownPayment, downPaymentId, downPaymentTaxInvoiceId],
   );
-  await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "POST", entity: "tax_invoice", entityId: id, detail: { number, taxInvoiceNo, purchaseInvoiceId } });
+  await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "POST", entity: "tax_invoice", entityId: id, detail: { number, taxInvoiceNo, purchaseInvoiceId, downPaymentId, downPaymentTaxInvoiceId } });
   return {
     id,
     number,
@@ -685,6 +735,9 @@ export async function createTaxInvoice(
     description: body.description ?? "",
     sales_invoice_id: salesInvoiceId,
     purchase_invoice_id: purchaseInvoiceId,
+    is_down_payment: isDownPayment,
+    down_payment_id: downPaymentId,
+    down_payment_tax_invoice_id: downPaymentTaxInvoiceId,
     partner_npwp: partnerNpwp,
     transaction_code: transactionCode,
     creditable,
@@ -719,9 +772,11 @@ export async function replaceTaxInvoice(
     dpp: string; ppn: string; ppnbm: string; description: string; sales_invoice_id: string | null;
     partner_npwp: string; transaction_code: string; creditable: boolean; status: string; replacement_seq: number;
     purchase_invoice_id: string | null;
+    is_down_payment: boolean; down_payment_id: string | null; down_payment_tax_invoice_id: string | null;
   }>(
     `SELECT id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, ppnbm, description,
-            sales_invoice_id, partner_npwp, transaction_code, creditable, status, replacement_seq, purchase_invoice_id
+            sales_invoice_id, partner_npwp, transaction_code, creditable, status, replacement_seq, purchase_invoice_id,
+            is_down_payment, down_payment_id, down_payment_tax_invoice_id
        FROM tax_invoices WHERE id = $1 AND company_id = $2`,
     [id, ctx.companyId],
   );
@@ -759,10 +814,12 @@ export async function replaceTaxInvoice(
   await db.query(
     `INSERT INTO tax_invoices
        (id, company_id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, ppnbm, description,
-        sales_invoice_id, partner_npwp, transaction_code, creditable, replaces_id, replacement_seq, purchase_invoice_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+        sales_invoice_id, partner_npwp, transaction_code, creditable, replaces_id, replacement_seq, purchase_invoice_id,
+        is_down_payment, down_payment_id, down_payment_tax_invoice_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
     [newId, ctx.companyId, number, date, orig.tax_invoice_no, orig.direction, partnerName, fmt(dpp), fmt(ppn), fmt(ppnbm),
-      description, orig.sales_invoice_id, partnerNpwp, transactionCode, creditable, orig.id, seq, orig.purchase_invoice_id],
+      description, orig.sales_invoice_id, partnerNpwp, transactionCode, creditable, orig.id, seq, orig.purchase_invoice_id,
+      orig.is_down_payment, orig.down_payment_id, orig.down_payment_tax_invoice_id],
   );
   await audit(db, {
     companyId: ctx.companyId, userId: ctx.userId, action: "POST", entity: "tax_invoice", entityId: newId,
@@ -787,6 +844,9 @@ export async function replaceTaxInvoice(
     replaces_id: orig.id,
     replaces_number: orig.number,
     replacement_seq: seq,
+    is_down_payment: orig.is_down_payment,
+    down_payment_id: orig.down_payment_id,
+    down_payment_tax_invoice_id: orig.down_payment_tax_invoice_id,
   };
 }
 
@@ -802,11 +862,13 @@ export async function listTaxInvoices(db: Queryable, companyId: string, directio
     emailed_at: string | null; emailed_to: string | null;
     replaces_id: string | null; replacement_seq: number; replaces_number: string | null;
     purchase_invoice_id: string | null;
+    is_down_payment: boolean; down_payment_id: string | null; down_payment_tax_invoice_id: string | null;
     coretax_status: string | null; coretax_reference: string | null; coretax_message: string | null; coretax_submitted_at: string | null;
   }>(
     `SELECT t.id, t.number, t.date, t.tax_invoice_no, t.direction, t.partner_name, t.dpp, t.ppn, t.ppnbm, t.description,
             t.sales_invoice_id, t.partner_npwp, t.transaction_code, t.creditable, t.status, t.created_at, t.emailed_at, t.emailed_to,
             t.replaces_id, t.replacement_seq, o.number AS replaces_number, t.purchase_invoice_id,
+            t.is_down_payment, t.down_payment_id, t.down_payment_tax_invoice_id,
             t.coretax_status, t.coretax_reference, t.coretax_message, t.coretax_submitted_at
        FROM tax_invoices t
        LEFT JOIN tax_invoices o ON o.id = t.replaces_id AND o.company_id = t.company_id
@@ -836,9 +898,11 @@ export async function getTaxInvoice(db: Queryable, companyId: string, id: string
     dpp: string; ppn: string; ppnbm: string; description: string; sales_invoice_id: string | null;
     partner_npwp: string; transaction_code: string; creditable: boolean; status: string;
     replaces_id: string | null; replacement_seq: number; purchase_invoice_id: string | null;
+    is_down_payment: boolean; down_payment_id: string | null; down_payment_tax_invoice_id: string | null;
   }>(
     `SELECT id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, ppnbm, description,
-            sales_invoice_id, partner_npwp, transaction_code, creditable, status, replaces_id, replacement_seq, purchase_invoice_id
+            sales_invoice_id, partner_npwp, transaction_code, creditable, status, replaces_id, replacement_seq, purchase_invoice_id,
+            is_down_payment, down_payment_id, down_payment_tax_invoice_id
        FROM tax_invoices WHERE id = $1 AND company_id = $2`,
     [id, companyId],
   );
@@ -1055,6 +1119,13 @@ export interface EfakturRow {
   sales_invoice_id: string | null;
   so_number?: string | null;
   replacement_seq?: number | null;
+  // F223: faktur uang muka / faktur pelunasan yang merujuk faktur uang muka.
+  is_down_payment?: boolean;
+  down_payment_tax_invoice_id?: string | null;
+  dp_tax_invoice_no?: string | null;
+  dp_dpp?: string | null;
+  dp_ppn?: string | null;
+  dp_ppnbm?: string | null;
 }
 
 // F156: referensi nomor faktur pajak / nomor pesanan pada output e-Faktur mengikuti preferensi profil pajak.
@@ -1144,10 +1215,13 @@ export async function efakturCsv(
   const prefs = await getSettings(db, companyId);
   const r = await db.query<EfakturRow>(
     `SELECT t.number, t.date, t.tax_invoice_no, t.direction, t.partner_name, t.partner_npwp, t.transaction_code,
-            t.dpp, t.ppn, t.ppnbm, t.description, t.sales_invoice_id, so.number AS so_number, t.replacement_seq
+            t.dpp, t.ppn, t.ppnbm, t.description, t.sales_invoice_id, so.number AS so_number, t.replacement_seq,
+            t.is_down_payment, t.down_payment_tax_invoice_id,
+            dpti.tax_invoice_no AS dp_tax_invoice_no, dpti.dpp AS dp_dpp, dpti.ppn AS dp_ppn, dpti.ppnbm AS dp_ppnbm
        FROM tax_invoices t
        LEFT JOIN sales_invoices si ON si.id = t.sales_invoice_id AND si.company_id = t.company_id
        LEFT JOIN sales_orders so ON so.id = si.so_id AND so.company_id = t.company_id
+       LEFT JOIN tax_invoices dpti ON dpti.id = t.down_payment_tax_invoice_id AND dpti.company_id = t.company_id
       WHERE ${where.join(" AND ")}
       ORDER BY t.date, t.number`,
     params,
@@ -1210,10 +1284,27 @@ export async function efakturCsv(
       inv.partner_npwp,
       inv.partner_name,
     ];
-    const ref = efakturRefText(inv, prefs);
+    const refBase = efakturRefText(inv, prefs);
+    // F223: pelunasan mencantumkan nomor faktur uang muka sebagai referensi.
+    const ref = inv.down_payment_tax_invoice_id && inv.dp_tax_invoice_no
+      ? (refBase ? `${inv.dp_tax_invoice_no} / ${refBase}` : inv.dp_tax_invoice_no)
+      : refBase;
+    let fgUangMuka = "0";
+    let umDpp = "0", umPpn = "0", umPpnbm = "0";
+    if (inv.is_down_payment) {
+      fgUangMuka = "1";
+      umDpp = fmt(dpp);
+      umPpn = fmt(ppn);
+      umPpnbm = fmt(ppnbm);
+    } else if (inv.down_payment_tax_invoice_id) {
+      fgUangMuka = "1";
+      umDpp = fmt(dec(inv.dp_dpp ?? "0"));
+      umPpn = fmt(dec(inv.dp_ppn ?? "0"));
+      umPpnbm = fmt(dec(inv.dp_ppnbm ?? "0"));
+    }
     const fkTail = [
       fmt(dpp), fmt(ppn), fmt(ppnbm),
-      "", "0", "0", "0", "0", ref,
+      "", fgUangMuka, umDpp, umPpn, umPpnbm, ref,
     ];
     if (format === "legacy") {
       rows.push([...fkBase, "", ...fkTail]);
@@ -1502,6 +1593,11 @@ export async function voidTaxInvoice(db: Queryable, ctx: { companyId: string; us
   if (!row) throw new LedgerError("Tax invoice not found", 404);
   if (row.status === "VOID") throw new LedgerError("Tax invoice already void", 400);
   if (row.status === "REPLACED") throw new LedgerError("Tax invoice already replaced", 400);
+  const settled = await db.query(
+    `SELECT 1 FROM tax_invoices WHERE company_id = $1 AND down_payment_tax_invoice_id = $2 AND status = 'POSTED' LIMIT 1`,
+    [ctx.companyId, id],
+  );
+  if (settled.rows[0]) throw new LedgerError("Tax invoice referenced by settlement tax invoice", 400);
   await db.query(`UPDATE tax_invoices SET status = 'VOID' WHERE id = $1 AND company_id = $2`, [id, ctx.companyId]);
   await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "VOID", entity: "tax_invoice", entityId: id, detail: { number: row.number } });
   return { id, number: row.number, status: "VOID" };
@@ -1657,12 +1753,17 @@ export async function efakturXml(db: Queryable, companyId: string, direction?: s
     number: string; date: string; tax_invoice_no: string; direction: string; partner_name: string;
     partner_npwp: string; transaction_code: string; dpp: string; ppn: string; ppnbm: string; description: string;
     so_number: string | null; replacement_seq: number | null;
+    is_down_payment: boolean; down_payment_tax_invoice_id: string | null;
+    dp_tax_invoice_no: string | null; dp_dpp: string | null; dp_ppn: string | null; dp_ppnbm: string | null;
   }>(
     `SELECT t.number, t.date, t.tax_invoice_no, t.direction, t.partner_name, t.partner_npwp, t.transaction_code,
-            t.dpp, t.ppn, t.ppnbm, t.description, so.number AS so_number, t.replacement_seq
+            t.dpp, t.ppn, t.ppnbm, t.description, so.number AS so_number, t.replacement_seq,
+            t.is_down_payment, t.down_payment_tax_invoice_id,
+            dpti.tax_invoice_no AS dp_tax_invoice_no, dpti.dpp AS dp_dpp, dpti.ppn AS dp_ppn, dpti.ppnbm AS dp_ppnbm
        FROM tax_invoices t
        LEFT JOIN sales_invoices si ON si.id = t.sales_invoice_id AND si.company_id = t.company_id
        LEFT JOIN sales_orders so ON so.id = si.so_id AND so.company_id = t.company_id
+       LEFT JOIN tax_invoices dpti ON dpti.id = t.down_payment_tax_invoice_id AND dpti.company_id = t.company_id
       WHERE ${where.join(" AND ")}
       ORDER BY t.date, t.number`,
     params,
@@ -1683,8 +1784,22 @@ export async function efakturXml(db: Queryable, companyId: string, direction?: s
     lines.push(`    <PPNBM>${xmlEscape(fmt(dec(row.ppnbm)))}</PPNBM>`);
     lines.push(`    <Keterangan>${xmlEscape(row.description)}</Keterangan>`);
     if (row.replacement_seq) lines.push(`    <Pengganti>${xmlEscape(String(row.replacement_seq))}</Pengganti>`);
-    const ref = efakturRefText(row, prefs);
+    const refBase = efakturRefText(row, prefs);
+    const ref = row.down_payment_tax_invoice_id && row.dp_tax_invoice_no
+      ? (refBase ? `${row.dp_tax_invoice_no} / ${refBase}` : row.dp_tax_invoice_no)
+      : refBase;
     if (ref) lines.push(`    <Referensi>${xmlEscape(ref)}</Referensi>`);
+    if (row.is_down_payment) {
+      lines.push("    <FG_UangMuka>1</FG_UangMuka>");
+      lines.push(`    <UangMukaDPP>${xmlEscape(fmt(dec(row.dpp)))}</UangMukaDPP>`);
+      lines.push(`    <UangMukaPPN>${xmlEscape(fmt(dec(row.ppn)))}</UangMukaPPN>`);
+      lines.push(`    <UangMukaPPNBM>${xmlEscape(fmt(dec(row.ppnbm)))}</UangMukaPPNBM>`);
+    } else if (row.down_payment_tax_invoice_id) {
+      lines.push("    <FG_UangMuka>1</FG_UangMuka>");
+      lines.push(`    <UangMukaDPP>${xmlEscape(fmt(dec(row.dp_dpp ?? "0")))}</UangMukaDPP>`);
+      lines.push(`    <UangMukaPPN>${xmlEscape(fmt(dec(row.dp_ppn ?? "0")))}</UangMukaPPN>`);
+      lines.push(`    <UangMukaPPNBM>${xmlEscape(fmt(dec(row.dp_ppnbm ?? "0")))}</UangMukaPPNBM>`);
+    }
     lines.push("  </Faktur>");
   }
   lines.push("</eFaktur>");

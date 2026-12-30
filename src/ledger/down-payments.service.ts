@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal } from "../ledger.js";
 import { getModulePreferenceValues } from "./module-preferences.service.js";
+import { getTaxRate, resolveTaxAccount, taxFromRateConfigured } from "./tax.service.js";
 
 const SCALE = 10000n;
 
@@ -212,7 +213,9 @@ interface DpRow {
   bank_account_id: string | null; journal_id: string | null; status: string;
   memo: string; created_at: string; bank_name: string | null; applied: string; refunded: string;
   kind: string;
+  tax_amount?: string; tax_id?: string | null;
   so_id?: string | null; po_id?: string | null; order_number?: string | null;
+  has_tax_invoice?: boolean;
 }
 
 function dpListQuery(kind: "SALES" | "PURCHASE") {
@@ -220,7 +223,7 @@ function dpListQuery(kind: "SALES" | "PURCHASE") {
   const party = kind === "SALES" ? "customer_name" : "supplier_name";
   const orderCol = kind === "SALES" ? "so_id" : "po_id";
   const orderTable = kind === "SALES" ? "sales_orders" : "purchase_orders";
-  return `SELECT t.id, t.number, t.date, t.${party} AS party_name, t.amount, t.bank_account_id, t.kind,
+  return `SELECT t.id, t.number, t.date, t.${party} AS party_name, t.amount, t.tax_amount, t.tax_id, t.bank_account_id, t.kind,
                  t.${orderCol} AS ${orderCol}, o.number AS order_number,
                  ba.name AS bank_name, t.journal_id, t.status, t.memo, t.created_at,
                  COALESCE((SELECT SUM(a.amount) FROM down_payment_applications a
@@ -228,7 +231,9 @@ function dpListQuery(kind: "SALES" | "PURCHASE") {
                               AND a.down_payment_id = t.id AND a.status = 'POSTED'), 0) AS applied,
                  COALESCE((SELECT SUM(rf.amount) FROM down_payment_refunds rf
                             WHERE rf.company_id = t.company_id AND rf.kind = '${kind}'
-                              AND rf.down_payment_id = t.id AND rf.status = 'POSTED'), 0) AS refunded
+                              AND rf.down_payment_id = t.id AND rf.status = 'POSTED'), 0) AS refunded,
+                 EXISTS(SELECT 1 FROM tax_invoices ti WHERE ti.company_id = t.company_id
+                          AND ti.down_payment_id = t.id AND ti.is_down_payment = true AND ti.status = 'POSTED') AS has_tax_invoice
             FROM ${table} t
             LEFT JOIN bank_accounts ba ON ba.id = t.bank_account_id
             LEFT JOIN ${orderTable} o ON o.id = t.${orderCol}`;
@@ -236,6 +241,7 @@ function dpListQuery(kind: "SALES" | "PURCHASE") {
 
 function mapDpRow(row: DpRow, kind: "SALES" | "PURCHASE") {
   const amount = dec(row.amount);
+  const tax = dec(row.tax_amount ?? "0");
   const applied = dec(row.applied);
   const refunded = dec(row.refunded ?? "0");
   const partyKey = kind === "SALES" ? "customer_name" : "supplier_name";
@@ -245,9 +251,13 @@ function mapDpRow(row: DpRow, kind: "SALES" | "PURCHASE") {
     [partyKey]: party_name,
     orderId: (kind === "SALES" ? so_id : po_id) ?? null,
     orderNumber: order_number ?? null,
+    taxAmount: fmt(tax),
+    total: fmt(amount + tax),
+    taxId: row.tax_id ?? null,
+    hasTaxInvoice: !!row.has_tax_invoice,
     applied_amount: fmt(applied),
     refunded_amount: fmt(refunded),
-    remaining: fmt(amount - applied - refunded),
+    remaining: fmt(amount + tax - applied - refunded),
   };
 }
 
@@ -269,6 +279,8 @@ interface DpBody {
   items?: DpItemInput[];
   soId?: string;
   poId?: string;
+  taxId?: string;
+  taxAmount?: string | number;
 }
 
 async function createDownPayment(
@@ -363,6 +375,35 @@ async function createDownPayment(
             { accountId: b.accountId, credit: fmt(amount) },
           ];
   }
+  // F223: PPN atas uang muka — amount = DPP, tax_amount = PPN; kas/bank menerima/membayar bruto.
+  let taxId: string | null = body.taxId ? String(body.taxId) : null;
+  let tax = 0n;
+  if (taxId) {
+    if (dpKind !== "CASH") throw new LedgerError("Tax only supported for cash down payments", 400);
+    const rate = await getTaxRate(db, ctx.companyId, taxId, body.date);
+    tax = body.taxAmount !== undefined && body.taxAmount !== null && body.taxAmount !== ""
+      ? dec(body.taxAmount)
+      : await taxFromRateConfigured(db, ctx.companyId, amount, rate);
+    if (tax < 0n) throw new LedgerError("taxAmount must be non-negative", 400);
+    if (tax > 0n) {
+      const vatAccount = await resolveTaxAccount(db, ctx.companyId, taxId, kind === "SALES" ? "SALES" : "PURCHASE");
+      const gross = amount + tax;
+      lines =
+        kind === "SALES"
+          ? [
+              { accountId: bank.accountId as string, debit: fmt(gross) },
+              { accountId: dpAccount, credit: fmt(amount) },
+              { accountId: vatAccount, credit: fmt(tax) },
+            ]
+          : [
+              { accountId: dpAccount, debit: fmt(amount) },
+              { accountId: vatAccount, debit: fmt(tax) },
+              { accountId: bank.accountId as string, credit: fmt(gross) },
+            ];
+    }
+  } else if (body.taxAmount !== undefined && body.taxAmount !== null && body.taxAmount !== "" && dec(body.taxAmount) !== 0n) {
+    throw new LedgerError("taxId required when taxAmount provided", 400);
+  }
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
     date: body.date,
@@ -374,9 +415,9 @@ async function createDownPayment(
 
   const id = randomUUID();
   await db.query(
-    `INSERT INTO ${table} (id, company_id, number, date, ${partyCol}, amount, bank_account_id, journal_id, status, memo, kind, ${orderCol})
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'POSTED',$9,$10,$11)`,
-    [id, ctx.companyId, number, body.date, partyName, fmt(amount), bank.id, journal.id, body.memo ?? "", dpKind, orderId],
+    `INSERT INTO ${table} (id, company_id, number, date, ${partyCol}, amount, tax_id, tax_amount, bank_account_id, journal_id, status, memo, kind, ${orderCol})
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'POSTED',$11,$12,$13)`,
+    [id, ctx.companyId, number, body.date, partyName, fmt(amount), taxId, fmt(tax), bank.id, journal.id, body.memo ?? "", dpKind, orderId],
   );
   for (const g of goods) {
     await db.query(
@@ -391,7 +432,7 @@ async function createDownPayment(
     action: "POST",
     entity: kind === "SALES" ? "sales_down_payment" : "purchase_down_payment",
     entityId: id,
-    detail: { number, journal: journal.number, amount: fmt(amount) },
+    detail: { number, journal: journal.number, amount: fmt(amount), tax: fmt(tax) },
   });
   return {
     id,
@@ -399,6 +440,10 @@ async function createDownPayment(
     date: body.date,
     ...(kind === "SALES" ? { customerName: partyName } : { supplierName: partyName }),
     amount: fmt(amount),
+    taxId,
+    taxAmount: fmt(tax),
+    total: fmt(amount + tax),
+    remaining: fmt(amount + tax),
     kind: dpKind,
     orderId,
     bankAccountId: bank.id,
@@ -519,6 +564,11 @@ async function voidDownPayment(
   if (applied > 0n) throw new LedgerError("Down payment has applied amounts", 400);
   const refunded = await dpRefundForDp(db, ctx.companyId, kind, id);
   if (refunded > 0n) throw new LedgerError("Down payment has refunds", 400);
+  const dpTi = await db.query(
+    `SELECT 1 FROM tax_invoices WHERE company_id = $1 AND down_payment_id = $2 AND is_down_payment = true AND status = 'POSTED' LIMIT 1`,
+    [ctx.companyId, id],
+  );
+  if (dpTi.rows[0]) throw new LedgerError("Down payment has a tax invoice", 400);
 
   const revNumber = await reverseJournalLines(db, ctx, dp.journal_id, `Reversal of down payment ${dp.number}`);
   await db.query(`UPDATE ${table} SET status = 'VOID' WHERE id = $1 AND company_id = $2`, [id, ctx.companyId]);
@@ -559,8 +609,8 @@ async function applyDownPayment(
   if (!body?.invoiceId) throw new LedgerError("invoiceId required", 400);
   const table = kind === "SALES" ? "sales_down_payments" : "purchase_down_payments";
   const invTable = kind === "SALES" ? "sales_invoices" : "purchase_invoices";
-  const dp = await db.query<{ id: string; number: string; date: string; amount: string; status: string }>(
-    `SELECT id, number, date, amount, status FROM ${table} WHERE id = $1 AND company_id = $2`,
+  const dp = await db.query<{ id: string; number: string; date: string; amount: string; tax_amount: string; status: string }>(
+    `SELECT id, number, date, amount, tax_amount, status FROM ${table} WHERE id = $1 AND company_id = $2`,
     [id, ctx.companyId],
   );
   const dpRow = dp.rows[0];
@@ -583,7 +633,7 @@ async function applyDownPayment(
 
   const dpApplied = await dpAppliedForDp(db, ctx.companyId, kind, id);
   const dpRefunded = await dpRefundForDp(db, ctx.companyId, kind, id);
-  const dpRemaining = dec(dpRow.amount) - dpApplied - dpRefunded;
+  const dpRemaining = dec(dpRow.amount) + dec(dpRow.tax_amount ?? "0") - dpApplied - dpRefunded;
   const invRemaining =
     kind === "SALES"
       ? await salesInvoiceRemaining(db, ctx.companyId, body.invoiceId)

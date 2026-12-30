@@ -2098,6 +2098,7 @@
             <label>Pelanggan<input id="sdpName" /></label>
             <label>Jumlah<input id="sdpAmount" type="number" step="0.01" /></label>
             <label>Bank<select id="sdpBank"></select></label>
+            <label>PPN<select id="sdpTax"><option value="">— tanpa PPN —</option></select></label>
             <label>Memo<input id="sdpMemo" /></label>
             <label>Jenis<select id="sdpKind"><option value="CASH">Tunai</option><option value="GOODS">Barang</option><option value="OPENING">Saldo awal</option></select></label>
             <label>Barang DP<select id="sdpItem"></select></label>
@@ -2122,6 +2123,7 @@
             <label>Pemasok<input id="pdpName" /></label>
             <label>Jumlah<input id="pdpAmount" type="number" step="0.01" /></label>
             <label>Bank<select id="pdpBank"></select></label>
+            <label>PPN<select id="pdpTax"><option value="">— tanpa PPN —</option></select></label>
             <label>Memo<input id="pdpMemo" /></label>
             <label>Jenis<select id="pdpKind"><option value="CASH">Tunai</option><option value="GOODS">Barang</option><option value="OPENING">Saldo awal</option></select></label>
             <label>Barang DP<select id="pdpItem"></select></label>
@@ -2250,6 +2252,7 @@
             <label>PPN<input id="tiPpn" type="number" step="0.01" /></label>
             <label>PPNBM<input id="tiPpnbm" type="number" step="0.01" /></label>
             <label style="display:inline-flex;gap:4px;align-items:center"><input id="tiCreditable" type="checkbox" checked /> Dapat dikreditkan</label>
+            <label>Ref. Faktur Uang Muka<select id="tiDpRef"><option value="">—</option></select></label>
             <button id="tiSave">Terbitkan Faktur Pajak</button>
           </div>
           <div class="row" style="margin-top:8px">
@@ -8205,6 +8208,12 @@
         } catch (e) { setMsg("serMsg", e.message, "err"); }
         try {
           const r = await api("/tax-invoices");
+          try {
+            const dps = (r.data || []).filter((x) => x.is_down_payment && x.status === "POSTED" && !(r.data || []).some((y) => y.down_payment_tax_invoice_id === x.id));
+            const cur = $("tiDpRef").value;
+            $("tiDpRef").innerHTML = `<option value="">—</option>` + dps.map((x) => `<option value="${x.id}">${x.direction} · ${x.tax_invoice_no} · ${x.partner_name}</option>`).join("");
+            $("tiDpRef").value = cur;
+          } catch (e) {}
           $("tiBody").innerHTML = (r.data || []).map((x) => `<tr><td>${x.number}</td><td>${x.date}</td><td>${x.tax_invoice_no}</td><td>${x.direction}</td><td>${x.partner_name}</td><td>${x.partner_npwp || ""}</td><td>${x.transaction_code || ""}</td>
             <td class="num">${money(x.dpp)}</td><td class="num">${money(x.ppn)}</td><td class="num">${money(x.ppnbm)}</td><td>${x.creditable === false ? "Tidak" : "Ya"}</td><td>${x.status === "REPLACED" ? "Diganti" : x.replacement_seq ? `Pengganti ${x.replacement_seq} dari ${x.replaces_number || ""}` : x.status}</td>
             <td>${x.emailed_at ? `Terkirim ke ${x.emailed_to || ""}` : ""}</td>
@@ -8413,7 +8422,9 @@
       };
       $("tiSave").onclick = async () => {
         try {
-          const r = await api("/tax-invoices", { method: "POST", body: JSON.stringify({ date: $("tiDate").value, direction: $("tiDir").value, partnerName: $("tiPartner").value, partnerNpwp: $("tiNpwp").value, transactionCode: $("tiCode").value || "04", dpp: $("tiDpp").value || "0", ppn: $("tiPpn").value || "0", ppnbm: $("tiPpnbm").value || "0", creditable: $("tiCreditable").checked }) });
+          const tiBody = { date: $("tiDate").value, direction: $("tiDir").value, partnerName: $("tiPartner").value, partnerNpwp: $("tiNpwp").value, transactionCode: $("tiCode").value || "04", dpp: $("tiDpp").value || "0", ppn: $("tiPpn").value || "0", ppnbm: $("tiPpnbm").value || "0", creditable: $("tiCreditable").checked };
+          if ($("tiDpRef").value) tiBody.downPaymentTaxInvoiceId = $("tiDpRef").value;
+          const r = await api("/tax-invoices", { method: "POST", body: JSON.stringify(tiBody) });
           setMsg("tiMsg", `${r.number} · NSFP ${r.tax_invoice_no} terbit`, "ok");
           $("tiPartner").value = ""; $("tiNpwp").value = ""; $("tiDpp").value = ""; $("tiPpn").value = ""; $("tiPpnbm").value = "";
           await loadTaxTab();
@@ -8719,6 +8730,11 @@
           ["sdpBank", "pdpBank", "rtsBank", "rtpBank"].forEach((id) => $(id).innerHTML = bankOptions($(id).value, true));
         } catch (e) { setMsg("sdpMsg", e.message, "err"); }
         try {
+          const tx = (await api("/taxes")).data || [];
+          const opts = `<option value="">— tanpa PPN —</option>` + tx.filter((x) => Number(x.rate) > 0).map((x) => `<option value="${x.id}">${x.name} (${x.rate}%)</option>`).join("");
+          ["sdpTax", "pdpTax"].forEach((id) => { const el = $(id); const cur = el.value; el.innerHTML = opts; el.value = cur; });
+        } catch (e) { setMsg("sdpMsg", e.message, "err"); }
+        try {
           const its = (await api("/items")).data || [];
           const opts = `<option value="">— barang —</option>` + its.map((it) => `<option value="${it.id}">${it.sku ? it.sku + " · " : ""}${it.name}</option>`).join("");
           ["sdpItem", "pdpItem"].forEach((id) => { const el = $(id); const cur = el.value; el.innerHTML = opts; el.value = cur; });
@@ -8728,7 +8744,11 @@
           const rows = r.data || [];
           $("sdpBody").innerHTML = rows.map((x) => `<tr><td>${x.number}</td><td>${x.date.slice(0,10)}</td><td>${x.customer_name}</td>
             <td class="num">${money(x.amount)}</td><td class="num">${money(x.applied_amount)}</td><td class="num">${money(x.refunded_amount || 0)}</td><td class="num">${money(x.remaining)}</td><td>${x.bank_name || "Kas"}</td><td>${x.status}</td>
-            <td>${x.status === "POSTED" ? `<button class="ghost sdpVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
+            <td>${x.status === "POSTED" ? `<button class="ghost sdpVoid" data-id="${x.id}">Void</button>` : ""}${x.status === "POSTED" && Number(String(x.taxAmount || 0).replace(/[^\d.-]/g, "")) > 0 && !x.hasTaxInvoice ? ` <button class="ghost sdpTi" data-id="${x.id}" data-date="${x.date.slice(0,10)}" data-name="${(x.customer_name || "").replace(/"/g, "&quot;")}">Faktur Pajak</button>` : ""}</td></tr>`).join("");
+          $("sdpBody").querySelectorAll(".sdpTi").forEach((b) => b.onclick = async () => {
+            try { const rr = await api("/tax-invoices", { method: "POST", body: JSON.stringify({ date: b.dataset.date, direction: "OUT", partnerName: b.dataset.name, transactionCode: "04", downPaymentId: b.dataset.id, creditable: true }) }); setMsg("sdpMsg", `Faktur pajak uang muka ${rr.tax_invoice_no} terbit`, "ok"); await loadDpTab(); }
+            catch (e2) { setMsg("sdpMsg", e2.message, "err"); }
+          });
           $("sdpBody").querySelectorAll(".sdpVoid").forEach((b) => b.onclick = async () => {
             try { await api(`/sales-down-payments/${b.dataset.id}/void`, { method: "POST", body: "{}" }); setMsg("sdpMsg", "DP dibatalkan", "ok"); await loadDpTab(); }
             catch (e2) { setMsg("sdpMsg", e2.message, "err"); }
@@ -8740,7 +8760,11 @@
           const rows = r.data || [];
           $("pdpBody").innerHTML = rows.map((x) => `<tr><td>${x.number}</td><td>${x.date.slice(0,10)}</td><td>${x.supplier_name}</td>
             <td class="num">${money(x.amount)}</td><td class="num">${money(x.applied_amount)}</td><td class="num">${money(x.refunded_amount || 0)}</td><td class="num">${money(x.remaining)}</td><td>${x.bank_name || "Kas"}</td><td>${x.status}</td>
-            <td>${x.status === "POSTED" ? `<button class="ghost pdpVoid" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
+            <td>${x.status === "POSTED" ? `<button class="ghost pdpVoid" data-id="${x.id}">Void</button>` : ""}${x.status === "POSTED" && Number(String(x.taxAmount || 0).replace(/[^\d.-]/g, "")) > 0 && !x.hasTaxInvoice ? ` <button class="ghost pdpTi" data-id="${x.id}" data-date="${x.date.slice(0,10)}" data-name="${(x.supplier_name || "").replace(/"/g, "&quot;")}">Faktur Pajak</button>` : ""}</td></tr>`).join("");
+          $("pdpBody").querySelectorAll(".pdpTi").forEach((b) => b.onclick = async () => {
+            try { const rr = await api("/tax-invoices", { method: "POST", body: JSON.stringify({ date: b.dataset.date, direction: "IN", partnerName: b.dataset.name, transactionCode: "04", downPaymentId: b.dataset.id, creditable: true }) }); setMsg("pdpMsg", `Faktur pajak uang muka ${rr.tax_invoice_no} terbit`, "ok"); await loadDpTab(); }
+            catch (e2) { setMsg("pdpMsg", e2.message, "err"); }
+          });
           $("pdpBody").querySelectorAll(".pdpVoid").forEach((b) => b.onclick = async () => {
             try { await api(`/purchase-down-payments/${b.dataset.id}/void`, { method: "POST", body: "{}" }); setMsg("pdpMsg", "DP dibatalkan", "ok"); await loadDpTab(); }
             catch (e2) { setMsg("pdpMsg", e2.message, "err"); }
@@ -8780,7 +8804,7 @@
         try {
           const k = $("sdpKind").value;
           const body = { date: $("sdpDate").value, customerName: $("sdpName").value, amount: $("sdpAmount").value || "0", memo: $("sdpMemo").value };
-          if (k === "CASH") { if ($("sdpBank").value) body.bankAccountId = $("sdpBank").value; }
+          if (k === "CASH") { if ($("sdpBank").value) body.bankAccountId = $("sdpBank").value; if ($("sdpTax").value) body.taxId = $("sdpTax").value; }
           else if (k === "OPENING") body.opening = true;
           else body.items = [{ itemId: $("sdpItem").value || undefined, description: ($("sdpItem").selectedOptions[0] || {}).textContent || "", qty: $("sdpIqty").value || "1", unitPrice: $("sdpIprice").value || "0" }];
           const r = await api("/sales-down-payments", { method: "POST", body: JSON.stringify(body) });
@@ -8815,7 +8839,7 @@
         try {
           const k = $("pdpKind").value;
           const body = { date: $("pdpDate").value, supplierName: $("pdpName").value, amount: $("pdpAmount").value || "0", memo: $("pdpMemo").value };
-          if (k === "CASH") { if ($("pdpBank").value) body.bankAccountId = $("pdpBank").value; }
+          if (k === "CASH") { if ($("pdpBank").value) body.bankAccountId = $("pdpBank").value; if ($("pdpTax").value) body.taxId = $("pdpTax").value; }
           else if (k === "OPENING") body.opening = true;
           else body.items = [{ itemId: $("pdpItem").value || undefined, description: ($("pdpItem").selectedOptions[0] || {}).textContent || "", qty: $("pdpIqty").value || "1", unitPrice: $("pdpIprice").value || "0" }];
           const r = await api("/purchase-down-payments", { method: "POST", body: JSON.stringify(body) });

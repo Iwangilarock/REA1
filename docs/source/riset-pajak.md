@@ -611,7 +611,7 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   `pph23_withholdings`, `pph_final_withholdings` (migrasi 0128); diterima di body create faktur/bukti potong dan
   query `vat-return`, `vat-invoice-list`, `withholding-recap` (+`.csv`); UI select Cabang di tiga bagian tab Pajak.
   **F221**: PPh 23 item-level pada faktur penjualan (`sales_invoice_lines.pph23_object_code/pph23_rate/pph23_base/pph23_amount`, migrasi 0129),
-  withholding faktur otomatis dari jumlah PPh 23 baris (`BP23-<nomor>`), laporan `GET /reports/pph23-item-lines` (+`.csv`), UI kolom objek/tarif pada baris faktur. Sisa: DPP 11/12 PPN 12%.
+  withholding faktur otomatis dari jumlah PPh 23 baris (`BP23-<nomor>`), laporan `GET /reports/pph23-item-lines` (+`.csv`), UI kolom objek/tarif pada baris faktur. **F223**: PPN atas uang muka (DP) memakai `getTaxRate` + pref `tax.dppFactor` (11/12), faktur pajak uang muka & faktur pelunasan merujuk faktur uang muka (`is_down_payment`, `down_payment_id`, `down_payment_tax_invoice_id`, migrasi 0131), e-Faktur `FG_UANG_MUKA` + referensi.
 
 ---
 
@@ -621,7 +621,7 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
 |---|---|---|
 | Master Pajak (9 jenis: PPN_OUT, PPN_IN, PPH21, PPH23, PPH_FINAL, PPH_15, PPH_22, PPH_24, PPH_4_2) | BELUM | **SEBAGIAN** — CRUD + auto-seed + UI; 9 jenis (`0051_f46_tax_master_1721.sql:17-18`); belum akun penjualan/pembelian terpisah |
 | Data pajak perusahaan / Preferensi | BELUM (settings: npwp, tax_enabled, tax_rate) | **SEBAGIAN** — `company_settings` (`npwp`, `tax_enabled`, `tax_rate`, `default_pph21_rate`, `default_pph26_rate`) + `module_preferences.tax` (`taxEnabled`, `taxRate`, `defaultPph23Rate`, `defaultPph26Rate`, `defaultTransactionCode`); tanpa PKP/KLU/NITKU/DPP 11-12 |
-| PPN 12% / DPP 11/12 | BELUM | **SEBAGIAN** — tarif PPN di settings/module preferences; belum ada faktor DPP 11/12 otomatis |
+| PPN 12% / DPP 11/12 | BELUM | **SEBAGIAN** — F157/F222 faktor DPP di `createTaxInvoice`; F223 DP memakai `tax.dppFactor` (11/12) + PPN uang muka & faktur pajak uang muka/pelunasan |
 | Pajak faktur penjualan/pembelian | BELUM | **ADA** — `taxAmount` tingkat header faktur penjualan & pembelian, jurnal PPN `2110`/`1150`, impor PPN `purchase-import-vats` (3 route) |
 | Referensi kode pajak pada Barang & Jasa | BELUM | **ADA (F118)** — `items.tax_code_ref` (maks 30), `items.sales_tax_id` (PPN_OUT), `items.purchase_tax_id` (PPN_IN/PPH23) (`0090_f118_item_tax_reference.sql`); PPN faktur otomatis dari tarif master saat `taxAmount` kosong; `resolveItemTax`, `defaultItemTaxId`, `getTaxRate`, `taxFromRate` (`tax.service.ts`); test `test/f118-item-tax-reference.test.ts` |
 | Pajak uang muka & PPh 23 potong | BELUM | **ADA (SEBAGIAN)** — DP penjualan/pembelian 14 route (`down-payments.service.ts`); pemotongan PPh 23 via `pph23-withholdings` (4 route), PPh Final via `pph-final-withholdings` (4 route) |
