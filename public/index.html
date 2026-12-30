@@ -2361,6 +2361,16 @@
           <p id="whRecapSummary"></p>
           <table><thead><tr><th>Bulan</th><th>Jenis Pajak</th><th>Arah</th><th class="num">Jumlah</th><th class="num">DPP</th><th class="num">Pajak</th></tr></thead><tbody id="whRecapBody"></tbody></table>
 
+          <h4 style="font-size:13px;color:var(--mut);margin-top:16px">Rekap Tahunan Bukti Potong PPh 21 (1721-A1/A2/II/III)</h4>
+          <div class="row" style="margin-bottom:8px">
+            <label>Tahun (YYYY)<input id="recap1721Year" placeholder="2026" /></label>
+            <button id="recap1721Load">Tampilkan Rekap 1721</button>
+            <button id="recap1721Csv" class="ghost">CSV Rekap 1721</button>
+          </div>
+          <p id="recap1721Msg" class="msg"></p>
+          <p id="recap1721Summary"></p>
+          <table><thead><tr><th>No</th><th>Formulir</th><th>Nomor Bukti Potong</th><th>Tanggal</th><th>NPWP/NIK</th><th>Nama Penerima</th><th>Kode Objek</th><th class="num">Bruto</th><th class="num">PPh</th></tr></thead><tbody id="recap1721Body"></tbody></table>
+
           <h4 style="font-size:13px;color:var(--mut);margin-top:16px">Formulir 1111 (SPT Masa PPN)</h4>
           <div class="row" style="margin-bottom:8px">
             <label>PPN Disetor Dimuka<input id="vat1111Advance" type="number" step="0.01" /></label>
@@ -8530,6 +8540,19 @@
         } catch (e) { setMsg("whRecapMsg", e.message, "err"); }
       };
       $("whRecapCsv").onclick = () => { const qs = whRecapQuery(); downloadAuthed(`/reports/withholding-recap.csv${qs ? `?${qs}` : ""}`, "whRecapMsg"); };
+      // F219: Rekap tahunan bukti potong PPh 21 (Formulir 1721).
+      const recap1721Qs = () => { const y = $("recap1721Year").value.trim(); return y ? `?year=${encodeURIComponent(y)}` : ""; };
+      $("recap1721Load").onclick = async () => {
+        try {
+          const r = await api(`/reports/pph21-1721-recap${recap1721Qs()}`);
+          const h = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+          $("recap1721Body").innerHTML = (r.rows || []).map((x) => `<tr><td>${x.no}</td><td>${h(x.form)}</td><td>${h(x.number)}</td><td>${h(x.date)}</td><td>${h(x.npwp || x.nik)}</td><td>${h(x.name)}</td><td>${h(x.objectCode)}</td><td class="num">${money(x.grossAmount)}</td><td class="num">${money(x.pphAmount)}</td></tr>`).join("");
+          const bf = r.byForm || {};
+          $("recap1721Summary").innerHTML = `Rekap 1721 ${r.year} · ${r.count} bukti potong · A1 <b>${bf["1721-A1"]?.count ?? 0}</b> · A2 <b>${bf["1721-A2"]?.count ?? 0}</b> · II <b>${bf["1721-II"]?.count ?? 0}</b> · III <b>${bf["1721-III"]?.count ?? 0}</b> · Bruto <b>${money(r.totals.grossAmount)}</b> · PPh <b>${money(r.totals.pphAmount)}</b>`;
+          setMsg("recap1721Msg", `Rekap 1721: ${r.count} bukti potong`, "ok");
+        } catch (e) { setMsg("recap1721Msg", e.message, "err"); }
+      };
+      $("recap1721Csv").onclick = () => { downloadAuthed(`/reports/pph21-1721-recap.csv${recap1721Qs()}`, "recap1721Msg"); };
       function vat1111Query() {
         const prior = $("vatPrior").value;
         const advance = $("vat1111Advance").value;

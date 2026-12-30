@@ -530,6 +530,11 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   `Jenis Penghasilan`, `Jenis Identitas`, `NPWP/NIK`, `Nama Penerima`, `Alamat Penerima`, `Penghasilan Bruto`,
   `Dasar Pemotongan (%)`, `Dasar Pengenaan`, `Tarif (%)`, `PPh Dipotong`, `Fasilitas`, `Nomor SKB/SKD`, `Keterangan`.
   Dasar Pengenaan = Bruto × Dasar Pemotongan / 100 (pembulatan ke rupiah terdekat).
+- **Rekap tahunan bukti potong 1721 (F219)**: `GET /reports/pph21-1721-recap?year=YYYY` (+`.csv`) —
+  satu daftar per tahun untuk Formulir 1721: payroll pegawai tetap → **1721-A1**; `pph21_withholdings`
+  `POSTED` `WITHHELD` tahun itu: KOP `21-100-01` → 1721-A1, `21-100-02` → 1721-A2, `21-4*` → 1721-III,
+  KOP 21 lainnya & PPh 26 → 1721-II. Ringkasan per formulir (`byForm`) + total; VOID dikecualikan;
+  `year` bukan YYYY → 400; UI tab Pajak bagian "Rekap Tahunan Bukti Potong PPh 21".
 
 ### 2.19 SPT PPh 23 & ekspor ePPh 2326 / ePPh 1771
 
@@ -596,6 +601,7 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   `pph21_withholdings`, `pph23_withholdings`, `pph_final_withholdings` (jenis `PPH21|PPH23|PPH15|PPH42|PPH22|PPH24|PPH26|PPH_FINAL`),
   filter `year`/`month`/`kind`/`type` (`WITHHELD|RECEIVED`), ringkasan total, per jenis, per arah, baris di-group
   per bulan × jenis × arah, status VOID dikecualikan; UI tab Pajak bagian "Rekap PPh Potong/Pungut per Masa".
+  **F219**: rekap tahunan bukti potong 1721 (A1/A2/II/III) `GET /reports/pph21-1721-recap` (+`.csv`), UI tab Pajak.
   Sisa: belum ada filter cabang.
 
 ---

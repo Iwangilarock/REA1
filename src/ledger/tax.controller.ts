@@ -23,6 +23,10 @@ import {
   withholdingRecapCsv as withholdingRecapCsvSvc,
 } from "./withholding-recap.service.js";
 import {
+  pph21Recap1721 as pph21Recap1721Svc,
+  pph21Recap1721Csv as pph21Recap1721CsvSvc,
+} from "./pph21-recap.service.js";
+import {
   createSerial,
   createTax,
   createTaxInvoice,
@@ -524,6 +528,24 @@ export class TaxController {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
     const table = await withholdingRecapCsvSvc(db, ctx.companyId, { year, month, kind, type });
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
+    res.status(200).send(toCsv(table.header, table.rows));
+  }
+
+  // F219: Rekap tahunan bukti potong PPh 21 (Formulir 1721-A1/A2/II/III) + CSV.
+  @Get("reports/pph21-1721-recap")
+  async pph21Recap1721(@Req() req: Request, @Query("year") year?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    return pph21Recap1721Svc(db, ctx.companyId, year);
+  }
+
+  @Get("reports/pph21-1721-recap.csv")
+  async pph21Recap1721Csv(@Req() req: Request, @Res() res: Response, @Query("year") year?: string) {
+    const { db, ctx } = await ctxOf(req);
+    await requireModulePermission(db, ctx, "tax");
+    const table = await pph21Recap1721CsvSvc(db, ctx.companyId, year);
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));
