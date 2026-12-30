@@ -1478,3 +1478,11 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - UI: `public/index.html` — bagian "Rekap PPh Potong/Pungut per Masa (21/23/15/4(2)/22/24/26/Final)" di tab Pajak (tahun, bulan, jenis, arah) + tombol "Tampilkan Rekap PPh" dan "CSV Rekap PPh", tabel 6 kolom + ringkasan.
 - Test: `test/f214-withholding-recap.test.ts` (3 test) — gabungan PPh 21/23/4(2)/22/Final, VOID dikecualikan, total summary/byKind/byType, filter tahun/bulan/jenis/type, validasi 7 parameter tidak sah → 400, CSV header/nama file/isi.
 - Docs: `docs/source/riset-pajak.md` §2.21 — sisa "rekap 1721/23/15/4(2)" ditutup F214; sisa tinggal filter cabang.
+
+### F215 — Kode Objek Pajak PPh 23 (Bukti Potong, ePPh 2326, XML Coretax BPPU)
+- Migrasi: `db/migrations/0124_f215_pph23_object_code.sql` — `pph23_withholdings.tax_object_code` (default `''`) + index `(company_id, tax_object_code)`.
+- Service: `src/ledger/pph23.service.ts` — `PPH23_OBJECT_CODES` (11 kode DJP: 24-102-01, 24-103-01, 24-104-01..07, 24-105-01, 24-106-01), `normalizeObjectCode` (format `XX-XXX-XX`, invalid → 400), `taxObjectCode` diterima `createPph23Withholding`, `recordAutoPph23Withholding` (kode invalid diabaikan agar pembayaran tidak gagal), `getPph23Withholding`/list mengembalikan `taxObjectCode`, `pph23Bupot` menyertakan `tax_object_code`. `src/ledger/epph.service.ts` — baris PPh 23 ePPh 2326 mengisi `objectCode` dari `tax_object_code`. `src/ledger/coretax.service.ts` — XML BPPU PPh 23 memakai `w.tax_object_code` (sebelumnya NULL).
+- Route: `src/ledger/tax.controller.ts` — `GET /api/v1/pph23-object-codes`, `taxObjectCode` di `POST /api/v1/pph23-withholdings`, `taxObjectCode` diterima di pembayaran pembelian (`purchasing.controller.ts`) dan penerimaan penjualan (`sales.controller.ts`).
+- UI: `public/index.html` — input "Kode Objek" dengan datalist dari `/pph23-object-codes` di form Bukti Potong PPh 23, kode tampil di kolom Objek tabel.
+- Test: `test/f215-pph23-object-code.test.ts` (1 test) — daftar kode, simpan/baca `taxObjectCode`, kode invalid → 400, bukti potong & ePPh 2326 memuat kode.
+- Docs: `docs/source/riset-pajak.md` §2.19 — keterbatasan "kode objek pajak PPh 23 kosong" ditutup F215.

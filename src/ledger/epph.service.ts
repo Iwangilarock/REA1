@@ -112,6 +112,7 @@ interface Pph23Row {
   counterpart_name: string;
   npwp: string;
   tax_object: string;
+  tax_object_code: string;
   base_amount: string;
   rate: string;
   amount: string;
@@ -141,7 +142,7 @@ export async function epph2326(db: Queryable, companyId: string, month: string) 
   const signer = await companyName(db, companyId);
   const p23 = await db.query<Pph23Row>(
     `SELECT w.number, w.date, w.counterpart_name, COALESCE(c.npwp, '') AS npwp,
-            w.tax_object, w.base_amount, w.rate, w.amount
+            w.tax_object, w.tax_object_code, w.base_amount, w.rate, w.amount
        FROM pph23_withholdings w
        LEFT JOIN contacts c ON c.id = w.contact_id
       WHERE w.company_id = $1 AND w.type = 'WITHHELD' AND w.status = 'POSTED'
@@ -179,7 +180,7 @@ export async function epph2326(db: Queryable, companyId: string, month: string) 
         dob: null,
         passport: "",
         kitas: "",
-        objectCode: "",
+        objectCode: r.tax_object_code || "",
         objectName: r.tax_object,
         signer,
         grossAmount: fmt(dec(r.base_amount)),

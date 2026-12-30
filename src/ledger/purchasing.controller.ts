@@ -202,7 +202,7 @@ export class PurchasingController {
       invoiceId: string; bankAccountId: string; date: string; amount: string | number;
       memo?: string; debitAccountId?: string;
       withholdingAmount?: string | number; withholdingNumber?: string;
-      taxObject?: string; withholdingRate?: string | number;
+      taxObject?: string; taxObjectCode?: string; withholdingRate?: string | number;
     },
   ) {
     const { db, ctx } = await ctxOf(req);

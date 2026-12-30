@@ -541,8 +541,10 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
 - **Status di accurate-replica**: **ADA** (F55) — ekspor CSV ePPh 2326 (`GET /reports/epph-2326`,
   `GET /reports/epph-2326.csv?month=YYYY-MM`, `src/ledger/epph.service.ts`) dan ePPh 1771
   (`GET /reports/epph-1771`, `GET /reports/epph-1771.csv?year=YYYY`), UI tab Pajak bagian
-  "ePPh 2326 dan ePPh 1771". Keterbatasan: kode objek pajak PPh 23 kosong (kolom tidak ada di
-  `pph23_withholdings`), NTPN kosong, lampiran selain PPh 23 belum diisi; header mengikuti format
+  "ePPh 2326 dan ePPh 1771". **F215**: kode objek pajak PPh 23 (`pph23_withholdings.tax_object_code`,
+  format `XX-XXX-XX`, daftar `GET /api/v1/pph23-object-codes`, tampil di bukti potong & ePPh 2326
+  serta XML Coretax BPPU; dikirim dari form bukti potong/pembayaran pembelian/penerimaan penjualan).
+  Keterbatasan: NTPN kosong, lampiran selain PPh 23 belum diisi; header mengikuti format
   impor DJP yang terdokumentasi publik, belum diverifikasi terhadap template resmi terbaru.
 
 ### 2.20 SPT PPh 15

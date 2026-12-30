@@ -186,7 +186,7 @@ export async function buildCoretaxXml(
   } else {
     // BPPU: PPh 23 + PPh 4(2)/15/22/24 (unifikasi), gabungan
     const pph23 = await db.query<UnifikasiRow>(
-      `SELECT w.date, 'PPH_23' AS tax_kind, w.tax_object, NULL::text AS tax_object_code,
+      `SELECT w.date, 'PPH_23' AS tax_kind, w.tax_object, w.tax_object_code,
               w.base_amount, w.rate, w.counterpart_name, COALESCE(c.npwp, '') AS partner_npwp,
               w.number AS document_number
          FROM pph23_withholdings w

@@ -1098,7 +1098,7 @@ export async function createPurchasePayment(
     memo?: string; debitAccountId?: string;
     withholdingAmount?: string | number; withholdingNumber?: string;
     withholdingBase?: string | number;
-    taxObject?: string; withholdingRate?: string | number;
+    taxObject?: string; taxObjectCode?: string; withholdingRate?: string | number;
     withholdingKind?: string;
   },
 ) {
@@ -1224,6 +1224,7 @@ export async function createPurchasePayment(
       counterpartName: inv.supplier_name,
       contactId: inv.contact_id,
       taxObject: body.taxObject,
+      taxObjectCode: body.taxObjectCode,
       baseAmount: withholdingDpp,
       rate: withholdingRate,
       amount: withholding,

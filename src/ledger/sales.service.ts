@@ -1396,7 +1396,7 @@ export async function createSalesReceipt(
     currencyCode?: string; exchangeRate?: string | number;
     withholdingAmount?: string | number; withholdingNumber?: string;
     withholdingBase?: string | number;
-    taxObject?: string; withholdingRate?: string | number; withholdingKind?: string;
+    taxObject?: string; taxObjectCode?: string; withholdingRate?: string | number; withholdingKind?: string;
   },
 ) {
   await assertModuleEnabled(db, ctx.companyId, "sales");
@@ -1512,6 +1512,7 @@ export async function createSalesReceipt(
       counterpartName: inv.customer_name,
       contactId: inv.contact_id,
       taxObject: body.taxObject,
+      taxObjectCode: body.taxObjectCode,
       baseAmount: applied,
       rate: withholdingRate,
       amount: baseWithholding,

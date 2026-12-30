@@ -10,6 +10,28 @@ function dateOnly(v: string | Date | null): string | null {
   return v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10);
 }
 
+// F215: daftar kode objek pajak PPh 23 (format DJP XX-XXX-XX).
+export const PPH23_OBJECT_CODES = [
+  { code: "24-102-01", name: "Sewa dan penghasilan lain sehubungan dengan penggunaan harta" },
+  { code: "24-103-01", name: "Bunga (kecuali bunga deposito/tabungan dan obligasi)" },
+  { code: "24-104-01", name: "Jasa Teknik" },
+  { code: "24-104-02", name: "Jasa Manajemen" },
+  { code: "24-104-03", name: "Jasa Konsultan" },
+  { code: "24-104-04", name: "Jasa Lainnya" },
+  { code: "24-104-05", name: "Jasa Katering / Tata Boga" },
+  { code: "24-104-06", name: "Jasa Pengangkutan / Ekspedisi" },
+  { code: "24-104-07", name: "Jasa Pelayanan Pelabuhan" },
+  { code: "24-105-01", name: "Dividen" },
+  { code: "24-106-01", name: "Royalti" },
+];
+const OBJECT_CODE_RE = /^\d{2}-\d{3}-\d{2}$/;
+
+function normalizeObjectCode(v: unknown): string {
+  const code = typeof v === "string" ? v.trim() : "";
+  if (code && !OBJECT_CODE_RE.test(code)) throw new LedgerError("Invalid taxObjectCode (format XX-XXX-XX)", 400);
+  return code;
+}
+
 async function accountByCode(db: Queryable, companyId: string, code: string): Promise<{ id: string; type: string }> {
   const r = await db.query<{ id: string; type: string }>(
     `SELECT id, type FROM accounts WHERE company_id = $1 AND code = $2`,
@@ -20,7 +42,7 @@ async function accountByCode(db: Queryable, companyId: string, code: string): Pr
 }
 
 const WITHHOLDING_SELECT = `SELECT w.id, w.number, w.date, w.type, w.counterpart_name, w.contact_id,
-       w.tax_object, w.base_amount, w.rate, w.amount,
+       w.tax_object, w.tax_object_code, w.base_amount, w.rate, w.amount,
        w.expense_account_id, ea.name AS expense_account_name,
        w.revenue_account_id, ra.name AS revenue_account_name,
        w.bank_account_id, ba.name AS bank_account_name,
@@ -35,7 +57,7 @@ const WITHHOLDING_SELECT = `SELECT w.id, w.number, w.date, w.type, w.counterpart
 
 interface WithholdingRow {
   id: string; number: string; date: string | Date; type: string;
-  counterpart_name: string; contact_id: string | null; tax_object: string;
+  counterpart_name: string; contact_id: string | null; tax_object: string; tax_object_code: string;
   base_amount: string; rate: string; amount: string;
   expense_account_id: string | null; expense_account_name: string | null;
   revenue_account_id: string | null; revenue_account_name: string | null;
@@ -54,6 +76,7 @@ function withholdingJson(r: WithholdingRow) {
     counterpartName: r.counterpart_name,
     contactId: r.contact_id,
     taxObject: r.tax_object,
+    taxObjectCode: r.tax_object_code ?? "",
     baseAmount: fmt(dec(r.base_amount)),
     rate: fmt(dec(r.rate)),
     amount: fmt(dec(r.amount)),
@@ -126,6 +149,7 @@ export async function createPph23Withholding(
     counterpartName?: string;
     contactId?: string | null;
     taxObject?: string;
+    taxObjectCode?: string;
     baseAmount?: string | number;
     rate?: string | number;
     expenseAccountId?: string | null;
@@ -142,6 +166,7 @@ export async function createPph23Withholding(
   if (!counterpartName) throw new LedgerError("counterpartName required", 400);
   const taxObject = typeof body?.taxObject === "string" ? body.taxObject.trim() : "";
   if (!taxObject) throw new LedgerError("taxObject required", 400);
+  const taxObjectCode = normalizeObjectCode(body?.taxObjectCode);
 
   if (body?.baseAmount === undefined || body?.baseAmount === null || body?.baseAmount === "") {
     throw new LedgerError("baseAmount required", 400);
@@ -242,12 +267,12 @@ export async function createPph23Withholding(
   const id = randomUUID();
   await db.query(
     `INSERT INTO pph23_withholdings
-       (id, company_id, number, date, type, counterpart_name, contact_id, tax_object,
+       (id, company_id, number, date, type, counterpart_name, contact_id, tax_object, tax_object_code,
         base_amount, rate, amount, expense_account_id, revenue_account_id, bank_account_id,
         journal_id, note)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
     [
-      id, ctx.companyId, number, date, type, counterpartName, contactId, taxObject,
+      id, ctx.companyId, number, date, type, counterpartName, contactId, taxObject, taxObjectCode,
       fmt(baseAmount), fmt(rate), fmt(amount), expenseAccountId, revenueAccountId,
       bank.id, journal.id, typeof body?.note === "string" ? body.note : "",
     ],
@@ -763,10 +788,10 @@ export async function pph23Bupot(db: Queryable, companyId: string, month?: strin
   if (!/^\d{4}-\d{2}$/.test(m)) throw new LedgerError("month must be YYYY-MM", 400);
   const r = await db.query<{
     number: string; date: string; counterpart_name: string; npwp: string;
-    tax_object: string; base_amount: string; rate: string; amount: string;
+    tax_object: string; tax_object_code: string; base_amount: string; rate: string; amount: string;
   }>(
     `SELECT w.number, w.date, w.counterpart_name, COALESCE(c.npwp, '') AS npwp,
-            w.tax_object, w.base_amount, w.rate, w.amount
+            w.tax_object, w.tax_object_code, w.base_amount, w.rate, w.amount
        FROM pph23_withholdings w
        LEFT JOIN contacts c ON c.id = w.contact_id
       WHERE w.company_id = $1 AND w.type = 'WITHHELD' AND w.status = 'POSTED'
@@ -787,6 +812,7 @@ export async function pph23Bupot(db: Queryable, companyId: string, month?: strin
       counterpart_name: row.counterpart_name,
       npwp: row.npwp,
       tax_object: row.tax_object,
+      tax_object_code: row.tax_object_code ?? "",
       base_amount: fmt(base),
       rate: fmt(dec(row.rate)),
       amount: fmt(amount),
@@ -825,6 +851,7 @@ export async function recordAutoPph23Withholding(
     counterpartName: string;
     contactId?: string | null;
     taxObject?: string;
+    taxObjectCode?: string;
     baseAmount: bigint;
     rate?: bigint | null;
     amount: bigint;
@@ -846,15 +873,17 @@ export async function recordAutoPph23Withholding(
   }
   const number = await nextNumber(db, ctx.companyId, "BP23", "pph23_withholdings", undefined, ctx.userId);
   const id = randomUUID();
+  const rawCode = typeof input.taxObjectCode === "string" ? input.taxObjectCode.trim() : "";
+  const taxObjectCode = OBJECT_CODE_RE.test(rawCode) ? rawCode : "";
   await db.query(
     `INSERT INTO pph23_withholdings
-       (id, company_id, number, date, type, counterpart_name, contact_id, tax_object,
+       (id, company_id, number, date, type, counterpart_name, contact_id, tax_object, tax_object_code,
         base_amount, rate, amount, bank_account_id, journal_id, note,
         certificate_number, source_type, source_id, auto_generated)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,true)`,
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,true)`,
     [
       id, ctx.companyId, number, input.date, input.type, input.counterpartName,
-      input.contactId ?? null, (input.taxObject || "Jasa").trim() || "Jasa",
+      input.contactId ?? null, (input.taxObject || "Jasa").trim() || "Jasa", taxObjectCode,
       fmt(input.baseAmount), fmt(rate), fmt(input.amount), input.bankAccountId, input.journalId,
       input.note ?? "", input.certificateNumber, input.sourceType, input.sourceId,
     ],

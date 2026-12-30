@@ -2482,6 +2482,7 @@
             <label>Tanggal<input id="p23Date" type="date" /></label>
             <label>Nama Lawan<input id="p23Name" /></label>
             <label>Objek Pajak<input id="p23Object" placeholder="Jasa konsultan" /></label>
+            <label>Kode Objek<input id="p23Code" list="p23ObjList" placeholder="24-104-01" /><datalist id="p23ObjList"></datalist></label>
             <label>Dasar (Bruto)<input id="p23Base" type="number" step="0.01" /></label>
             <label>Tarif %<input id="p23Rate" type="number" step="0.01" /></label>
             <label>Akun Beban/Pendapatan<select id="p23Acc"></select></label>
@@ -8089,9 +8090,14 @@
           fill("p21RevAcc", "REVENUE");
         } catch (e) { setMsg("p23Msg", e.message, "err"); }
         try {
+          try {
+          const oc = await api("/pph23-object-codes");
+          $("p23ObjList").innerHTML = (oc.data?.rows || []).map((x) => `<option value="${x.code}">${x.name}</option>`).join("");
+        } catch (e) {}
+        try {
           const r = await api("/pph23-withholdings");
           $("p23Body").innerHTML = (r.data || []).map((x) => `<tr><td>${x.number}</td><td>${x.date}</td>
-            <td>${x.type === "WITHHELD" ? "Dipotong" : "Dikenakan"}</td><td>${x.counterpartName}</td><td>${x.taxObject}</td>
+            <td>${x.type === "WITHHELD" ? "Dipotong" : "Dikenakan"}</td><td>${x.counterpartName}</td><td>${x.taxObject}${x.taxObjectCode ? ` <small>${x.taxObjectCode}</small>` : ""}</td>
             <td class="num">${money(x.baseAmount)}</td><td class="num">${money(x.rate)}</td><td class="num">${money(x.amount)}</td><td>${x.status}</td>
             <td>${x.status === "POSTED" ? `<button class="ghost p23Void" data-id="${x.id}">Void</button>` : ""}</td></tr>`).join("");
           $("p23Body").querySelectorAll(".p23Void").forEach((b) => b.onclick = async () => {
@@ -9035,7 +9041,7 @@
       };
       $("p23Save").onclick = async () => {
         try {
-          const body = { date: $("p23Date").value, type: $("p23Type").value, counterpartName: $("p23Name").value, taxObject: $("p23Object").value, baseAmount: $("p23Base").value, bankAccountId: $("p23Bank").value, note: $("p23Note").value };
+          const body = { date: $("p23Date").value, type: $("p23Type").value, counterpartName: $("p23Name").value, taxObject: $("p23Object").value, taxObjectCode: $("p23Code").value, baseAmount: $("p23Base").value, bankAccountId: $("p23Bank").value, note: $("p23Note").value };
           if ($("p23Rate").value) body.rate = $("p23Rate").value;
           if ($("p23Type").value === "WITHHELD") body.expenseAccountId = $("p23Acc").value; else body.revenueAccountId = $("p23Acc").value;
           const r = await api("/pph23-withholdings", { method: "POST", body: JSON.stringify(body) });

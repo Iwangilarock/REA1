@@ -226,7 +226,7 @@ export class SalesController {
       invoiceId: string; bankAccountId: string; date: string; amount: string | number; memo?: string;
       currencyCode?: string; exchangeRate?: string | number;
       withholdingAmount?: string | number; withholdingNumber?: string;
-      taxObject?: string; withholdingRate?: string | number; withholdingKind?: string;
+      taxObject?: string; taxObjectCode?: string; withholdingRate?: string | number; withholdingKind?: string;
     },
   ) {
     const { db, ctx } = await ctxOf(req);

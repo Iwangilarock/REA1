@@ -68,6 +68,7 @@ import {
   pph21SptCsv,
   pph21Summary,
   pph21SummaryCsv,
+  PPH23_OBJECT_CODES,
   pph23Bupot,
   pph23BupotCsv,
   pph23Return,
@@ -1078,6 +1079,11 @@ export class TaxController {
     res.status(200).send(toCsv(table.header, table.rows));
   }
 
+  @Get("pph23-object-codes")
+  pph23ObjectCodes() {
+    return { rows: PPH23_OBJECT_CODES };
+  }
+
   @Get("pph23-withholdings")
   async pph23List(
     @Req() req: Request,
@@ -1106,6 +1112,7 @@ export class TaxController {
       counterpartName?: string;
       contactId?: string | null;
       taxObject?: string;
+      taxObjectCode?: string;
       baseAmount?: string | number;
       rate?: string | number;
       expenseAccountId?: string | null;
