@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal, reverseJournal } from "../ledger.js";
+import { resolveTaxBranchId } from "./tax-branch.js";
 import { isValidDateStr } from "./terms.js";
 import { getModulePreferenceValues } from "./module-preferences.service.js";
 
@@ -205,10 +206,12 @@ export async function createPph21Withholding(
     revenueAccountId?: string | null;
     bankAccountId?: string;
     note?: string;
+    branchId?: string | null;
   },
 ) {
   const date = body?.date;
   if (!date || !isValidDateStr(date)) throw new LedgerError("Invalid date", 400);
+  const branchId = await resolveTaxBranchId(db, ctx.companyId, body?.branchId);
   const taxKind = body?.taxKind ? String(body.taxKind) : "PPH_21";
   if (!(PPH21_KINDS as readonly string[]).includes(taxKind)) throw new LedgerError("Invalid tax kind", 400);
   const type = body?.type;
@@ -340,8 +343,8 @@ export async function createPph21Withholding(
         counterpart_passport, counterpart_kitas, counterpart_receipt_number, status_tax_exemption,
         tax_certificate, tax_object_code, tax_object, gross_amount, deemed, rate, amount,
         document_type, document_number, document_date, contact_id, expense_account_id,
-        revenue_account_id, bank_account_id, journal_id, note)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32)`,
+        revenue_account_id, bank_account_id, journal_id, note, branch_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33)`,
     [
       id, ctx.companyId, number, date, taxKind, type, counterpartName,
       optionalStr(body?.counterpartTin, 30),
@@ -361,7 +364,7 @@ export async function createPph21Withholding(
       optionalStr(body?.documentNumber, 60),
       documentDate,
       contactId, expenseAccountId, revenueAccountId, bank.id, journal.id,
-      typeof body?.note === "string" ? body.note : "",
+      typeof body?.note === "string" ? body.note : "", branchId,
     ],
   );
   await audit(db, {

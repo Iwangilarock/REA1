@@ -250,7 +250,7 @@ export class TaxController {
       date: string; direction: string; partnerName: string; dpp?: string | number; ppn?: string | number;
       ppnbm?: string | number; description?: string; salesInvoiceId?: string; prefix?: string;
       partnerNpwp?: string; transactionCode?: string; format?: string;
-      purchaseInvoiceId?: string; taxInvoiceNo?: string;
+      purchaseInvoiceId?: string; taxInvoiceNo?: string; branchId?: string | null;
     },
   ) {
     const { db, ctx } = await ctxOf(req);
@@ -446,10 +446,11 @@ export class TaxController {
     @Query("priorCredit") priorCredit?: string,
     @Query("type") type?: string,
     @Query("creditable") creditable?: string,
+    @Query("branchId") branchId?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    return vatReturn(db, ctx.companyId, month, priorCredit, { type, creditable });
+    return vatReturn(db, ctx.companyId, month, priorCredit, { type, creditable, branchId });
   }
 
   @Get("reports/vat-return.csv")
@@ -460,10 +461,11 @@ export class TaxController {
     @Query("priorCredit") priorCredit?: string,
     @Query("type") type?: string,
     @Query("creditable") creditable?: string,
+    @Query("branchId") branchId?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    const table = await vatReturnCsv(db, ctx.companyId, month, priorCredit, { type, creditable });
+    const table = await vatReturnCsv(db, ctx.companyId, month, priorCredit, { type, creditable, branchId });
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));
@@ -478,10 +480,11 @@ export class TaxController {
     @Query("from") from?: string,
     @Query("to") to?: string,
     @Query("creditable") creditable?: string,
+    @Query("branchId") branchId?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    return vatInvoiceListSvc(db, ctx.companyId, { type, month, from, to, creditable });
+    return vatInvoiceListSvc(db, ctx.companyId, { type, month, from, to, creditable, branchId });
   }
 
   @Get("reports/vat-invoice-list.csv")
@@ -493,10 +496,11 @@ export class TaxController {
     @Query("from") from?: string,
     @Query("to") to?: string,
     @Query("creditable") creditable?: string,
+    @Query("branchId") branchId?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    const table = await vatInvoiceListCsvSvc(db, ctx.companyId, { type, month, from, to, creditable });
+    const table = await vatInvoiceListCsvSvc(db, ctx.companyId, { type, month, from, to, creditable, branchId });
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));
@@ -510,10 +514,11 @@ export class TaxController {
     @Query("month") month?: string,
     @Query("kind") kind?: string,
     @Query("type") type?: string,
+    @Query("branchId") branchId?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    return withholdingRecapSvc(db, ctx.companyId, { year, month, kind, type });
+    return withholdingRecapSvc(db, ctx.companyId, { year, month, kind, type, branchId });
   }
 
   @Get("reports/withholding-recap.csv")
@@ -524,10 +529,11 @@ export class TaxController {
     @Query("month") month?: string,
     @Query("kind") kind?: string,
     @Query("type") type?: string,
+    @Query("branchId") branchId?: string,
   ) {
     const { db, ctx } = await ctxOf(req);
     await requireModulePermission(db, ctx, "tax");
-    const table = await withholdingRecapCsvSvc(db, ctx.companyId, { year, month, kind, type });
+    const table = await withholdingRecapCsvSvc(db, ctx.companyId, { year, month, kind, type, branchId });
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${table.filename}"`);
     res.status(200).send(toCsv(table.header, table.rows));
@@ -1197,6 +1203,7 @@ export class TaxController {
       revenueAccountId?: string | null;
       bankAccountId?: string;
       note?: string;
+      branchId?: string | null;
     },
   ) {
     const { db, ctx } = await ctxOf(req);
@@ -1334,6 +1341,7 @@ export class TaxController {
       revenueAccountId?: string | null;
       bankAccountId?: string;
       note?: string;
+      branchId?: string | null;
     },
   ) {
     const { db, ctx } = await ctxOf(req);
@@ -1566,7 +1574,7 @@ export class TaxController {
       deemed?: string | number; rate?: string | number; documentType?: string;
       documentNumber?: string; documentDate?: string | null; contactId?: string | null;
       expenseAccountId?: string | null; revenueAccountId?: string | null;
-      bankAccountId?: string; note?: string;
+      bankAccountId?: string; note?: string; branchId?: string | null;
     },
   ) {
     const { db, ctx } = await ctxOf(req);

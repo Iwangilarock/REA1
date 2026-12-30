@@ -2324,6 +2324,7 @@
             <label>Kredit Pajak Sebelumnya<input id="vatPrior" type="number" step="0.01" /></label>
             <label>Tipe Pelaporan<select id="vatType"><option value="ALL">Keduanya (Masukan &amp; Keluaran)</option><option value="OUTPUT">Keluaran</option><option value="INPUT">Masukan</option></select></label>
             <label>Status Kredit Masukan<select id="vatCreditable"><option value="ALL">Semua</option><option value="CREDITED">Dikreditkan</option><option value="NOT_CREDITED">Tidak Dikreditkan</option></select></label>
+            <label>Cabang<select id="vatBranch"><option value="">Semua cabang</option></select></label>
             <button id="vatLoad">Hitung</button>
             <button id="vatCsv" class="ghost">CSV SPT PPN</button>
           </div>
@@ -2341,6 +2342,7 @@
             <label>Dari<input id="vatListFrom" type="date" /></label>
             <label>Sampai<input id="vatListTo" type="date" /></label>
             <label>Status Kredit<select id="vatListCreditable"><option value="ALL">Semua</option><option value="CREDITED">Dikreditkan</option><option value="NOT_CREDITED">Tidak Dikreditkan</option></select></label>
+            <label>Cabang<select id="vatListBranch"><option value="">Semua cabang</option></select></label>
             <button id="vatListLoad">Tampilkan Daftar PPN</button>
             <button id="vatListCsv" class="ghost">CSV Daftar PPN</button>
           </div>
@@ -2354,6 +2356,7 @@
             <label>Bulan (YYYY-MM)<input id="whRecapMonth" placeholder="2026-01" /></label>
             <label>Jenis<select id="whRecapKind"><option value="">Semua</option><option value="PPH21">PPh 21</option><option value="PPH23">PPh 23</option><option value="PPH15">PPh 15</option><option value="PPH42">PPh 4(2)</option><option value="PPH22">PPh 22</option><option value="PPH24">PPh 24</option><option value="PPH26">PPh 26</option><option value="PPH_FINAL">PPh Final</option></select></label>
             <label>Arah<select id="whRecapType"><option value="ALL">Semua</option><option value="WITHHELD">Dipotong</option><option value="RECEIVED">Diterima</option></select></label>
+            <label>Cabang<select id="whRecapBranch"><option value="">Semua cabang</option></select></label>
             <button id="whRecapLoad">Tampilkan Rekap PPh</button>
             <button id="whRecapCsv" class="ghost">CSV Rekap PPh</button>
           </div>
@@ -8059,6 +8062,10 @@
       };
 
       async function loadTaxTab() {
+        api("/branches").then((r) => {
+          const opts = `<option value="">Semua cabang</option>` + ((r && (r.data || r)) || []).map((b) => `<option value="${b.id}">${String(b.name || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]))}</option>`).join("");
+          ["vatBranch", "vatListBranch", "whRecapBranch"].forEach((id) => { const el = $(id); if (el) { const cur = el.value; el.innerHTML = opts; el.value = cur; } });
+        }).catch(() => {});
         const today = new Date().toISOString().slice(0, 10);
         if (!$("tiDate").value) $("tiDate").value = today;
         if (!$("tnDate").value) $("tnDate").value = today;
@@ -8484,6 +8491,7 @@
         if ($("vatPrior").value) q.set("priorCredit", $("vatPrior").value);
         if ($("vatType").value && $("vatType").value !== "ALL") q.set("type", $("vatType").value);
         if ($("vatCreditable").value && $("vatCreditable").value !== "ALL") q.set("creditable", $("vatCreditable").value);
+        if ($("vatBranch") && $("vatBranch").value) q.set("branchId", $("vatBranch").value);
         return q.toString();
       };
       $("vatLoad").onclick = async () => {
@@ -8507,6 +8515,7 @@
         if ($("vatListFrom").value) q.set("from", $("vatListFrom").value);
         if ($("vatListTo").value) q.set("to", $("vatListTo").value);
         if ($("vatListCreditable").value && $("vatListCreditable").value !== "ALL") q.set("creditable", $("vatListCreditable").value);
+        if ($("vatListBranch") && $("vatListBranch").value) q.set("branchId", $("vatListBranch").value);
         return q.toString();
       };
       $("vatListLoad").onclick = async () => {
@@ -8527,6 +8536,7 @@
         if ($("whRecapMonth").value) q.set("month", $("whRecapMonth").value.trim());
         if ($("whRecapKind").value) q.set("kind", $("whRecapKind").value);
         if ($("whRecapType").value && $("whRecapType").value !== "ALL") q.set("type", $("whRecapType").value);
+        if ($("whRecapBranch") && $("whRecapBranch").value) q.set("branchId", $("whRecapBranch").value);
         return q.toString();
       };
       $("whRecapLoad").onclick = async () => {

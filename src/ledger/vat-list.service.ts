@@ -1,5 +1,6 @@
 import type { Queryable } from "../db.js";
 import { dec, fmt, LedgerError } from "../ledger.js";
+import { parseBranchFilter } from "./tax-branch.js";
 
 // F213: Daftar PPN Keluaran & Masukan (laporan pajak bulanan per faktur pajak, status kredit,
 // opsional rentang tanggal). Melengkapi SPT Masa PPN 1111 yang hanya merangkum per masa.
@@ -12,6 +13,7 @@ export interface VatListOpts {
   from?: string;
   to?: string;
   creditable?: string;
+  branchId?: string;
 }
 
 export interface VatListRow {
@@ -107,6 +109,11 @@ export async function vatInvoiceList(db: Queryable, companyId: string, opts: Vat
   }
   if (creditable === "CREDITED") where.push("creditable = true");
   if (creditable === "NOT_CREDITED") where.push("creditable = false");
+  const branchId = parseBranchFilter(opts.branchId);
+  if (branchId) {
+    params.push(branchId);
+    where.push(`branch_id = $${params.length}`);
+  }
 
   const r = await db.query<{
     number: string; date: string | Date; tax_invoice_no: string; direction: "OUT" | "IN";
@@ -164,6 +171,7 @@ export async function vatInvoiceList(db: Queryable, companyId: string, opts: Vat
       from: from ?? null,
       to: to ?? null,
       creditable,
+      branchId: branchId ?? null,
     },
     count: rows.length,
     summary: fmtBucket(total),

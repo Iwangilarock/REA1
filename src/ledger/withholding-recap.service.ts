@@ -1,5 +1,6 @@
 import type { Queryable } from "../db.js";
 import { dec, fmt, LedgerError } from "../ledger.js";
+import { parseBranchFilter } from "./tax-branch.js";
 
 // F214: Rekap PPh potong/pungut lintas jenis per masa (PPh 21/23/15/4(2)/22/24/26/Final).
 // Menyatukan pph21_withholdings + pph23_withholdings + pph_final_withholdings menjadi satu tabel
@@ -27,6 +28,7 @@ export interface WithholdingRecapOpts {
   month?: string;
   kind?: string;
   type?: string;
+  branchId?: string;
 }
 
 export interface WithholdingRecapRow {
@@ -81,6 +83,7 @@ export async function withholdingRecap(db: Queryable, companyId: string, opts: W
   }
   const kind = normalizeKind(opts.kind);
   const type = normalizeType(opts.type);
+  const branchId = parseBranchFilter(opts.branchId);
 
   const params: unknown[] = [companyId];
   const outer: string[] = [];
@@ -100,6 +103,10 @@ export async function withholdingRecap(db: Queryable, companyId: string, opts: W
     params.push(type);
     outer.push(`type = $${params.length}`);
   }
+  if (branchId) {
+    params.push(branchId);
+    outer.push(`branch_id = $${params.length}`);
+  }
 
   const r = await db.query<{
     month: string; kind: WithholdingKind; type: WithholdingDir;
@@ -108,11 +115,11 @@ export async function withholdingRecap(db: Queryable, companyId: string, opts: W
     `WITH w AS (
        SELECT to_char(date, 'YYYY-MM') AS month,
               CASE tax_kind WHEN 'PPH_26' THEN 'PPH26' ELSE 'PPH21' END AS kind,
-              type, gross_amount AS base, amount
+              type, gross_amount AS base, amount, branch_id
          FROM pph21_withholdings
         WHERE company_id = $1 AND status = 'POSTED'
        UNION ALL
-       SELECT to_char(date, 'YYYY-MM'), 'PPH23', type, base_amount, amount
+       SELECT to_char(date, 'YYYY-MM'), 'PPH23', type, base_amount, amount, branch_id
          FROM pph23_withholdings
         WHERE company_id = $1 AND status = 'POSTED'
        UNION ALL
@@ -126,7 +133,7 @@ export async function withholdingRecap(db: Queryable, companyId: string, opts: W
                 WHEN 'PPH_26' THEN 'PPH26'
                 ELSE tax_kind
               END,
-              type, base_amount, amount
+              type, base_amount, amount, branch_id
          FROM pph_final_withholdings
         WHERE company_id = $1 AND status = 'POSTED'
      )
@@ -182,6 +189,7 @@ export async function withholdingRecap(db: Queryable, companyId: string, opts: W
       month: month ?? null,
       kind: kind ?? null,
       type,
+      branchId: branchId ?? null,
     },
     count: rows.length,
     summary: { count: summary.count, base: fmt(summary.base), amount: fmt(summary.amount) },

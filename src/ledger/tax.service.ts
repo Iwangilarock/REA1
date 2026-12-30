@@ -4,6 +4,7 @@ import { audit, dec, fmt, LedgerError, nextNumber, postJournal } from "../ledger
 import { isValidEmail, MailerError, sendMail } from "../mailer.js";
 import { assertModuleEnabled, getModulePreferenceValue, getModulePreferenceValues } from "./module-preferences.service.js";
 import { getSettings } from "./settings.service.js";
+import { parseBranchFilter, resolveTaxBranchId } from "./tax-branch.js";
 
 const KINDS = ["PPN_OUT", "PPN_IN", "PPH21", "PPH23", "PPH_FINAL", "PPH_15", "PPH_22", "PPH_24", "PPH_4_2", "PPNBM", "PPH26", "BEA_METERAI"] as const;
 type TaxKind = (typeof KINDS)[number];
@@ -479,9 +480,11 @@ export async function createTaxInvoice(
     format?: string;
     purchaseInvoiceId?: string;
     taxInvoiceNo?: string;
+    branchId?: string | null;
   },
 ) {
   await assertModuleEnabled(db, ctx.companyId, "tax");
+  const branchId = await resolveTaxBranchId(db, ctx.companyId, body?.branchId);
 
   if (!body?.date || !body?.direction || !body?.partnerName) {
     throw new LedgerError("date, direction and partnerName required", 400);
@@ -594,9 +597,9 @@ export async function createTaxInvoice(
   const id = randomUUID();
   await db.query(
     `INSERT INTO tax_invoices
-       (id, company_id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, ppnbm, description, sales_invoice_id, partner_npwp, transaction_code, creditable, purchase_invoice_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
-    [id, ctx.companyId, number, date, taxInvoiceNo, body.direction, body.partnerName, fmt(dpp), fmt(ppn), fmt(ppnbm), body.description ?? "", salesInvoiceId, partnerNpwp, transactionCode, creditable, purchaseInvoiceId],
+       (id, company_id, number, date, tax_invoice_no, direction, partner_name, dpp, ppn, ppnbm, description, sales_invoice_id, partner_npwp, transaction_code, creditable, purchase_invoice_id, branch_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+    [id, ctx.companyId, number, date, taxInvoiceNo, body.direction, body.partnerName, fmt(dpp), fmt(ppn), fmt(ppnbm), body.description ?? "", salesInvoiceId, partnerNpwp, transactionCode, creditable, purchaseInvoiceId, branchId],
   );
   await audit(db, { companyId: ctx.companyId, userId: ctx.userId, action: "POST", entity: "tax_invoice", entityId: id, detail: { number, taxInvoiceNo, purchaseInvoiceId } });
   return {
@@ -615,6 +618,7 @@ export async function createTaxInvoice(
     partner_npwp: partnerNpwp,
     transaction_code: transactionCode,
     creditable,
+    branch_id: branchId,
     status: "POSTED",
     replaces_id: null,
     replacement_seq: 0,
@@ -1444,6 +1448,7 @@ export type VatCreditableFilter = "ALL" | "CREDITED" | "NOT_CREDITED";
 export interface VatReturnOpts {
   type?: string;
   creditable?: string;
+  branchId?: string;
 }
 
 // F136: tipe pelaporan (Masukan/Keluaran/Keduanya) + filter status dikreditkan PPN Masukan.
@@ -1475,15 +1480,19 @@ export async function vatReturn(
     ? 0n
     : dec(priorCredit);
   if (prior < 0n) throw new LedgerError("priorCredit must be non-negative", 400);
+  const branchId = parseBranchFilter(opts.branchId);
+  const params: unknown[] = [companyId, m];
+  let branchCond = "";
+  if (branchId) { params.push(branchId); branchCond = ` AND branch_id = $${params.length}`; }
   const r = await db.query<{
     number: string; date: string; tax_invoice_no: string; partner_name: string;
     direction: string; dpp: string; ppn: string; ppnbm: string; creditable: boolean;
   }>(
     `SELECT number, date, tax_invoice_no, partner_name, direction, dpp, ppn, ppnbm, creditable
        FROM tax_invoices
-      WHERE company_id = $1 AND status = 'POSTED' AND to_char(date,'YYYY-MM') = $2
+      WHERE company_id = $1 AND status = 'POSTED' AND to_char(date,'YYYY-MM') = $2${branchCond}
       ORDER BY date, number`,
-    [companyId, m],
+    params,
   );
   const detail_out: unknown[] = [];
   const detail_in: unknown[] = [];
@@ -1522,6 +1531,7 @@ export async function vatReturn(
     month: m,
     report_type: type,
     creditable_filter: creditable,
+    branch_id: branchId ?? null,
     output: fmt(output),
     input: fmt(input),
     ppnbm: fmt(ppnbmTotal),

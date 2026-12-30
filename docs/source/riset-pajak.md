@@ -602,7 +602,10 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   filter `year`/`month`/`kind`/`type` (`WITHHELD|RECEIVED`), ringkasan total, per jenis, per arah, baris di-group
   per bulan × jenis × arah, status VOID dikecualikan; UI tab Pajak bagian "Rekap PPh Potong/Pungut per Masa".
   **F219**: rekap tahunan bukti potong 1721 (A1/A2/II/III) `GET /reports/pph21-1721-recap` (+`.csv`), UI tab Pajak.
-  Sisa: belum ada filter cabang.
+  **F220**: filter cabang (`branchId`) — kolom `branch_id` pada `tax_invoices`, `pph21_withholdings`,
+  `pph23_withholdings`, `pph_final_withholdings` (migrasi 0128); diterima di body create faktur/bukti potong dan
+  query `vat-return`, `vat-invoice-list`, `withholding-recap` (+`.csv`); UI select Cabang di tiga bagian tab Pajak.
+  Sisa: PPh 23 item-level, DPP 11/12 PPN 12%.
 
 ---
 

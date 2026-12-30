@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal, reverseJournal } from "../ledger.js";
+import { resolveTaxBranchId } from "./tax-branch.js";
 import { isValidDateStr } from "./terms.js";
 import { pph21Annual } from "./pph21.js";
 import { getModulePreferenceValues } from "./module-preferences.service.js";
@@ -156,10 +157,12 @@ export async function createPph23Withholding(
     revenueAccountId?: string | null;
     bankAccountId?: string;
     note?: string;
+    branchId?: string | null;
   },
 ) {
   const date = body?.date;
   if (!date || !isValidDateStr(date)) throw new LedgerError("Invalid date", 400);
+  const branchId = await resolveTaxBranchId(db, ctx.companyId, body?.branchId);
   const type = body?.type;
   if (type !== "WITHHELD" && type !== "RECEIVED") throw new LedgerError("Invalid type", 400);
   const counterpartName = typeof body?.counterpartName === "string" ? body.counterpartName.trim() : "";
@@ -269,12 +272,12 @@ export async function createPph23Withholding(
     `INSERT INTO pph23_withholdings
        (id, company_id, number, date, type, counterpart_name, contact_id, tax_object, tax_object_code,
         base_amount, rate, amount, expense_account_id, revenue_account_id, bank_account_id,
-        journal_id, note)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+        journal_id, note, branch_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
     [
       id, ctx.companyId, number, date, type, counterpartName, contactId, taxObject, taxObjectCode,
       fmt(baseAmount), fmt(rate), fmt(amount), expenseAccountId, revenueAccountId,
-      bank.id, journal.id, typeof body?.note === "string" ? body.note : "",
+      bank.id, journal.id, typeof body?.note === "string" ? body.note : "", branchId,
     ],
   );
   await audit(db, {
