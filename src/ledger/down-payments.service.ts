@@ -3,6 +3,8 @@ import type { Queryable } from "../db.js";
 import { audit, dec, fmt, LedgerError, nextNumber, postJournal } from "../ledger.js";
 import { getModulePreferenceValues } from "./module-preferences.service.js";
 import { getTaxRate, resolveTaxAccount, taxFromRateConfigured } from "./tax.service.js";
+import { calcWithholdingAmount, masterWithholdingRate } from "./pph-final.service.js";
+import { recordAutoPph23Withholding, voidAutoPph23WithholdingBySource } from "./pph23.service.js";
 
 const SCALE = 10000n;
 
@@ -214,6 +216,7 @@ interface DpRow {
   memo: string; created_at: string; bank_name: string | null; applied: string; refunded: string;
   kind: string;
   tax_amount?: string; tax_id?: string | null;
+  withholding_amount?: string; withholding_number?: string; pph23_withholding_id?: string | null;
   so_id?: string | null; po_id?: string | null; order_number?: string | null;
   has_tax_invoice?: boolean;
 }
@@ -223,7 +226,7 @@ function dpListQuery(kind: "SALES" | "PURCHASE") {
   const party = kind === "SALES" ? "customer_name" : "supplier_name";
   const orderCol = kind === "SALES" ? "so_id" : "po_id";
   const orderTable = kind === "SALES" ? "sales_orders" : "purchase_orders";
-  return `SELECT t.id, t.number, t.date, t.${party} AS party_name, t.amount, t.tax_amount, t.tax_id, t.bank_account_id, t.kind,
+  return `SELECT t.id, t.number, t.date, t.${party} AS party_name, t.amount, t.tax_amount, t.tax_id, t.withholding_amount, t.withholding_number, t.pph23_withholding_id, t.bank_account_id, t.kind,
                  t.${orderCol} AS ${orderCol}, o.number AS order_number,
                  ba.name AS bank_name, t.journal_id, t.status, t.memo, t.created_at,
                  COALESCE((SELECT SUM(a.amount) FROM down_payment_applications a
@@ -254,6 +257,9 @@ function mapDpRow(row: DpRow, kind: "SALES" | "PURCHASE") {
     taxAmount: fmt(tax),
     total: fmt(amount + tax),
     taxId: row.tax_id ?? null,
+    withholdingAmount: fmt(dec(row.withholding_amount ?? "0")),
+    withholdingNumber: row.withholding_number ?? "",
+    pph23WithholdingId: row.pph23_withholding_id ?? null,
     hasTaxInvoice: !!row.has_tax_invoice,
     applied_amount: fmt(applied),
     refunded_amount: fmt(refunded),
@@ -281,6 +287,11 @@ interface DpBody {
   poId?: string;
   taxId?: string;
   taxAmount?: string | number;
+  withholdingAmount?: string | number;
+  withholdingBase?: string | number;
+  withholdingRate?: string | number;
+  taxObject?: string;
+  taxObjectCode?: string;
 }
 
 async function createDownPayment(
@@ -378,6 +389,7 @@ async function createDownPayment(
   // F223: PPN atas uang muka — amount = DPP, tax_amount = PPN; kas/bank menerima/membayar bruto.
   let taxId: string | null = body.taxId ? String(body.taxId) : null;
   let tax = 0n;
+  let vatAccountId: string | null = null;
   if (taxId) {
     if (dpKind !== "CASH") throw new LedgerError("Tax only supported for cash down payments", 400);
     const rate = await getTaxRate(db, ctx.companyId, taxId, body.date);
@@ -387,6 +399,7 @@ async function createDownPayment(
     if (tax < 0n) throw new LedgerError("taxAmount must be non-negative", 400);
     if (tax > 0n) {
       const vatAccount = await resolveTaxAccount(db, ctx.companyId, taxId, kind === "SALES" ? "SALES" : "PURCHASE");
+      vatAccountId = vatAccount;
       const gross = amount + tax;
       lines =
         kind === "SALES"
@@ -404,6 +417,55 @@ async function createDownPayment(
   } else if (body.taxAmount !== undefined && body.taxAmount !== null && body.taxAmount !== "" && dec(body.taxAmount) !== 0n) {
     throw new LedgerError("taxId required when taxAmount provided", 400);
   }
+
+  // F235: pemotongan PPh 23 atas uang muka jasa (DP tunai).
+  const hasWithholdingInput =
+    (body.withholdingAmount !== undefined && body.withholdingAmount !== null && body.withholdingAmount !== "") ||
+    (body.withholdingBase !== undefined && body.withholdingBase !== null && body.withholdingBase !== "");
+  let withholding = 0n;
+  let withholdingRate: bigint | null = null;
+  let withholdingDpp = amount;
+  if (hasWithholdingInput) {
+    if (dpKind !== "CASH") throw new LedgerError("Withholding only supported for cash down payments", 400);
+    if (body.withholdingAmount !== undefined && body.withholdingAmount !== null && body.withholdingAmount !== "") {
+      withholding = dec(body.withholdingAmount);
+    } else {
+      const wbase = dec(body.withholdingBase as string | number);
+      if (wbase <= 0n) throw new LedgerError("withholdingBase must be greater than 0", 400);
+      const ratePct = body.withholdingRate !== undefined && body.withholdingRate !== null && body.withholdingRate !== ""
+        ? dec(body.withholdingRate)
+        : await masterWithholdingRate(db, ctx.companyId, "PPH23");
+      if (ratePct <= 0n || ratePct > dec("100")) {
+        throw new LedgerError("withholdingRate must be greater than 0 and at most 100", 400);
+      }
+      withholdingRate = ratePct;
+      withholdingDpp = wbase;
+      withholding = calcWithholdingAmount(wbase, ratePct);
+    }
+    if (withholding < 0n) throw new LedgerError("withholdingAmount cannot be negative", 400);
+    if (withholding >= amount + tax) throw new LedgerError("withholdingAmount must be less than total", 400);
+  }
+  if (withholding > 0n) {
+    const taxPrefs = await getModulePreferenceValues(db, ctx.companyId, "tax");
+    const whtAccount = kind === "SALES"
+      ? await accountIdByCode(db, ctx.companyId, String(taxPrefs.pphPrepaidAccount || "1160"))
+      : await accountIdByCode(db, ctx.companyId, String(taxPrefs.pphPayableAccount || "2200"));
+    const net = amount + tax - withholding;
+    lines =
+      kind === "SALES"
+        ? [
+            { accountId: bank.accountId as string, debit: fmt(net) },
+            { accountId: whtAccount, debit: fmt(withholding) },
+            { accountId: dpAccount, credit: fmt(amount) },
+            ...(vatAccountId ? [{ accountId: vatAccountId, credit: fmt(tax) }] : []),
+          ]
+        : [
+            { accountId: dpAccount, debit: fmt(amount) },
+            ...(vatAccountId ? [{ accountId: vatAccountId, debit: fmt(tax) }] : []),
+            { accountId: whtAccount, credit: fmt(withholding) },
+            { accountId: bank.accountId as string, credit: fmt(net) },
+          ];
+  }
   const journal = await postJournal(db, {
     companyId: ctx.companyId,
     date: body.date,
@@ -414,11 +476,32 @@ async function createDownPayment(
   });
 
   const id = randomUUID();
+  const withholdingNumber = withholding > 0n ? `BP23-${number}` : "";
   await db.query(
-    `INSERT INTO ${table} (id, company_id, number, date, ${partyCol}, amount, tax_id, tax_amount, bank_account_id, journal_id, status, memo, kind, ${orderCol})
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'POSTED',$11,$12,$13)`,
-    [id, ctx.companyId, number, body.date, partyName, fmt(amount), taxId, fmt(tax), bank.id, journal.id, body.memo ?? "", dpKind, orderId],
+    `INSERT INTO ${table} (id, company_id, number, date, ${partyCol}, amount, tax_id, tax_amount, bank_account_id, journal_id, status, memo, kind, ${orderCol}, withholding_amount, withholding_number)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'POSTED',$11,$12,$13,$14,$15)`,
+    [id, ctx.companyId, number, body.date, partyName, fmt(amount), taxId, fmt(tax), bank.id, journal.id, body.memo ?? "", dpKind, orderId, fmt(withholding), withholdingNumber],
   );
+  let pph23WithholdingId: string | null = null;
+  if (withholding > 0n) {
+    pph23WithholdingId = await recordAutoPph23Withholding(db, ctx, {
+      date: body.date,
+      type: kind === "SALES" ? "RECEIVED" : "WITHHELD",
+      counterpartName: partyName,
+      taxObject: body.taxObject,
+      taxObjectCode: body.taxObjectCode,
+      baseAmount: withholdingDpp,
+      rate: withholdingRate,
+      amount: withholding,
+      bankAccountId: bank.id,
+      journalId: journal.id,
+      note: `Uang muka ${number}`,
+      certificateNumber: withholdingNumber,
+      sourceType: kind === "SALES" ? "SALES_DOWN_PAYMENT" : "PURCHASE_DOWN_PAYMENT",
+      sourceId: id,
+    });
+    await db.query(`UPDATE ${table} SET pph23_withholding_id = $1 WHERE id = $2 AND company_id = $3`, [pph23WithholdingId, id, ctx.companyId]);
+  }
   for (const g of goods) {
     await db.query(
       `INSERT INTO down_payment_items (id, company_id, kind, down_payment_id, item_id, description, qty, unit_price, amount)
@@ -442,6 +525,9 @@ async function createDownPayment(
     amount: fmt(amount),
     taxId,
     taxAmount: fmt(tax),
+    withholdingAmount: fmt(withholding),
+    withholdingNumber,
+    pph23WithholdingId,
     total: fmt(amount + tax),
     remaining: fmt(amount + tax),
     kind: dpKind,
@@ -572,6 +658,12 @@ async function voidDownPayment(
 
   const revNumber = await reverseJournalLines(db, ctx, dp.journal_id, `Reversal of down payment ${dp.number}`);
   await db.query(`UPDATE ${table} SET status = 'VOID' WHERE id = $1 AND company_id = $2`, [id, ctx.companyId]);
+  await voidAutoPph23WithholdingBySource(
+    db,
+    ctx.companyId,
+    kind === "SALES" ? "SALES_DOWN_PAYMENT" : "PURCHASE_DOWN_PAYMENT",
+    id,
+  );
   await audit(db, {
     companyId: ctx.companyId,
     userId: ctx.userId,

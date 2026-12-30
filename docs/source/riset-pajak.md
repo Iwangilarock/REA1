@@ -238,7 +238,9 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   jumlah bruto DP untuk jenis jasa/objek PPh 23 (jasa konstruksi, konsultan, sewa aset). PPh 23 terhitung
   ganda (mis. 2× tarif) diperiksa di NPWP pelanggan/pemasok dan NPWP perusahaan di Preferensi.
 - **Status di accurate-replica**: **SEBAGIAN**. Tabel `down_payments` dan faktur/retur menyimpan `tax_amount`,
-  jurnal uang muka ada; **belum ada pemotongan PPh 23** pada DP maupun jalur penerimaan/pembayaran (lihat 2.8),
+  jurnal uang muka ada; F235 menambahkan **pemotongan PPh 23 atas DP tunai** (`withholdingAmount`/`withholdingBase`/
+  `withholdingRate` → bukti potong otomatis `sourceType` `SALES_DOWN_PAYMENT`/`PURCHASE_DOWN_PAYMENT`, jurnal utang
+  PPh 23 / PPh 23 dibayar dimuka, void DP membatalkan bukti potong). Jalur penerimaan/pembayaran sudah ada (2.8);
   belum ada master data pajak per pelanggan/tipe transaksi pajak.
 
 ### 2.8 Pemotongan PPh 23 saat penerimaan/pembayaran & bukti potong
