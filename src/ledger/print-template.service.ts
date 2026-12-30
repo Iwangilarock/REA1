@@ -558,6 +558,7 @@ interface PrintDoc {
   deliveryTermName?: string | null;
   // F211: data tambahan khusus Faktur Pajak.
   tax_invoice_no?: string;
+  so_number?: string;
   partner_npwp?: string;
   partner_address?: string;
   transaction_code?: string;
@@ -576,9 +577,21 @@ async function loadDoc(db: Queryable, companyId: string, docType: PrintDocType, 
     const inv = await getSalesInvoice(db, companyId, id);
     const subtotal = inv.total;
     const tax = inv.tax_amount;
+    // F228: NSFP faktur pajak keluaran tertaut & nomor PO untuk cetakan faktur penjualan.
+    const ref = await db.query<{ tax_invoice_no: string | null; so_number: string | null }>(
+      `SELECT (SELECT t.tax_invoice_no FROM tax_invoices t
+                WHERE t.company_id = $1 AND t.sales_invoice_id = $2 AND t.direction = 'OUT'
+                  AND t.status = 'POSTED' AND COALESCE(t.is_down_payment, false) = false
+                ORDER BY t.created_at DESC, t.number DESC LIMIT 1) AS tax_invoice_no,
+              (SELECT so.number FROM sales_orders so
+                WHERE so.company_id = $1 AND so.id = $3) AS so_number`,
+      [companyId, id, inv.so_id ?? null],
+    );
     return {
       number: inv.number, date: inv.date, partner: inv.customer_name, partnerLabel: "Kepada",
       status: inv.status, memo: inv.memo,
+      tax_invoice_no: ref.rows[0]?.tax_invoice_no ?? undefined,
+      so_number: ref.rows[0]?.so_number ?? undefined,
       subtotal, tax, total: fmtSum(subtotal, tax),
       fob: inv.fob, fobTermName: inv.fob_term_name, deliveryTermName: inv.delivery_term_name,
       // F225: tarif PPN efektif baris (persen) untuk kolom tabel "taxRate".
@@ -843,6 +856,7 @@ export async function renderDocument(
     fob: doc.fobTermName ?? doc.fob ?? "",
     delivery_term: doc.deliveryTermName ?? "",
     tax_invoice_no: doc.tax_invoice_no ?? "",
+    so_number: doc.so_number ?? "",
     partner_npwp: doc.partner_npwp ?? "",
     partner_address: doc.partner_address ?? "",
     transaction_code: doc.transaction_code ?? "",
@@ -878,6 +892,13 @@ export async function renderDocument(
   if (doc.partner_npwp) metaRows.push(["NPWP", doc.partner_npwp]);
   if (doc.partner_address) metaRows.push(["Alamat Pajak", doc.partner_address]);
   if (doc.transaction_code) metaRows.push(["Kode Transaksi", doc.transaction_code]);
+  // F228: referensi faktur pajak & PO pada cetakan faktur penjualan mengikuti preferensi profil pajak.
+  if (docType === "SALES_INVOICE" && settings.includeTaxInvoiceNumber && doc.tax_invoice_no) {
+    metaRows.push(["No. Faktur Pajak", doc.tax_invoice_no]);
+  }
+  if (docType === "SALES_INVOICE" && settings.includePurchaseOrderNumber && doc.so_number) {
+    metaRows.push(["No. PO", doc.so_number]);
+  }
   if (doc.memo) metaRows.push(["Memo", doc.memo]);
 
   const lineRows = (doc.lines ?? [])

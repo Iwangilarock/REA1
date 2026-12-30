@@ -175,7 +175,10 @@ Format tiap fitur: **Tujuan → Data/input → Proses & jurnal → Output/lapora
   **F224**: Biaya Lainnya (`sales_invoice_other_costs`, `other_cost_amount`, `other_cost_tax_allocated`,
   migrasi 0132) — baris non-alokasi menambah piutang dan dikreditkan ke akun baris; baris "Alokasi ke PPN"
   (total ≤ PPN) mengurangi PPN Keluaran yang dijurnal dan dikreditkan ke akun baris (mis. 2110). Integrasi
-  NSFP di cetakan (yang TIDAK boleh ditutup F224) masih belum.
+  NSFP di cetakan (yang TIDAK boleh ditutup F224): **ADA (F228)** — cetakan faktur penjualan
+  (`print-template.service.ts` `loadDoc` SALES_INVOICE) menarik `tax_invoice_no` faktur pajak keluaran
+  `POSTED` non-DP tertaut dan nomor SO; baris meta "No. Faktur Pajak" & "No. PO" tampil bila
+  `include_tax_invoice_number` / `include_purchase_order_number` aktif; var `{{tax_invoice_no}}`, `{{so_number}}`.
 
 ### 2.6 Pajak pada Faktur Pembelian (PPN Masukan, impor, PPh 23/PPh 22)
 

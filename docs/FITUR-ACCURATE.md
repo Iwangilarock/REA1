@@ -1581,3 +1581,9 @@ Sudah ADA: (F53: grafik harta bersih, laporan selisih penjualan vs laba rugi, fo
 - UI `public/index.html` — Pengaturan menambah "Sumber Alamat Faktur Pajak" (`INVOICE`/`CUSTOMER`), centang "Sertakan No. Faktur Pajak" dan "Sertakan No. PO"; dimuat & disimpan lewat `PUT /settings` (field sudah diterima backend sejak F94).
 - Test `test/f227-tax-profile-address-prefs.test.ts` (2 lulus) — preferensi tersimpan & validasi nilai salah 400; alamat faktur dari kontak saat CUSTOMER; alamat eksplisit menang; sumber INVOICE tidak menarik alamat; markup UI memuat kontrol baru.
 - Docs: `docs/source/riset-pengaturan.md` §1.5 + prioritas tersisa; `docs/source/riset-pajak.md` §2.2 status.
+
+## F228 — NSFP & No. PO pada cetakan faktur penjualan
+- `src/ledger/print-template.service.ts`: `loadDoc` SALES_INVOICE mengambil `tax_invoice_no` dari faktur pajak keluaran `POSTED` non-DP yang tertaut (`sales_invoice_id`) dan `so_number` dari `sales_orders`; dokumen membawa `tax_invoice_no`/`so_number`.
+- Baris meta "No. Faktur Pajak" muncul bila preferensi `include_tax_invoice_number` aktif dan NSFP ada; "No. PO" bila `include_purchase_order_number` aktif dan SO ada. Var cetak baru `{{so_number}}` (var `{{tax_invoice_no}}` sudah ada).
+- Test `test/f228-print-sales-nsfp.test.ts` (1 lulus) — default tanpa NSFP/PO, setelah preferensi aktif keduanya tampil (template + meta), faktur pajak VOID tidak dipakai.
+- Docs: `docs/source/riset-pajak.md` §2.5.
